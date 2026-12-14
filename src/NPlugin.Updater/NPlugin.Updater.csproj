@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>NPlugin.Updater</AssemblyName>
     <RootNamespace>NPlugin.Updater</RootNamespace>
-    <ApplicationIcon />
+    <ApplicationIcon>..\..\assets\icons\nplugin.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,0 +1,278 @@
+<infra:NPluginWindow x:Class="NPlugin.Manager.MainWindow"
+                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure;assembly=NPlugin.UI"
+                     xmlns:vm="clr-namespace:NPlugin.Manager.ViewModels"
+                     Title="{infra:Tr Manager_Title}" Width="920" Height="660" MinWidth="820" MinHeight="580"
+                     WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
+                     HeaderSubtitle="{Binding LocalVersionText, StringFormat='N Plugin · {0}'}"
+                     Loaded="OnLoaded">
+    <infra:NPluginWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <Style x:Key="NavListItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Padding" Value="10,9" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" CornerRadius="9" Padding="{TemplateBinding Padding}" Background="Transparent">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#0F0A84FF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource NPluginAccentSoftBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource NPluginAccentBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Страница «Плагины и версии Revit» -->
+        <DataTemplate DataType="{x:Type vm:ManagerMainViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="2,0,6,0">
+                    <TextBlock Text="{infra:Tr Manager_NavPlugins}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="{infra:Tr Manager_PluginsSubtitle}" Style="{StaticResource NPluginMutedText}" Margin="0,2,0,12" />
+
+                    <!-- Мастер первичной установки -->
+                    <Border Style="{StaticResource NPluginCard}" Background="#FFEAF4FF" BorderBrush="#2E0A84FF"
+                            Margin="0,0,0,12" Visibility="{Binding ShowSetupBanner, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="{infra:Tr Manager_SetupTitle}" FontWeight="SemiBold" FontSize="13.5" Foreground="{StaticResource NPluginAccentBrush}" />
+                                <TextBlock Text="{infra:Tr Manager_SetupDescription}" Style="{StaticResource NPluginHintText}" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1" VerticalAlignment="Center" Content="{infra:Tr Manager_InstallAll}"
+                                    Command="{Binding InstallAllCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="16,6" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Версия, GitHub и обновления -->
+                    <GroupBox Header="{infra:Tr Manager_PluginInfo}" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="{infra:Tr Manager_CurrentVersion}" Style="{StaticResource NPluginCardTitle}" />
+                                <TextBlock Text="{Binding LocalVersionText}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{infra:Tr Manager_AvailableVersion}" Style="{StaticResource NPluginCardTitle}" />
+                                <TextBlock Text="{Binding LatestVersionText}" FontSize="16" FontWeight="SemiBold" Margin="0,2,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" HorizontalAlignment="Right">
+                                <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}" HorizontalAlignment="Right" Padding="18,5" />
+                                <TextBlock Text="{Binding GitHubUrl}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,4,0,0" HorizontalAlignment="Right" />
+                            </StackPanel>
+                        </Grid>
+                    </GroupBox>
+
+                    <!-- Версии Revit -->
+                    <GroupBox Header="{infra:Tr Manager_RevitVersions}">
+                        <StackPanel>
+                        <ItemsControl ItemsSource="{Binding RevitRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource NPluginSeparatorBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding Year}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,10,0">
+                                                <TextBlock Text="{Binding RevitPresenceText}" FontSize="12" />
+                                                <TextBlock Text="{Binding InstallPath}" Style="{StaticResource NPluginMutedText}" FontSize="10.5" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="8" Padding="8,3" Margin="0,0,12,0"
+                                                    Background="{StaticResource NPluginAccentSoftBrush}">
+                                                <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                                            </Border>
+                                            <CheckBox Grid.Column="3" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                      IsChecked="{Binding IsEnabled}" IsEnabled="{Binding CanToggle}"
+                                                      Style="{StaticResource NPluginSwitch}" ToolTip="{infra:Tr Manager_ToggleTip}" />
+                                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="{infra:Tr Common_Install}" Command="{Binding InstallCommand}"
+                                                        Visibility="{Binding CanInstall, Converter={StaticResource BoolToVis}}" />
+                                                <Button Content="{infra:Tr Common_Delete}" Command="{Binding UninstallCommand}"
+                                                        Style="{StaticResource NPluginGhostButton}"
+                                                        Visibility="{Binding IsDeployed, Converter={StaticResource BoolToVis}}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{infra:Tr Manager_RestartHint}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
+        <!-- Страница «Обновления и журнал» -->
+        <DataTemplate DataType="{x:Type vm:UpdatesViewModel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <TextBlock Text="{infra:Tr Manager_NavUpdates}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="{infra:Tr Manager_UpdatesSubtitle}" Style="{StaticResource NPluginMutedText}" Margin="0,2,0,12" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="1">
+                    <GroupBox Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="{infra:Tr Manager_CurrentVersion}" Style="{StaticResource NPluginCardTitle}" />
+                                    <TextBlock Text="{Binding LocalVersionText}" FontWeight="SemiBold" Margin="6,0,14,0" />
+                                    <TextBlock Text="{infra:Tr Manager_AvailableVersion}" Style="{StaticResource NPluginCardTitle}" />
+                                    <TextBlock Text="{Binding LatestVersion}" FontWeight="SemiBold" Margin="6,0,0,0" Foreground="{StaticResource NPluginAccentBrush}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource NPluginHintText}" />
+                                <ProgressBar Height="4" IsIndeterminate="True" Margin="0,8,0,0"
+                                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="{infra:Tr Ribbon_CheckUpdates}" Command="{Binding CheckCommand}"
+                                    VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Grid.Column="2" Content="{infra:Tr Upd_UpdateNow}" Command="{Binding InstallCommand}"
+                                    Style="{StaticResource NPluginPrimaryButton}" VerticalAlignment="Center"
+                                    IsEnabled="{Binding CanInstallUpdate}" />
+                        </Grid>
+                    </GroupBox>
+
+                    <GroupBox Header="{infra:Tr Upd_WhatsNew}" Margin="0,0,0,10"
+                              Visibility="{Binding HasReleaseNotes, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding ReleaseNotes}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" MaxHeight="110" />
+                    </GroupBox>
+                </StackPanel>
+
+                <GroupBox Grid.Row="2" Header="{infra:Tr Upd_LogGroup}">
+                    <ListBox ItemsSource="{Binding LogLines}" FontFamily="Consolas" FontSize="11.5"
+                             BorderThickness="0" Background="Transparent" Padding="0" />
+                </GroupBox>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Страница «Личный кабинет» (заготовка на будущее) -->
+        <DataTemplate DataType="{x:Type vm:AccountPageVm}">
+            <StackPanel Margin="2,0,6,0">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Border CornerRadius="8" Padding="8,3" Margin="10,0,0,0" VerticalAlignment="Center"
+                            Background="{StaticResource NPluginAccentSoftBrush}">
+                        <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                    </Border>
+                </StackPanel>
+
+                <GroupBox Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="13" />
+                        <TextBlock Text="{Binding Features}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="{Binding SignInText}" Margin="0,0,0,12" IsEnabled="False" Opacity="0.65">
+                    <StackPanel>
+                        <TextBlock Text="{Binding EmailLabel}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
+                        <TextBox Margin="0,0,0,10" />
+                        <TextBlock Text="{Binding PasswordLabel}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
+                        <TextBox Text="••••••••" Margin="0,0,0,12" />
+                        <Button Content="{Binding SignInText}" Style="{StaticResource NPluginPrimaryButton}" HorizontalAlignment="Right" Padding="18,5" />
+                    </StackPanel>
+                </GroupBox>
+
+                <TextBlock Text="{Binding LocalNote}" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10" />
+                <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}" HorizontalAlignment="Left" />
+            </StackPanel>
+        </DataTemplate>
+    </infra:NPluginWindow.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="216" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Левая панель навигации -->
+        <Border Grid.Column="0" Background="#80FFFFFF" BorderBrush="{StaticResource NPluginSeparatorBrush}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="16,16,12,16">
+                    <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource NPluginAccentGradient}">
+                        <TextBlock Text="N" Foreground="White" FontWeight="Bold" FontSize="17"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="N Plugin" FontSize="14" FontWeight="SemiBold" />
+                        <TextBlock Text="Manager" Style="{StaticResource NPluginMutedText}" FontSize="11" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Bottom" Margin="10,0,10,12">
+                    <Border BorderBrush="{StaticResource NPluginSeparatorBrush}" BorderThickness="0,1,0,0" Margin="4,0,4,10" />
+                    <TextBlock Text="{Binding LanguageLabel}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="6,0,0,4" />
+                    <ComboBox ItemsSource="{Binding LanguageOptions}" SelectedItem="{Binding SelectedLanguageOption}"
+                              Margin="2,0,2,10" FontSize="11.5">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayName}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="6,0,0,2">
+                        <Run Text="{infra:Tr Manager_ManagerVersion}" /><Run Text=" " /><Run Text="{Binding ManagerVersionText, Mode=OneWay}" />
+                    </TextBlock>
+                    <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}"
+                            Style="{StaticResource NPluginGhostButton}" HorizontalAlignment="Left" Padding="6,4" Margin="0,2,0,0" />
+                </StackPanel>
+
+                <ListBox ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
+                         BorderThickness="0" Background="Transparent" Padding="8,0"
+                         ItemContainerStyle="{StaticResource NavListItem}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="16" Height="16" Stretch="Uniform" Data="{Binding IconData}"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                      StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12.5" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- Контентная область -->
+        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" Margin="14,12,12,12" />
+    </Grid>
+</infra:NPluginWindow>

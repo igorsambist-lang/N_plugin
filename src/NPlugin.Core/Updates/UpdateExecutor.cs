@@ -1,15 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
-using NPlugin.Core;
+using NPlugin.Core.Localization;
+using NPlugin.Core.Manager;
 
-using Loc = NPlugin.Core.Localization.Loc;
-
-namespace NPlugin.Updater.Services;
+namespace NPlugin.Core.Updates;
 
 public class UpdateCheckResult
 {
@@ -23,9 +21,9 @@ public class UpdateCheckResult
 }
 
 /// <summary>
-/// Проверка обновлений на сервере и установка на ПК:
-/// скачивание ZIP-пакетов только для установленных версий Revit, проверка SHA256,
-/// бэкап, замена файлов, обновление .addin-манифестов, откат при ошибке.
+/// Проверка обновлений на сервере (manifest.json) и установка на ПК:
+/// скачивание ZIP-пакетов для установленных версий Revit, проверка SHA256,
+/// бэкап, замена файлов, сохранение состояния вкл/выкл манифестов, откат при ошибке.
 /// Если Revit запущен — обновление откладывается (флаг update.pending).
 /// </summary>
 public class UpdateExecutor
@@ -34,7 +32,7 @@ public class UpdateExecutor
 
     public event Action<string> LogLine;
 
-    public async Task<UpdateCheckResult> CheckAndInstallAsync(bool install)
+    public async Task<UpdateCheckResult> CheckAndInstallAsync(bool install, UpdateManifest preloadedManifest = null, string preloadedBaseUrl = null)
     {
         var result = new UpdateCheckResult();
         try
@@ -45,7 +43,8 @@ public class UpdateExecutor
             result.LocalVersion = local;
             Log(Loc.Format("Upd_LocalVersion", local ?? Loc.Get("Upd_NotInstalled")));
 
-            var manifest = await _client.GetManifestAsync(config.ServerUrl);
+            var manifest = preloadedManifest ?? await _client.GetManifestAsync(config.ServerUrl);
+            var baseUrl = preloadedBaseUrl ?? config.ServerUrl;
             result.ServerVersion = manifest.Version;
             Log(Loc.Format("Upd_ServerVersion", manifest.Version, manifest.Date));
             if (!string.IsNullOrEmpty(manifest.ReleaseNotes))
@@ -60,7 +59,7 @@ public class UpdateExecutor
             }
 
             result.UpdateAvailable = true;
-            if (IsRevitRunning())
+            if (RevitVersionDetector.IsRevitRunning())
             {
                 File.WriteAllText(Paths.PendingFlagPath, manifest.Version);
                 result.Deferred = true;
@@ -76,7 +75,7 @@ public class UpdateExecutor
                 return result;
             }
 
-            await InstallAsync(manifest, config.ServerUrl);
+            await InstallAsync(manifest, baseUrl);
             result.Updated = true;
             result.Message = Loc.Get("Upd_UpdatedToVersion") + manifest.Version + ".";
             Log(result.Message);
@@ -93,11 +92,16 @@ public class UpdateExecutor
 
     private async Task InstallAsync(UpdateManifest manifest, string serverUrl)
     {
-        var installedRevits = GetInstalledRevitVersions();
-        Log(Loc.Get("Upd_InstalledRevitVersions") + (installedRevits.Count > 0 ? string.Join(", ", installedRevits) : Loc.Get("Common_NotFoundPlural")));
+        var statuses = RevitVersionDetector.DetectAll();
+        var targetVersions = statuses
+            .Where(s => s.IsRevitInstalled || s.IsPluginDeployed)
+            .Select(s => s.Year)
+            .ToList();
+
+        Log(Loc.Get("Upd_InstalledRevitVersions") + (targetVersions.Count > 0 ? string.Join(", ", targetVersions) : Loc.Get("Common_NotFoundPlural")));
 
         var packages = manifest.Packages
-            .Where(p => installedRevits.Contains(p.RevitVersion))
+            .Where(p => targetVersions.Contains(p.RevitVersion))
             .ToList();
         if (packages.Count == 0)
         {
@@ -107,11 +111,10 @@ public class UpdateExecutor
 
         var downloadDir = Path.Combine(Paths.BaseDir, "downloads");
         Directory.CreateDirectory(downloadDir);
-        var staged = new Dictionary<string, string>(); // revitVersion → распакованная папка
+        var staged = new Dictionary<string, string>();
 
         try
         {
-            // Скачивание и проверка
             foreach (var package in packages)
             {
                 var zipPath = Path.Combine(downloadDir, package.FileName);
@@ -133,7 +136,6 @@ public class UpdateExecutor
                 Log(Loc.Format("Upd_PackageReady", package.RevitVersion));
             }
 
-            // Бэкап текущих версий
             var backups = new Dictionary<string, string>();
             foreach (var rev in staged.Keys)
             {
@@ -153,13 +155,15 @@ public class UpdateExecutor
                 {
                     var pluginDir = Paths.PluginDirFor(pair.Key);
                     CopyDirectory(pair.Value, pluginDir);
-                    WriteAddinManifest(pair.Key);
+                    // Включённые манифесты обновляем; отключённые (.addin.off) остаются отключёнными
+                    var status = RevitVersionDetector.Detect(pair.Key);
+                    if (status.State != PluginInstallState.Disabled)
+                        PluginDeploymentService.WriteAddinManifest(pair.Key);
                     Log(Loc.Format("Upd_RevitFilesUpdated", pair.Key));
                 }
             }
             catch
             {
-                // Откат: восстанавливаем бэкапы
                 foreach (var pair in backups)
                 {
                     try
@@ -182,7 +186,6 @@ public class UpdateExecutor
             if (File.Exists(Paths.PendingFlagPath))
                 File.Delete(Paths.PendingFlagPath);
 
-            // Чистим скачанное
             try { Directory.Delete(downloadDir, true); }
             catch { /* не критично */ }
         }
@@ -196,11 +199,6 @@ public class UpdateExecutor
         }
     }
 
-    /// <summary>
-    /// Проверяет хэши распакованных файлов: распаковщик ZIP не гарантирует обнаружение
-    /// повреждений внутри архива (CRC отдельных записей может не проверяться).
-    /// Для манифестов старого формата (без списка файлов) проверка пропускается.
-    /// </summary>
     private static void VerifyStagedFiles(UpdatePackage package, string stageDir)
     {
         if (package.Files == null || package.Files.Count == 0)
@@ -216,61 +214,6 @@ public class UpdateExecutor
             if (!string.Equals(actualHash, file.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(
                     Loc.Format("Upd_ShaMismatchFile", file.Path, file.Sha256, actualHash));
-        }
-    }
-
-    private static void WriteAddinManifest(string revitVersion)
-    {
-        var manifestPath = Paths.AddinManifestPath(revitVersion);
-        Directory.CreateDirectory(Path.GetDirectoryName(manifestPath));
-        var assemblyPath = Path.Combine(Paths.PluginDirFor(revitVersion), "NPlugin.dll");
-        File.WriteAllText(manifestPath,
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-            "<RevitAddIns>\n" +
-            "  <AddIn Type=\"Application\">\n" +
-            "    <Name>N Plugin</Name>\n" +
-            $"    <Assembly>{assemblyPath}</Assembly>\n" +
-            "    <AddInId>3f9c1e52-b7a4-4d2e-9a6c-1e8f3d5b7a20</AddInId>\n" +
-            "    <FullClassName>NPlugin.Application.NPluginApp</FullClassName>\n" +
-            "    <VendorId>NPLG</VendorId>\n" +
-            "    <VendorDescription>N Plugin</VendorDescription>\n" +
-            "  </AddIn>\n" +
-            "</RevitAddIns>\n");
-    }
-
-    private List<string> GetInstalledRevitVersions()
-    {
-        var versions = new List<string>();
-        try
-        {
-            var addinsRoot = Paths.RevitAddinsDir;
-            if (Directory.Exists(addinsRoot))
-            {
-                foreach (var dir in Directory.GetDirectories(addinsRoot))
-                {
-                    var name = Path.GetFileName(dir);
-                    if (name.Length == 4 && name.All(char.IsDigit) && !versions.Contains(name))
-                        versions.Add(name);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Log(Loc.Get("Upd_CannotDetectRevitVersions") + ex.Message);
-        }
-
-        return versions;
-    }
-
-    private static bool IsRevitRunning()
-    {
-        try
-        {
-            return Process.GetProcessesByName("Revit").Any(p => !p.HasExited);
-        }
-        catch
-        {
-            return false;
         }
     }
 

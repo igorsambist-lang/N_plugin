@@ -1,6 +1,8 @@
+using System.ComponentModel;
 using System.Reflection;
 using System.Windows.Media.Imaging;
 using Autodesk.Revit.UI;
+using NPlugin.Core;
 using NPlugin.Core.Localization;
 
 namespace NPlugin.Application;
@@ -14,75 +16,136 @@ public static class RibbonBuilder
         app.CreateRibbonTab(TabName);
         var loc = LocalizationManager.Instance;
 
-        var generalPanel = app.CreateRibbonPanel(TabName, loc.Get("Ribbon_General"));
-        var generalMenu = AddPulldown(generalPanel, "npl_general", loc.Get("Ribbon_General"), "general",
-            loc.Get("Ribbon_GeneralTip"));
-        AddItem(generalMenu, "npl_update", loc.Get("Ribbon_CheckUpdates"),
-            "NPlugin.Commands.CheckUpdatesCommand", "update", loc.Get("Ribbon_CheckUpdatesTip"));
-        AddItem(generalMenu, "npl_language", loc.Get("Ribbon_Language"),
-            "NPlugin.Commands.LanguageCommand", "language", loc.Get("Ribbon_LanguageTip"));
+        BuildSectionSwitcher(app, loc);
 
-        var modelPanel = app.CreateRibbonPanel(TabName, loc.Get("Ribbon_Model"));
-        var modelMenu = AddPulldown(modelPanel, "npl_model", loc.Get("Ribbon_Model"), "model",
-            loc.Get("Ribbon_ModelTip"));
-        AddItem(modelMenu, "npl_batchprint", loc.Get("Ribbon_BatchPrint"),
-            "NPlugin.Commands.BatchPrintCommand", "print", loc.Get("Ribbon_BatchPrintTip"));
-        AddItem(modelMenu, "npl_navis", loc.Get("Ribbon_Navisworks"),
-            "NPlugin.Commands.NavisworksViewCommand", "navis", loc.Get("Ribbon_NavisworksTip"));
-        AddItem(modelMenu, "npl_export", loc.Get("Ribbon_ModelExport"),
-            "NPlugin.Commands.ModelExportCommand", "export", loc.Get("Ribbon_ModelExportTip"));
-        AddItem(modelMenu, "npl_clash", loc.Get("Ribbon_Clash"),
-            "NPlugin.Commands.ClashCommand", "clash", loc.Get("Ribbon_ClashTip"));
-        AddItem(modelMenu, "npl_systems3d", loc.Get("Ribbon_Systems3d"),
-            "NPlugin.Commands.Systems3dCommand", "systems", loc.Get("Ribbon_Systems3dTip"));
-        AddItem(modelMenu, "npl_tagview", loc.Get("Ribbon_TagOnView"),
-            "NPlugin.Commands.TagOnViewCommand", "tag", loc.Get("Ribbon_TagOnViewTip"));
-        AddItem(modelMenu, "npl_worksets", loc.Get("Ribbon_Worksets"),
-            "NPlugin.Commands.WorksetsCommand", "worksets", loc.Get("Ribbon_WorksetsTip"));
-        AddItem(modelMenu, "npl_release", loc.Get("Ribbon_Relinquish"),
-            "NPlugin.Commands.RelinquishCommand", "release", loc.Get("Ribbon_RelinquishTip"));
+        // Раздел «Общее»
+        var generalSystem = CreatePanel(app, PluginSection.General, "Ribbon_PanelSystem");
+        AddButton(generalSystem, "npl_update", "Ribbon_CheckUpdates", "Ribbon_CheckUpdatesTip",
+            "NPlugin.Commands.CheckUpdatesCommand", "update");
+        AddButton(generalSystem, "npl_language", "Ribbon_Language", "Ribbon_LanguageTip",
+            "NPlugin.Commands.LanguageCommand", "language");
 
-        var calcPanel = app.CreateRibbonPanel(TabName, loc.Get("Ribbon_Calculations"));
-        var calcMenu = AddPulldown(calcPanel, "npl_calculations", loc.Get("Ribbon_Calculations"), "calc",
-            loc.Get("Ribbon_CalculationsTip"));
-        AddItem(calcMenu, "npl_heatloss", loc.Get("Ribbon_HeatLoss"),
-            "NPlugin.Commands.HeatLossCommand", "heat", loc.Get("Ribbon_HeatLossTip"));
-        AddItem(calcMenu, "npl_calcs", loc.Get("Ribbon_Calcs"),
-            "NPlugin.Commands.CalcsCommand", "calc", loc.Get("Ribbon_CalcsTip"));
-        AddItem(calcMenu, "npl_aeroparams", loc.Get("Ribbon_AeroParams"),
-            "NPlugin.Commands.AeroAddParametersCommand", "aero", loc.Get("Ribbon_AeroParamsTip"));
-        AddItem(calcMenu, "npl_aerocheck", loc.Get("Ribbon_AeroCheck"),
-            "NPlugin.Commands.AeroCheckParametersCommand", "aero", loc.Get("Ribbon_AeroCheckTip"));
-        AddItem(calcMenu, "npl_aerocalc", loc.Get("Ribbon_AeroCalc"),
-            "NPlugin.Commands.AeroCalculateCommand", "aero", loc.Get("Ribbon_AeroCalcTip"));
-        AddItem(calcMenu, "npl_aeroclean", loc.Get("Ribbon_AeroClean"),
-            "NPlugin.Commands.AeroCleanViewCommand", "aero", loc.Get("Ribbon_AeroCleanTip"));
+        // Раздел «Модель»
+        var printExport = CreatePanel(app, PluginSection.Model, "Ribbon_PanelPrintExport");
+        AddButton(printExport, "npl_batchprint", "Ribbon_BatchPrint", "Ribbon_BatchPrintTip",
+            "NPlugin.Commands.BatchPrintCommand", "print");
+        AddButton(printExport, "npl_navis", "Ribbon_Navisworks", "Ribbon_NavisworksTip",
+            "NPlugin.Commands.NavisworksViewCommand", "navis");
+        AddButton(printExport, "npl_export", "Ribbon_ModelExport", "Ribbon_ModelExportTip",
+            "NPlugin.Commands.ModelExportCommand", "export");
+
+        var coordination = CreatePanel(app, PluginSection.Model, "Ribbon_PanelCoordination");
+        AddButton(coordination, "npl_clash", "Ribbon_Clash", "Ribbon_ClashTip",
+            "NPlugin.Commands.ClashCommand", "clash");
+        AddButton(coordination, "npl_systems3d", "Ribbon_Systems3d", "Ribbon_Systems3dTip",
+            "NPlugin.Commands.Systems3dCommand", "systems");
+
+        var tagging = CreatePanel(app, PluginSection.Model, "Ribbon_PanelTagging");
+        AddButton(tagging, "npl_tagview", "Ribbon_TagOnView", "Ribbon_TagOnViewTip",
+            "NPlugin.Commands.TagOnViewCommand", "tag");
+
+        var worksets = CreatePanel(app, PluginSection.Model, "Ribbon_PanelWorksets");
+        AddButton(worksets, "npl_worksets", "Ribbon_Worksets", "Ribbon_WorksetsTip",
+            "NPlugin.Commands.WorksetsCommand", "worksets");
+        AddButton(worksets, "npl_release", "Ribbon_Relinquish", "Ribbon_RelinquishTip",
+            "NPlugin.Commands.RelinquishCommand", "release");
+
+        // Раздел «Расчёты»
+        var thermal = CreatePanel(app, PluginSection.Calculations, "Ribbon_PanelThermal");
+        AddButton(thermal, "npl_heatloss", "Ribbon_HeatLoss", "Ribbon_HeatLossTip",
+            "NPlugin.Commands.HeatLossCommand", "heat");
+        AddButton(thermal, "npl_calcs", "Ribbon_Calcs", "Ribbon_CalcsTip",
+            "NPlugin.Commands.CalcsCommand", "calc");
+
+        var aero = CreatePanel(app, PluginSection.Calculations, "Ribbon_PanelAero");
+        AddButton(aero, "npl_aeroparams", "Ribbon_AeroParams", "Ribbon_AeroParamsTip",
+            "NPlugin.Commands.AeroAddParametersCommand", "aero");
+        AddButton(aero, "npl_aerocheck", "Ribbon_AeroCheck", "Ribbon_AeroCheckTip",
+            "NPlugin.Commands.AeroCheckParametersCommand", "aero");
+        AddButton(aero, "npl_aerocalc", "Ribbon_AeroCalc", "Ribbon_AeroCalcTip",
+            "NPlugin.Commands.AeroCalculateCommand", "aero");
+        AddButton(aero, "npl_aeroclean", "Ribbon_AeroClean", "Ribbon_AeroCleanTip",
+            "NPlugin.Commands.AeroCleanViewCommand", "aero");
+
+        var saved = RibbonSectionConfig.Load(Paths.RibbonSectionConfigPath);
+        RibbonSectionManager.ApplySection(RibbonSectionConfig.ParseSection(saved.Section), persist: false);
+
+        loc.PropertyChanged += OnLanguageChanged;
     }
 
-    private static PulldownButton AddPulldown(RibbonPanel panel, string name, string text, string icon, string tooltip)
+    private static void BuildSectionSwitcher(UIControlledApplication app, LocalizationManager loc)
     {
-        var data = new PulldownButtonData(name, text)
+        var panel = app.CreateRibbonPanel(TabName, loc.Get("Ribbon_SectionPanel"));
+        RibbonSectionManager.RegisterLocalizer(() => panel.Title = loc.Get("Ribbon_SectionPanel"));
+
+        var data = new PulldownButtonData("npl_section_switcher", loc.Get("Ribbon_Model"))
         {
-            ToolTip = tooltip,
+            ToolTip = loc.Get("Ribbon_SectionSwitchTip"),
+            Image = LoadIcon("model16.png"),
+            LargeImage = LoadIcon("model32.png"),
+        };
+        var switcher = (PulldownButton)panel.AddItem(data);
+        RibbonSectionManager.SetSwitcher(switcher);
+
+        AddSwitcherItem(switcher, "npl_sec_general", "Ribbon_General", "Ribbon_GeneralTip",
+            "NPlugin.Commands.ShowGeneralSectionCommand", "general");
+        AddSwitcherItem(switcher, "npl_sec_model", "Ribbon_Model", "Ribbon_ModelTip",
+            "NPlugin.Commands.ShowModelSectionCommand", "model");
+        AddSwitcherItem(switcher, "npl_sec_calcs", "Ribbon_Calculations", "Ribbon_CalculationsTip",
+            "NPlugin.Commands.ShowCalculationsSectionCommand", "calc");
+    }
+
+    private static void AddSwitcherItem(PulldownButton switcher, string name, string textKey, string tipKey, string className, string icon)
+    {
+        var data = new PushButtonData(name, Loc.Get(textKey), Assembly.GetExecutingAssembly().Location, className)
+        {
+            ToolTip = Loc.Get(tipKey),
             Image = LoadIcon(icon + "16.png"),
             LargeImage = LoadIcon(icon + "32.png"),
         };
-        return (PulldownButton)panel.AddItem(data);
+        var item = switcher.AddPushButton(data);
+        RibbonSectionManager.RegisterLocalizer(() =>
+        {
+            item.ItemText = Loc.Get(textKey);
+            item.ToolTip = Loc.Get(tipKey);
+            item.Image = LoadIcon(icon + "16.png");
+            item.LargeImage = LoadIcon(icon + "32.png");
+        });
     }
 
-    private static void AddItem(PulldownButton menu, string name, string text, string className, string icon, string tooltip)
+    private static RibbonPanel CreatePanel(UIControlledApplication app, PluginSection section, string titleKey)
     {
-        var assemblyPath = Assembly.GetExecutingAssembly().Location;
-        var data = new PushButtonData(name, text, assemblyPath, className)
+        var panel = app.CreateRibbonPanel(TabName, Loc.Get(titleKey));
+        RibbonSectionManager.RegisterPanel(section, panel);
+        RibbonSectionManager.RegisterLocalizer(() => panel.Title = Loc.Get(titleKey));
+        return panel;
+    }
+
+    private static void AddButton(RibbonPanel panel, string name, string textKey, string tipKey, string className, string icon)
+    {
+        var data = new PushButtonData(name, Loc.Get(textKey), Assembly.GetExecutingAssembly().Location, className)
         {
-            ToolTip = tooltip,
+            ToolTip = Loc.Get(tipKey),
             Image = LoadIcon(icon + "16.png"),
             LargeImage = LoadIcon(icon + "32.png"),
         };
-        menu.AddPushButton(data);
+        var item = (PushButton)panel.AddItem(data);
+        RibbonSectionManager.RegisterLocalizer(() =>
+        {
+            item.ItemText = Loc.Get(textKey);
+            item.ToolTip = Loc.Get(tipKey);
+            item.Image = LoadIcon(icon + "16.png");
+            item.LargeImage = LoadIcon(icon + "32.png");
+        });
     }
 
-    private static BitmapImage LoadIcon(string resourceName)
+    private static void OnLanguageChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LocalizationManager.CurrentLanguage))
+            RibbonSectionManager.LocalizeAll();
+    }
+
+    internal static BitmapImage LoadIcon(string resourceName)
     {
         try
         {

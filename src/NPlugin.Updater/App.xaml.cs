@@ -18,7 +18,7 @@ public partial class App : Application
             int exitCode;
             try
             {
-                var executor = new Services.UpdateExecutor();
+                var executor = new NPlugin.Core.Updates.UpdateExecutor();
                 executor.LogLine += msg => NPlugin.Core.Log.Info(msg);
                 var result = executor.CheckAndInstallAsync(true).GetAwaiter().GetResult();
                 NPlugin.Core.Log.Info("Silent-режим: " + result.Message);

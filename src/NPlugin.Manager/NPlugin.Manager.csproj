@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>NPlugin.Manager</AssemblyName>
+    <RootNamespace>NPlugin.Manager</RootNamespace>
+    <ApplicationIcon>..\..\assets\icons\nplugin.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NPlugin.Core\NPlugin.Core.csproj" />
+    <ProjectReference Include="..\NPlugin.UI\NPlugin.UI.csproj" />
+  </ItemGroup>
+
+</Project>

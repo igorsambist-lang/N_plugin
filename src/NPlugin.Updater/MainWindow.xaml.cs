@@ -2,7 +2,7 @@ using System;
 using System.Windows;
 using NPlugin.Core;
 using NPlugin.UI.Infrastructure;
-using NPlugin.Updater.Services;
+using NPlugin.Core.Updates;
 
 using Loc = NPlugin.Core.Localization.Loc;
 

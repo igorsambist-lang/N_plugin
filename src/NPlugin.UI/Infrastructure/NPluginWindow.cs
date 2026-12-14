@@ -75,6 +75,15 @@ public class NPluginWindow : Window
     public static readonly DependencyProperty HeaderTitleProperty = DependencyProperty.Register(
         nameof(HeaderTitle), typeof(string), typeof(NPluginWindow), new PropertyMetadata("N Plugin"));
 
+    public string HeaderSubtitle
+    {
+        get => (string)GetValue(HeaderSubtitleProperty);
+        set => SetValue(HeaderSubtitleProperty, value);
+    }
+
+    public static readonly DependencyProperty HeaderSubtitleProperty = DependencyProperty.Register(
+        nameof(HeaderSubtitle), typeof(string), typeof(NPluginWindow), new PropertyMetadata(null));
+
     protected override void OnInitialized(EventArgs e)
     {
         base.OnInitialized(e);
@@ -161,13 +170,20 @@ public class NPluginWindow : Window
         titles.Children.Add(titleText);
 
         var version = typeof(NPluginWindow).Assembly.GetName().Version;
-        titles.Children.Add(new TextBlock
+        var subtitle = new TextBlock
         {
             Text = version != null ? $"N Plugin · {version.Major}.{version.Minor}.{version.Build}" : "N Plugin",
             FontSize = 11,
             Margin = new Thickness(0, 1, 0, 0),
             Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x97, 0xA8)),
+        };
+        subtitle.SetBinding(TextBlock.TextProperty, new Binding(nameof(HeaderSubtitle))
+        {
+            Source = this,
+            TargetNullValue = version != null ? $"N Plugin · {version.Major}.{version.Minor}.{version.Build}" : "N Plugin",
+            FallbackValue = version != null ? $"N Plugin · {version.Major}.{version.Minor}.{version.Build}" : "N Plugin",
         });
+        titles.Children.Add(subtitle);
         layout.Children.Add(titles);
 
         var buttons = new StackPanel

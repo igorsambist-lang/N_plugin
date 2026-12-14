@@ -12,10 +12,13 @@ public static class Paths
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NPlugin");
 
     public static string UpdaterDir => Path.Combine(BaseDir, "updater");
+    public static string ManagerDir => Path.Combine(BaseDir, "manager");
+    public static string ManagerExePath => Path.Combine(ManagerDir, "NPlugin.Manager.exe");
     public static string PluginDir => Path.Combine(BaseDir, "plugin");
     public static string LogsDir => Path.Combine(BaseDir, "logs");
     public static string ConfigPath => Path.Combine(BaseDir, "updater.config.json");
     public static string LanguageConfigPath => Path.Combine(BaseDir, "language.json");
+    public static string RibbonSectionConfigPath => Path.Combine(BaseDir, "ribbon-section.json");
     public static string VersionPath => Path.Combine(BaseDir, "version.json");
     public static string ModelExportJobsPath => Path.Combine(BaseDir, "model-export-jobs.json");
     public static string ModelExportSchedulerScriptPath => Path.Combine(BaseDir, "schedule-model-export.ps1");
@@ -28,8 +31,14 @@ public static class Paths
 
     public static string PluginDirFor(string revitVersion) => Path.Combine(PluginDir, revitVersion);
 
+    public static string PluginDirFor(string revitVersion, string pluginRoot) =>
+        Path.Combine(pluginRoot ?? PluginDir, revitVersion);
+
     public static string AddinManifestPath(string revitVersion) =>
         Path.Combine(RevitAddinsDir, revitVersion, "NPlugin.addin");
+
+    public static string AddinManifestPath(string revitVersion, string addinsRoot) =>
+        Path.Combine(addinsRoot ?? RevitAddinsDir, revitVersion, "NPlugin.addin");
 
     public static void EnsureBaseDirs()
     {

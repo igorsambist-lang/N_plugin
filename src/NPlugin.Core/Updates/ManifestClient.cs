@@ -2,21 +2,32 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
-using NPlugin.Core;
+using System.Threading.Tasks;
+using NPlugin.Core.Localization;
 
-using Loc = NPlugin.Core.Localization.Loc;
-
-namespace NPlugin.Updater.Services;
+namespace NPlugin.Core.Updates;
 
 /// <summary>Загрузка manifest.json и пакетов обновления по HTTP.</summary>
 public class ManifestClient
 {
-    private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+    private static readonly HttpClient Http = CreateClient();
 
-    public async System.Threading.Tasks.Task<UpdateManifest> GetManifestAsync(string baseUrl)
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("NPlugin-Updater/1.0");
+        return client;
+    }
+
+    public async Task<UpdateManifest> GetManifestAsync(string baseUrl)
     {
         var url = baseUrl.TrimEnd('/') + "/manifest.json";
         var json = await Http.GetStringAsync(url);
+        return ParseManifest(json);
+    }
+
+    public static UpdateManifest ParseManifest(string json)
+    {
         var manifest = Json.Deserialize<UpdateManifest>(json)
                        ?? throw new InvalidDataException(Loc.Get("Upd_EmptyManifest"));
         if (!Versioning.TryParse(manifest.Version, out _))
@@ -26,12 +37,12 @@ public class ManifestClient
         return manifest;
     }
 
-    public async System.Threading.Tasks.Task DownloadAsync(string url, string destination)
+    public async Task DownloadAsync(string url, string destination)
     {
         using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
         response.EnsureSuccessStatusCode();
-        await using var input = await response.Content.ReadAsStreamAsync();
-        await using var output = File.Create(destination);
+        using var input = await response.Content.ReadAsStreamAsync();
+        using var output = File.Create(destination);
         await input.CopyToAsync(output);
     }
 
