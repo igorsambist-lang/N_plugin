@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Xml.Linq;
 
 namespace NPlugin.Core.Manager;
 
@@ -17,19 +18,76 @@ public static class PluginDeploymentService
         if (string.IsNullOrWhiteSpace(sourceDir) || !File.Exists(Path.Combine(sourceDir, "NPlugin.dll")))
             throw new InvalidDataException("В источнике установки отсутствует NPlugin.dll: " + sourceDir);
 
-        var targetDir = Paths.PluginDirFor(revitVersion, pluginRoot);
-        if (!string.Equals(Path.GetFullPath(sourceDir).TrimEnd('\\'), Path.GetFullPath(targetDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        var targetDir = Path.GetFullPath(Paths.PluginDirFor(revitVersion, pluginRoot));
+        Directory.CreateDirectory(Path.GetDirectoryName(targetDir));
+        using (File.Open(targetDir + ".install.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
-            Directory.CreateDirectory(targetDir);
-            foreach (var file in Directory.GetFiles(sourceDir))
+            var writeManifest = RevitVersionDetector.Detect(revitVersion, addinsRoot, pluginRoot).State != PluginInstallState.Disabled;
+            if (string.Equals(Path.GetFullPath(sourceDir).TrimEnd(Path.DirectorySeparatorChar), targetDir,
+                    StringComparison.OrdinalIgnoreCase))
             {
-                var dest = Path.Combine(targetDir, Path.GetFileName(file));
-                File.Copy(file, dest, true);
+                if (writeManifest)
+                    WriteAddinManifest(revitVersion, addinsRoot, pluginRoot);
+                return;
             }
-        }
 
-        if (RevitVersionDetector.Detect(revitVersion, addinsRoot, pluginRoot).State != PluginInstallState.Disabled)
-            WriteAddinManifest(revitVersion, addinsRoot, pluginRoot);
+            var suffix = Guid.NewGuid().ToString("N");
+            var staged = targetDir + ".stage-" + suffix;
+            var backup = targetDir + ".backup-" + suffix;
+            var backedUp = false;
+            var activated = false;
+            try
+            {
+                CopyDirectory(sourceDir, staged);
+                if (Directory.Exists(targetDir))
+                {
+                    Directory.Move(targetDir, backup);
+                    backedUp = true;
+                }
+                Directory.Move(staged, targetDir);
+                activated = true;
+
+                if (writeManifest)
+                    WriteAddinManifest(revitVersion, addinsRoot, pluginRoot);
+            }
+            catch (Exception installError)
+            {
+                try
+                {
+                    if (activated)
+                        Directory.Move(targetDir, staged);
+                    if (backedUp)
+                        Directory.Move(backup, targetDir);
+                }
+                catch (Exception rollbackError)
+                {
+                    throw new AggregateException("Plugin installation and rollback failed. Backup path: " + backup,
+                        installError, rollbackError);
+                }
+                throw;
+            }
+            finally
+            {
+                TryDeleteDirectory(staged);
+            }
+            TryDeleteDirectory(backup);
+        }
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        foreach (var dir in Directory.GetDirectories(source))
+            CopyDirectory(dir, Path.Combine(destination, Path.GetFileName(dir)));
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     public static void InstallFromZip(string revitVersion, string zipPath, string expectedSha256 = null, string addinsRoot = null, string pluginRoot = null)
@@ -52,7 +110,7 @@ public static class PluginDeploymentService
         }
         finally
         {
-            try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
+            TryDeleteDirectory(stageDir);
         }
     }
 
@@ -104,17 +162,29 @@ public static class PluginDeploymentService
         var manifestPath = Paths.AddinManifestPath(revitVersion, addinsRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(manifestPath));
         var assemblyPath = Path.Combine(Paths.PluginDirFor(revitVersion, pluginRoot), "NPlugin.dll");
-        File.WriteAllText(manifestPath,
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-            "<RevitAddIns>\n" +
-            "  <AddIn Type=\"Application\">\n" +
-            "    <Name>N Plugin</Name>\n" +
-            $"    <Assembly>{assemblyPath}</Assembly>\n" +
-            $"    <AddInId>{AddInId}</AddInId>\n" +
-            "    <FullClassName>NPlugin.Application.NPluginApp</FullClassName>\n" +
-            "    <VendorId>NPLG</VendorId>\n" +
-            "    <VendorDescription>N Plugin</VendorDescription>\n" +
-            "  </AddIn>\n" +
-            "</RevitAddIns>\n");
+        var manifest = new XDocument(new XElement("RevitAddIns",
+            new XElement("AddIn", new XAttribute("Type", "Application"),
+                new XElement("Name", "N Plugin"),
+                new XElement("Assembly", assemblyPath),
+                new XElement("AddInId", AddInId),
+                new XElement("FullClassName", "NPlugin.Application.NPluginApp"),
+                new XElement("VendorId", "NPLG"),
+                new XElement("VendorDescription", "N Plugin"))));
+
+        var staged = manifestPath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            manifest.Save(staged);
+            if (File.Exists(manifestPath))
+                File.Replace(staged, manifestPath, null);
+            else
+                File.Move(staged, manifestPath);
+        }
+        finally
+        {
+            try { File.Delete(staged); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 }

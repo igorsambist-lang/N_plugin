@@ -219,7 +219,8 @@ public static class NavisworksClashReportReader
             case "yrd": return 3.0;
             case "mi": return 5280.0;
             case "um": return 1.0 / 304800.0;
-            case "mils": case "uin": return 1.0 / 12000.0;
+            case "mils": return 1.0 / 12000.0;
+            case "uin": return 1.0 / 12000000.0;
             default: return 1.0 / 0.3048;
         }
     }

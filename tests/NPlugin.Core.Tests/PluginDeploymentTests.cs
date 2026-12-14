@@ -116,6 +116,47 @@ public class PluginDeploymentTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(PluginRoot, "2023")));
     }
 
+    [Theory]
+    [InlineData("A&B")]
+    [InlineData("Проект")]
+    public void WriteAddinManifest_RoundTripsAssemblyPath(string folder)
+    {
+        var pluginRoot = Path.Combine(_root, folder);
+        PluginDeploymentService.WriteAddinManifest("2024", AddinsRoot, pluginRoot);
+
+        var doc = XDocument.Load(Paths.AddinManifestPath("2024", AddinsRoot));
+        Assert.Equal(Path.Combine(pluginRoot, "2024", "NPlugin.dll"), doc.Descendants("Assembly").Single().Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InstallFromDirectory_RollsBackWhenManifestCannotBeWritten(bool existing)
+    {
+        var targetDir = Paths.PluginDirFor("2024", PluginRoot);
+        var manifestPath = Paths.AddinManifestPath("2024", AddinsRoot);
+        if (existing)
+        {
+            Directory.CreateDirectory(targetDir);
+            File.WriteAllText(Path.Combine(targetDir, "NPlugin.dll"), "previous-version");
+        }
+
+        // A directory at the manifest path causes the publish step to fail after swapping the payload.
+        Directory.CreateDirectory(manifestPath);
+        var error = Record.Exception(() =>
+            PluginDeploymentService.InstallFromDirectory("2024", SourceDir, AddinsRoot, PluginRoot));
+        Assert.True(error is IOException || error is UnauthorizedAccessException, error?.ToString());
+
+        if (existing)
+            Assert.Equal("previous-version", File.ReadAllText(Path.Combine(targetDir, "NPlugin.dll")));
+        else
+            Assert.False(Directory.Exists(targetDir));
+
+        Assert.False(File.Exists(Path.Combine(targetDir, "NPlugin.Core.dll")));
+        Assert.DoesNotContain(Directory.GetDirectories(PluginRoot),
+            directory => Path.GetFileName(directory).StartsWith("2024.", StringComparison.Ordinal));
+    }
+
     private string CreatePackageZip()
     {
         var zipPath = Path.Combine(_root, "NPlugin-0.14.1-revit2024.zip");

@@ -61,7 +61,9 @@ public static class WorksetNamePlanner
         if (name.Length == 0)
             return "";
 
-        name = Path.GetFileNameWithoutExtension(name) ?? name;
+        name = Path.GetFileName(name);
+        if (name.EndsWith(".rvt", StringComparison.OrdinalIgnoreCase))
+            name = name.Substring(0, name.Length - ".rvt".Length);
         foreach (var ch in InvalidNameChars)
             name = name.Replace(ch, '_');
 

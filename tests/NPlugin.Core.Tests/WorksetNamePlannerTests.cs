@@ -32,6 +32,15 @@ public class WorksetNamePlannerTests
         Assert.DoesNotContain("99_Связь", names);
     }
 
+    [Theory]
+    [InlineData("AR.1", "AR.2")]
+    [InlineData("AR.1.rvt", "AR.2.RVT")]
+    public void BuildAutoNames_PreservesDottedLinkNames(string first, string second)
+    {
+        var names = WorksetNamePlanner.BuildAutoNames(new[] { first, second }, "Common", "Main", "Link");
+        Assert.Equal(new[] { "Common", "Main", "99_AR.1", "99_AR.2" }, names);
+    }
+
     [Fact]
     public void Merge_СохраняетПорядокИНеДублируетИмена()
     {

@@ -52,6 +52,19 @@ public class NavisworksClashReportTests
         Assert.Throws<InvalidDataException>(() => Read("<exchange units='m'/>"));
     }
 
+    [Theory]
+    [InlineData("uin", 12000000)]
+    [InlineData("mils", 12000)]
+    [InlineData("ft", 1)]
+    [InlineData("mm", 304.8)]
+    [InlineData("in", 12)]
+    public void Read_OneFootInSupportedUnits(string units, double value)
+    {
+        var xml = System.FormattableString.Invariant(
+            $"<exchange units='{units}'><clashtest><clashresults><clashresult><clashpoint><pos3f x='{value}' y='0' z='0'/></clashpoint></clashresult></clashresults></clashtest></exchange>");
+        Assert.Equal(1.0, Read(xml).Tests.Single().Results.Single().PointXFeet.Value, 7);
+    }
+
     private static NavisworksClashReport Read(string xml)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));

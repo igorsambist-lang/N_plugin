@@ -217,9 +217,6 @@ public class ModelExportService
         var exports = ViewExports(doc, model, outputName, true);
         foreach (var export in exports)
         {
-            var target = Path.Combine(outputDir, export.OutputName + ".nwc");
-            if (File.Exists(target))
-                File.Delete(target);
             var options = new NavisworksExportOptions
             {
                 ExportScope = NavisworksExportScope.View,
@@ -233,9 +230,11 @@ public class ModelExportService
                 ExportRoomAsAttribute = true,
                 Coordinates = NavisworksCoordinates.Shared
             };
-            doc.Export(outputDir, export.OutputName, options);
-            if (!File.Exists(target))
-                throw new InvalidOperationException(Loc.Get("Error_NwcNotCreated"));
+            ExportFile.Write(outputDir, export.OutputName, ".nwc", stage =>
+            {
+                doc.Export(stage, export.OutputName, options);
+                return true;
+            }, Loc.Get("Error_NwcNotCreated"));
         }
         return exports.Count;
     }
@@ -245,9 +244,6 @@ public class ModelExportService
         var exports = ViewExports(doc, model, outputName, false);
         foreach (var export in exports)
         {
-            var target = Path.Combine(outputDir, export.OutputName + ".ifc");
-            if (File.Exists(target))
-                File.Delete(target);
             var options = new IFCExportOptions
             {
                 ExportBaseQuantities = true,
@@ -256,8 +252,31 @@ public class ModelExportService
             };
             if (export.View != null)
                 options.FilterViewId = export.View.Id;
-            if (!doc.Export(outputDir, export.OutputName, options))
-                throw new InvalidOperationException(Loc.Get("Error_IfcNotCreated"));
+            ExportFile.Write(outputDir, export.OutputName, ".ifc", stage =>
+            {
+                var error = Loc.Get("Error_IfcNotCreated");
+                using (var tx = new Transaction(doc, "N Plugin: IFC"))
+                {
+                    if (tx.Start() != TransactionStatus.Started)
+                        throw new InvalidOperationException(error);
+
+                    // Keep the exported file while discarding any changes made to the model by the exporter.
+                    bool exported;
+                    TransactionStatus rollbackStatus;
+                    try
+                    {
+                        exported = doc.Export(stage, export.OutputName, options);
+                    }
+                    finally
+                    {
+                        rollbackStatus = tx.RollBack();
+                    }
+
+                    if (rollbackStatus != TransactionStatus.RolledBack)
+                        throw new InvalidOperationException(error);
+                    return exported;
+                }
+            }, Loc.Get("Error_IfcNotCreated"));
         }
         return exports.Count;
     }
