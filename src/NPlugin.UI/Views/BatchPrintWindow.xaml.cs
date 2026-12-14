@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views;
 
-public partial class BatchPrintWindow : Window
+public partial class BatchPrintWindow : NPluginWindow
 {
     public ViewModels.BatchPrintViewModel VM { get; }
 

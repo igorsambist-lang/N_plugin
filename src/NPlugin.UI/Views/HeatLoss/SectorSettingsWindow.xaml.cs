@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class SectorSettingsWindow : Window
+public partial class SectorSettingsWindow : NPluginWindow
 {
     public SectorSettingsWindow(ViewModels.SectorSettingsViewModel vm)
     {

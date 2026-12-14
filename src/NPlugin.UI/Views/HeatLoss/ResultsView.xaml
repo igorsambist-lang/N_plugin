@@ -1,15 +1,15 @@
-<UserControl x:Class="NPlugin.UI.Views.HeatLoss.ResultsView"
+<infra:NPluginUserControl x:Class="NPlugin.UI.Views.HeatLoss.ResultsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
              xmlns:vm="clr-namespace:NPlugin.UI.ViewModels">
-    <UserControl.Resources>
+    <infra:NPluginUserControl.Resources>
         <infra:EnumToBoolConverter x:Key="EnumToBool" />
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <vm:SeverityToBrushConverter x:Key="SeverityBrush" />
-    </UserControl.Resources>
+    </infra:NPluginUserControl.Resources>
 
-    <Grid Margin="10">
+    <Grid Margin="14,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -21,7 +21,7 @@
         </Grid.RowDefinitions>
 
         <!-- Настройки грунта и расчёта -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
             <TextBlock Text="Пол/стена по грунту (СП 50):" Margin="0,0,8,0" VerticalAlignment="Center" />
             <RadioButton GroupName="GroundEdition" Content="Новая редакция (ПЛ / НСГ общей площадью)"
                          IsChecked="{Binding GroundEdition, Converter={StaticResource EnumToBool}, ConverterParameter=New}" Margin="0,0,12,0" />
@@ -29,90 +29,90 @@
                          IsChecked="{Binding GroundEdition, Converter={StaticResource EnumToBool}, ConverterParameter=Old}" Margin="0,0,16,0" />
             <TextBlock Text="Отметка земли, м (пусто — топотело/0,000):" Margin="0,0,8,0" VerticalAlignment="Center" />
             <TextBox Text="{Binding GroundLevelText, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,12,0" />
-            <Button Content="Сектора ориентации…" Command="{Binding SectorSettingsCommand}" Padding="10,3" Margin="0,0,8,0" />
-            <Button Content="Журнал…" Command="{Binding JournalSettingsCommand}" Padding="10,3" />
+            <Button Content="Сектора ориентации…" Command="{Binding SectorSettingsCommand}" Margin="0,0,8,0" />
+            <Button Content="Журнал…" Command="{Binding JournalSettingsCommand}" />
         </StackPanel>
 
         <!-- Область анализа (ТЗ п. 3.10.1–3.10.2) -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,6">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
             <RadioButton GroupName="ScopeKind" Content="Вся модель"
                          IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=WholeModel}" Margin="0,0,12,0" />
             <RadioButton GroupName="ScopeKind" Content="Этаж"
-                         IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=Level}" Margin="0,0,4,0" />
+                         IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=Level}" Margin="0,0,6,0" />
             <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding SelectedLevel}"
                       Visibility="{Binding ShowLevelSelector, Converter={StaticResource BoolToVis}}"
                       Width="220" Margin="0,0,12,0" />
             <RadioButton GroupName="ScopeKind" Content="Пространство"
-                         IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=SingleSpace}" Margin="0,0,4,0" />
+                         IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=SingleSpace}" Margin="0,0,6,0" />
             <TextBlock Text="будут рассчитаны пространства, выделенные в модели"
                        Visibility="{Binding ShowSpaceSelector, Converter={StaticResource BoolToVis}}"
-                       VerticalAlignment="Center" Foreground="#FF606060" Margin="0,0,12,0" />
-            <TextBlock Text="{Binding ScopePreview}" VerticalAlignment="Center" Foreground="#FF606060" />
+                       VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" Margin="0,0,12,0" />
+            <TextBlock Text="{Binding ScopePreview}" VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" />
         </StackPanel>
 
         <!-- Расчёт, прогресс, сводка -->
-        <Grid Grid.Row="2" Margin="0,0,0,6">
+        <Grid Grid.Row="2" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0">
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                    <Button Content="Рассчитать" Command="{Binding CalculateCommand}" Padding="18,5" FontWeight="Bold" Margin="0,0,8,0" />
-                    <Button Content="Отмена" Command="{Binding CancelCommand}" Padding="14,5" Margin="0,0,8,0" />
-                    <Button Content="Экспорт в Excel" Command="{Binding ExportCommand}" Padding="14,5" Margin="0,0,8,0" />
-                    <Button Content="Сохранить и закрыть" Command="{Binding SaveAndCloseCommand}" Padding="14,5" Margin="0,0,12,0" />
-                    <TextBlock Text="{Binding StatusNote}" VerticalAlignment="Center" Foreground="#FF606060" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <Button Content="Рассчитать" Command="{Binding CalculateCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="18,5" Margin="0,0,8,0" />
+                    <Button Content="Отмена" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+                    <Button Content="Экспорт в Excel" Command="{Binding ExportCommand}" Margin="0,0,8,0" />
+                    <Button Content="Сохранить и закрыть" Command="{Binding SaveAndCloseCommand}" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding StatusNote}" VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" />
                 </StackPanel>
                 <StackPanel Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}">
-                    <ProgressBar Value="{Binding GlobalProgress}" Maximum="100" Height="14" />
-                    <TextBlock Text="{Binding GlobalText}" Margin="0,2,0,0" FontSize="11" />
-                    <ProgressBar Value="{Binding LocalProgress}" Maximum="100" Height="10" Margin="0,3,0,0" />
-                    <TextBlock Text="{Binding LocalText}" Margin="0,2,0,0" FontSize="11" Foreground="#FF808080" />
+                    <ProgressBar Value="{Binding GlobalProgress}" Maximum="100" Height="6" />
+                    <TextBlock Text="{Binding GlobalText}" Margin="0,3,0,0" Style="{StaticResource NPluginMutedText}" FontSize="11" />
+                    <ProgressBar Value="{Binding LocalProgress}" Maximum="100" Height="6" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding LocalText}" Margin="0,3,0,0" Style="{StaticResource NPluginMutedText}" FontSize="11" />
                 </StackPanel>
-                <TextBlock Text="{Binding JournalNote}" Margin="0,4,0,0" FontSize="11" Foreground="#FF808080" />
+                <TextBlock Text="{Binding JournalNote}" Margin="0,4,0,0" Style="{StaticResource NPluginMutedText}" FontSize="11" />
             </StackPanel>
 
-            <Border Grid.Column="1" BorderBrush="#FFD0D0D0" BorderThickness="1" Padding="8,4" VerticalAlignment="Top">
+            <Border Grid.Column="1" Style="{StaticResource NPluginCard}" Padding="10,8" VerticalAlignment="Top">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
-                        <Ellipse Width="16" Height="16" Fill="{Binding SummarySeverity, Converter={StaticResource SeverityBrush}}" Margin="0,0,6,0" />
-                        <Button Content="Проблемные элементы" Command="{Binding ToggleProblemsCommand}" FontWeight="Bold" Padding="8,2" />
+                        <Ellipse Width="14" Height="14" Fill="{Binding SummarySeverity, Converter={StaticResource SeverityBrush}}" Margin="0,0,8,0" />
+                        <Button Content="Проблемные элементы" Command="{Binding ToggleProblemsCommand}" FontWeight="SemiBold" Padding="10,3" />
                     </StackPanel>
-                    <TextBlock Text="{Binding SummaryText}" Margin="0,4,0,0" FontSize="11" />
+                    <TextBlock Text="{Binding SummaryText}" Margin="0,6,0,0" Style="{StaticResource NPluginHintText}" FontSize="11" />
                 </StackPanel>
             </Border>
         </Grid>
 
         <!-- Блок поиска: скрыт, открывается кнопкой -->
-        <StackPanel Grid.Row="3" Margin="0,0,0,4">
-            <Button Content="🔍 Поиск и фильтры" Command="{Binding ToggleFiltersCommand}" Padding="10,2"
-                    HorizontalAlignment="Left" Margin="0,0,0,4" />
-            <Border BorderBrush="#FFD0D0D0" BorderThickness="1" Padding="6"
+        <StackPanel Grid.Row="3" Margin="0,0,0,6">
+            <Button Content="Поиск и фильтры" Command="{Binding ToggleFiltersCommand}"
+                    HorizontalAlignment="Left" Margin="0,0,0,6" />
+            <Border Style="{StaticResource NPluginCard}" Background="{StaticResource NPluginWindowBgBrush}" Padding="10,8"
                     Visibility="{Binding ShowFilters, Converter={StaticResource BoolToVis}}">
                 <WrapPanel>
-                    <TextBlock Text="Поиск по этажу:" VerticalAlignment="Center" Margin="0,0,3,0" />
+                    <TextBlock Text="Поиск по этажу:" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <ComboBox ItemsSource="{Binding LevelFilterOptions}" Text="{Binding FilterLevel, UpdateSourceTrigger=PropertyChanged}"
-                              IsEditable="True" Width="150" Margin="0,0,8,0" />
-                    <TextBlock Text="Помещение:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterRoom, UpdateSourceTrigger=PropertyChanged}" Width="55" Margin="0,0,8,0" />
-                    <TextBlock Text="Наимен.:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterName, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,8,0" />
-                    <TextBlock Text="Тип:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterType, UpdateSourceTrigger=PropertyChanged}" Width="55" Margin="0,0,8,0" />
-                    <TextBlock Text="Ориент.:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterRumb, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,0,8,0" />
-                    <TextBlock Text="Кол-во:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterCount, UpdateSourceTrigger=PropertyChanged}" Width="40" Margin="0,0,8,0" />
-                    <TextBlock Text="A:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterA, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="0,0,8,0" />
-                    <TextBlock Text="B:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterB, UpdateSourceTrigger=PropertyChanged}" Width="45" Margin="0,0,8,0" />
-                    <TextBlock Text="F:" VerticalAlignment="Center" Margin="0,0,3,0" />
-                    <TextBox Text="{Binding FilterF, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="0,0,8,0" />
-                    <Button Content="Сброс" Command="{Binding ResetFiltersCommand}" Padding="10,2" Margin="0,0,8,0" />
-                    <TextBlock Text="{Binding RowsCounter}" VerticalAlignment="Center" FontWeight="Bold" />
+                              IsEditable="True" Width="150" Margin="0,0,12,4" />
+                    <TextBlock Text="Помещение:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterRoom, UpdateSourceTrigger=PropertyChanged}" Width="65" Margin="0,0,12,4" />
+                    <TextBlock Text="Наимен.:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterName, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,12,4" />
+                    <TextBlock Text="Тип:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterType, UpdateSourceTrigger=PropertyChanged}" Width="65" Margin="0,0,12,4" />
+                    <TextBlock Text="Ориент.:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterRumb, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="0,0,12,4" />
+                    <TextBlock Text="Кол-во:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterCount, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="0,0,12,4" />
+                    <TextBlock Text="A:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterA, UpdateSourceTrigger=PropertyChanged}" Width="55" Margin="0,0,12,4" />
+                    <TextBlock Text="B:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterB, UpdateSourceTrigger=PropertyChanged}" Width="55" Margin="0,0,12,4" />
+                    <TextBlock Text="F:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBox Text="{Binding FilterF, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,12,4" />
+                    <Button Content="Сброс" Command="{Binding ResetFiltersCommand}" Margin="0,0,12,4" />
+                    <TextBlock Text="{Binding RowsCounter}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,4" />
                 </WrapPanel>
             </Border>
         </StackPanel>
@@ -127,7 +127,8 @@
                 <GroupStyle>
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name, StringFormat=Этаж: {0}}" FontWeight="Bold" Margin="4,2" />
+                            <TextBlock Text="{Binding Name, StringFormat=Этаж: {0}}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3" />
                         </DataTemplate>
                     </GroupStyle.HeaderTemplate>
                 </GroupStyle>
@@ -151,23 +152,23 @@
         </DataGrid>
 
         <!-- Неутверждённые типы (логика B, ТЗ п. 3.5.6) -->
-        <StackPanel Grid.Row="5" Margin="0,6,0,0"
+        <StackPanel Grid.Row="5" Margin="0,8,0,0"
                     Visibility="{Binding ShowUnapproved, Converter={StaticResource BoolToVis}}">
-            <TextBlock Text="Неутверждённые типы — не участвует в расчёте и анализе" FontWeight="Bold" Foreground="#FFA06000" />
+            <TextBlock Text="Неутверждённые типы — не участвует в расчёте и анализе" FontWeight="SemiBold" Foreground="#FFC47D00" />
             <ItemsControl ItemsSource="{Binding UnapprovedItems}" Margin="8,2,0,0" />
         </StackPanel>
 
         <!-- Проблемные элементы (ТЗ п. 3.10.8) -->
-        <Grid Grid.Row="6" Margin="0,6,0,0" Height="150"
+        <Grid Grid.Row="6" Margin="0,8,0,0" Height="150"
               Visibility="{Binding ShowProblemsPanel, Converter={StaticResource BoolToVis}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                <TextBlock Text="Проблемные элементы" FontWeight="Bold" Margin="0,0,12,0" VerticalAlignment="Center" />
-                <Button Content="Показать в Revit" Command="{Binding ShowElementCommand}" Padding="10,2" Margin="0,0,8,0" />
-                <Button Content="Обновить" Command="{Binding RefreshProblemsCommand}" Padding="10,2" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBlock Text="Проблемные элементы" FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <Button Content="Показать в Revit" Command="{Binding ShowElementCommand}" Margin="0,0,8,0" />
+                <Button Content="Обновить" Command="{Binding RefreshProblemsCommand}" />
             </StackPanel>
             <DataGrid Grid.Row="1" ItemsSource="{Binding Problems}" SelectedItem="{Binding SelectedProblem}"
                       AutoGenerateColumns="False" CanUserAddRows="False"
@@ -181,4 +182,4 @@
             </DataGrid>
         </Grid>
     </Grid>
-</UserControl>
+</infra:NPluginUserControl>

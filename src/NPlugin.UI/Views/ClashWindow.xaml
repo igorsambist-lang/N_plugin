@@ -1,9 +1,10 @@
-<Window x:Class="NPlugin.UI.Views.ClashWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="N Plugin — Пересечения моделей" Width="1100" Height="650" MinWidth="850" MinHeight="500"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
-    <Grid Margin="10">
+<ui:NPluginWindow x:Class="NPlugin.UI.Views.ClashWindow"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
+                  Title="N Plugin — Пересечения моделей" Width="1120" Height="680" MinWidth="880" MinHeight="520"
+                  WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <Grid Margin="14,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -11,19 +12,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TabControl Grid.Row="0" Margin="0,0,0,8">
+        <TabControl Grid.Row="0" Margin="0,0,0,10">
             <TabItem Header="Navisworks XML">
-                <Grid Margin="6">
+                <Grid Margin="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="85" />
+                        <RowDefinition Height="90" />
                     </Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                            <Button Content="Добавить проверку..." Command="{Binding AddReportsCommand}" Padding="10,3" Margin="0,0,6,0" />
-                            <Button Content="Удалить проверку" Command="{Binding RemoveReportCommand}" Padding="10,3" />
+                            <Button Content="Добавить проверку..." Command="{Binding AddReportsCommand}" Margin="0,0,6,0" />
+                            <Button Content="Удалить проверку" Command="{Binding RemoveReportCommand}" />
                         </StackPanel>
-                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}"
                                    Text="Выберите XML-отчёт Clash Detective. В отчёте нужны Element ID и путь выбора; для групп — режим «Только отдельные конфликты»." />
                     </DockPanel>
                     <ListBox Grid.Row="1" ItemsSource="{Binding Reports}" SelectedItem="{Binding SelectedReport}"
@@ -31,25 +32,28 @@
                 </Grid>
             </TabItem>
             <TabItem Header="Расчёт в Revit">
-                <Grid Margin="6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="220" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="220" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Категория A:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding LeftCategories}" SelectedItem="{Binding LeftCategory}" Margin="0,0,12,0" />
-                    <TextBlock Grid.Column="2" Text="Категория B:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox Grid.Column="3" ItemsSource="{Binding RightCategories}" SelectedItem="{Binding RightCategory}" Margin="0,0,12,0" />
-                    <Button Grid.Column="5" Content="Запустить проверку" Command="{Binding RunCommand}" Padding="12,3" FontWeight="Bold" />
-                </Grid>
+                <Border Style="{StaticResource NPluginCard}" Padding="12,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Категория A:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding LeftCategories}" SelectedItem="{Binding LeftCategory}" Margin="0,0,14,0" />
+                        <TextBlock Grid.Column="2" Text="Категория B:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox Grid.Column="3" ItemsSource="{Binding RightCategories}" SelectedItem="{Binding RightCategory}" Margin="0,0,14,0" />
+                        <Button Grid.Column="5" Content="Запустить проверку" Command="{Binding RunCommand}"
+                                Style="{StaticResource NPluginPrimaryButton}" Padding="16,5" />
+                    </Grid>
+                </Border>
             </TabItem>
         </TabControl>
 
-        <ListView ItemsSource="{Binding Clashes}" SelectedItem="{Binding SelectedClash}" Grid.Row="1" Margin="0,0,0,8">
+        <ListView ItemsSource="{Binding Clashes}" SelectedItem="{Binding SelectedClash}" Grid.Row="1" Margin="0,0,0,10">
             <ListView.View>
                 <GridView>
                     <GridViewColumn Header="Проверка" DisplayMemberBinding="{Binding TestName}" Width="130" />
@@ -65,21 +69,21 @@
             </ListView.View>
         </ListView>
 
-        <Grid Grid.Row="2" Margin="0,0,0,8">
+        <Grid Grid.Row="2" Margin="0,0,0,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <ProgressBar Value="{Binding Progress}" Height="8" Margin="0,0,0,4" />
-            <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" />
+            <ProgressBar Value="{Binding Progress}" Height="6" Margin="0,0,0,6" />
+            <TextBlock Grid.Row="1" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" />
         </Grid>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Отмена" Command="{Binding CancelCommand}" Margin="0,0,10,0" Padding="10,3" />
-            <Button Content="Выбрать в модели" Command="{Binding SelectCommand}" Margin="0,0,6,0" Padding="10,3" />
-            <Button Content="Изолировать" Command="{Binding IsolateCommand}" Margin="0,0,6,0" Padding="10,3" />
-            <Button Content="3D-рамка" Command="{Binding ShowViewCommand}" Margin="0,0,6,0" Padding="10,3" />
-            <Button Content="Отчёт Excel" Command="{Binding ExportExcelCommand}" Padding="10,3" />
+            <Button Content="Отмена" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="Выбрать в модели" Command="{Binding SelectCommand}" Margin="0,0,6,0" />
+            <Button Content="Изолировать" Command="{Binding IsolateCommand}" Margin="0,0,6,0" />
+            <Button Content="3D-рамка" Command="{Binding ShowViewCommand}" Margin="0,0,6,0" />
+            <Button Content="Отчёт Excel" Command="{Binding ExportExcelCommand}" />
         </StackPanel>
     </Grid>
-</Window>
+</ui:NPluginWindow>

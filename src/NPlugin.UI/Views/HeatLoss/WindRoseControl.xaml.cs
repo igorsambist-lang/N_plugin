@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using NPlugin.Core.HeatLoss.Domain;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
@@ -13,7 +14,7 @@ namespace NPlugin.UI.Views.HeatLoss;
 /// Роза ветров (ТЗ п. 3.8.5, вариант C): 8 секторов по данным SectorTable на обычных WPF-фигурах.
 /// Перетаскивание вращает опорный азимут «С» (синхронный сдвиг секторов через двустороннюю привязку).
 /// </summary>
-public partial class WindRoseControl : UserControl
+public partial class WindRoseControl : NPluginUserControl
 {
     public static readonly DependencyProperty BaseAzimuthProperty = DependencyProperty.Register(
         nameof(BaseAzimuth), typeof(double), typeof(WindRoseControl),
@@ -61,8 +62,8 @@ public partial class WindRoseControl : UserControl
         if (radius < 20.0)
             return;
 
-        AddEllipse(canvas, cx, cy, radius + 4, new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xD0)), Brushes.White);
-        AddEllipse(canvas, cx, cy, radius, Brushes.Gray, null);
+        AddEllipse(canvas, cx, cy, radius + 4, new SolidColorBrush(Color.FromRgb(0xD5, 0xDD, 0xE8)), Brushes.White);
+        AddEllipse(canvas, cx, cy, radius, new SolidColorBrush(Color.FromRgb(0xB4, 0xC2, 0xD4)), null);
 
         var sectors = Sectors;
         if (sectors != null && sectors.Count > 0)
@@ -80,8 +81,8 @@ public partial class WindRoseControl : UserControl
                 {
                     Points = points,
                     Fill = new SolidColorBrush(i % 2 == 0
-                        ? Color.FromRgb(0xDD, 0xEB, 0xF7)
-                        : Color.FromRgb(0xF2, 0xF7, 0xFB)),
+                        ? Color.FromRgb(0xD6, 0xE9, 0xFF)
+                        : Color.FromRgb(0xED, 0xF6, 0xFF)),
                     Stroke = Brushes.White,
                     StrokeThickness = 1,
                 };
@@ -107,7 +108,7 @@ public partial class WindRoseControl : UserControl
         {
             X1 = cx, Y1 = cy,
             X2 = north.X, Y2 = north.Y,
-            Stroke = new SolidColorBrush(Color.FromRgb(0xC0, 0x50, 0x30)),
+            Stroke = new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)),
             StrokeThickness = 2.5,
         };
         canvas.Children.Add(arrow);
@@ -116,7 +117,7 @@ public partial class WindRoseControl : UserControl
         {
             Width = 14,
             Height = 14,
-            Fill = new SolidColorBrush(Color.FromRgb(0xC0, 0x50, 0x30)),
+            Fill = new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)),
             Stroke = Brushes.White,
             StrokeThickness = 1,
         };
@@ -133,7 +134,7 @@ public partial class WindRoseControl : UserControl
         {
             Text = "Опорный азимут «С»: " + Math.Round(BaseAzimuth, 1) + "°",
             FontSize = 11,
-            Foreground = Brushes.Gray,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x5D, 0x6B, 0x7E)),
         };
         Canvas.SetLeft(caption, Math.Max(4, cx - 70));
         Canvas.SetTop(caption, height - 18);

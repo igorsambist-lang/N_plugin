@@ -1,9 +1,10 @@
 using System.Linq;
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class LevelSelectionWindow : Window
+public partial class LevelSelectionWindow : NPluginWindow
 {
     public LevelSelectionWindow(ViewModels.LevelSelectionViewModel vm)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using NPlugin.UI.Infrastructure;
 
@@ -253,7 +254,17 @@ public class TagSolverViewModel : ViewModelBase
     public string MinPipeLengthMm
     {
         get => _minPipeLengthMm;
-        set => SetProperty(ref _minPipeLengthMm, value);
+        set
+        {
+            if (SetProperty(ref _minPipeLengthMm, value))
+                OnPropertyChanged(nameof(MinPipeLengthMmValue));
+        }
+    }
+
+    public double MinPipeLengthMmValue
+    {
+        get => double.TryParse(MinPipeLengthMm, NumberStyles.Any, CultureInfo.CurrentCulture, out var v) ? Math.Max(0, v) : 0;
+        set => MinPipeLengthMm = Math.Max(0, value).ToString("0.##", CultureInfo.CurrentCulture);
     }
 
     private bool _placeElevationMarks;

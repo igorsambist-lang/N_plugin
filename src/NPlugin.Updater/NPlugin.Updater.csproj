@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NPlugin.Core\NPlugin.Core.csproj" />
+    <ProjectReference Include="..\NPlugin.UI\NPlugin.UI.csproj" />
   </ItemGroup>
 
 </Project>

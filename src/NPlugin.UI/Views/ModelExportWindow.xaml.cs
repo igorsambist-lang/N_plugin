@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views;
 
-public partial class ModelExportWindow : Window
+public partial class ModelExportWindow : NPluginWindow
 {
     public ViewModels.ModelExportViewModel VM { get; }
 

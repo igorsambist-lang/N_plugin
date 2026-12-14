@@ -1,11 +1,12 @@
 using System;
 using System.Windows;
 using NPlugin.Core;
+using NPlugin.UI.Infrastructure;
 using NPlugin.Updater.Services;
 
 namespace NPlugin.Updater;
 
-public partial class MainWindow : Window
+public partial class MainWindow : NPluginWindow
 {
     private readonly UpdateExecutor _executor = new UpdateExecutor();
     private bool _busy;

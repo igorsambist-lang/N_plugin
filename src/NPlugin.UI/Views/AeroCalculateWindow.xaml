@@ -1,23 +1,23 @@
-<Window x:Class="NPlugin.UI.Views.AeroCalculateWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-        Title="N Plugin — Аэродинамика: расчёт" Width="620" Height="600"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
-    <Window.Resources>
+<infra:NPluginWindow x:Class="NPlugin.UI.Views.AeroCalculateWindow"
+                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+                     Title="N Plugin — Аэродинамика: расчёт" Width="640" Height="640"
+                     WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <infra:NPluginWindow.Resources>
         <infra:BoolInvertConverter x:Key="InverseBool" />
         <infra:BoolToBoldConverter x:Key="BoolToBold" />
         <infra:InverseToVisibilityConverter x:Key="InverseToVis" />
-    </Window.Resources>
-    <Grid Margin="10">
+    </infra:NPluginWindow.Resources>
+    <Grid Margin="14,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <GroupBox Header="Инженерные системы" Grid.Row="0" Margin="0,0,0,8">
-            <Grid Margin="4">
+        <GroupBox Header="Инженерные системы" Grid.Row="0" Margin="0,0,0,10">
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -25,46 +25,50 @@
                 <ListView ItemsSource="{Binding Systems}" Grid.Row="0">
                     <ListView.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,1">
+                            <StackPanel Orientation="Horizontal" Margin="0,2">
                                 <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center"
                                           IsEnabled="{Binding IsType, Converter={StaticResource InverseBool}}" />
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="6,0,0,0"
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0,0,0"
                                            FontWeight="{Binding IsType, Converter={StaticResource BoolToBold}}" />
                                 <StackPanel Orientation="Horizontal" Margin="14,0,0,0"
                                             Visibility="{Binding IsType, Converter={StaticResource InverseToVis}}">
                                     <TextBlock Text="t = " VerticalAlignment="Center" />
-                                    <TextBox Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" Width="44" />
+                                    <TextBox Text="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" Width="52" MinHeight="24" Padding="6,2" />
                                 </StackPanel>
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-                <CheckBox Content="Выделить все" IsChecked="{Binding SelectAll}" Grid.Row="1" Margin="0,6,0,0" />
+                <CheckBox Content="Выделить все" IsChecked="{Binding SelectAll}" Grid.Row="1"
+                          Style="{StaticResource NPluginSwitch}" Margin="0,8,0,0" />
             </Grid>
         </GroupBox>
 
-        <StackPanel Grid.Row="1" Margin="0,0,0,8">
-            <CheckBox Content="Текстовый отчёт с ошибками" IsChecked="{Binding TextReport}" />
-            <CheckBox Content="Результат на вид (текстовые примечания)" IsChecked="{Binding WriteToRevit}" />
-            <CheckBox Content="Сводный отчёт Excel" IsChecked="{Binding ExcelResult}" />
-            <CheckBox Content="Детальный отчёт Excel (по наибольшему пути)" IsChecked="{Binding DetailExcel}" />
-            <CheckBox Content="Формулы в детальном отчёте" IsChecked="{Binding FormulaResult}" />
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Путь отчётов:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <TextBox Text="{Binding ReportPath, UpdateSourceTrigger=PropertyChanged}" Width="360" />
-                <Button Content="..." Command="{Binding BrowseCommand}" Width="28" Margin="4,0,0,0" />
+        <GroupBox Header="Отчёты и климатические параметры" Grid.Row="1" Margin="0,0,0,10">
+            <StackPanel>
+                <CheckBox Content="Текстовый отчёт с ошибками" IsChecked="{Binding TextReport}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                <CheckBox Content="Результат на вид (текстовые примечания)" IsChecked="{Binding WriteToRevit}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                <CheckBox Content="Сводный отчёт Excel" IsChecked="{Binding ExcelResult}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                <CheckBox Content="Детальный отчёт Excel (по наибольшему пути)" IsChecked="{Binding DetailExcel}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                <CheckBox Content="Формулы в детальном отчёте" IsChecked="{Binding FormulaResult}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,6">
+                    <TextBlock Text="Путь отчётов:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding ReportPath, UpdateSourceTrigger=PropertyChanged}" Width="380" Margin="0,0,6,0" />
+                    <Button Content="..." Command="{Binding BrowseCommand}" Style="{StaticResource NPluginIconButton}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Температура наружного воздуха, °C:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding OutsideTemperature, UpdateSourceTrigger=PropertyChanged}" Width="64" Margin="0,0,16,0" />
+                    <TextBlock Text="Скорость ветра, м/с:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding WindSpeed, UpdateSourceTrigger=PropertyChanged}" Width="64" />
+                </StackPanel>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                <TextBlock Text="Температура наружного воздуха, °C:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <TextBox Text="{Binding OutsideTemperature, UpdateSourceTrigger=PropertyChanged}" Width="60" />
-                <TextBlock Text="Скорость ветра, м/с:" VerticalAlignment="Center" Margin="16,0,6,0" />
-                <TextBox Text="{Binding WindSpeed, UpdateSourceTrigger=PropertyChanged}" Width="60" />
-            </StackPanel>
-        </StackPanel>
+        </GroupBox>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Отмена" Command="{Binding CancelCommand}" Padding="12,4" Margin="0,0,8,0" IsCancel="True" />
-            <Button Content="Рассчитать" Command="{Binding OkCommand}" Padding="16,4" FontWeight="Bold" IsDefault="True" />
+            <Button Content="Отмена" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="Рассчитать" Command="{Binding OkCommand}" Padding="18,5" IsDefault="True" />
         </StackPanel>
     </Grid>
-</Window>
+</infra:NPluginWindow>

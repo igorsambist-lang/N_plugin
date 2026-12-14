@@ -1,9 +1,10 @@
 using System.Windows;
 using NPlugin.Core.HeatLoss.Settings;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class MappingSettingsWindow : Window
+public partial class MappingSettingsWindow : NPluginWindow
 {
     private readonly ParameterMapping _defaults = new ParameterMapping();
 

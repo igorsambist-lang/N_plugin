@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views;
 
-public partial class TagSolverWindow : Window
+public partial class TagSolverWindow : NPluginWindow
 {
     public ViewModels.TagSolverViewModel VM { get; }
 

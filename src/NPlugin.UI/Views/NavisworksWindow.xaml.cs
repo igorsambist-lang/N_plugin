@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views;
 
-public partial class NavisworksWindow : Window
+public partial class NavisworksWindow : NPluginWindow
 {
     public ViewModels.NavisworksViewModel VM { get; }
 

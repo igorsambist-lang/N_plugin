@@ -1,9 +1,10 @@
 using System.Windows;
 using NPlugin.Core.HeatLoss.Settings;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class JournalSettingsWindow : Window
+public partial class JournalSettingsWindow : NPluginWindow
 {
     public JournalSettingsWindow(JournalSettings settings)
     {

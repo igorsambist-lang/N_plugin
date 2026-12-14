@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class ModelSelectionWindow : Window
+public partial class ModelSelectionWindow : NPluginWindow
 {
     public ModelSelectionWindow(ViewModels.ModelSelectionViewModel vm)
     {

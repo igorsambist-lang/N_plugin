@@ -1,22 +1,22 @@
-<Window x:Class="NPlugin.UI.Views.AeroAddParamsWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-        Title="N Plugin — Аэродинамика: создать параметры" Width="560" Height="480"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
-    <Window.Resources>
+<infra:NPluginWindow x:Class="NPlugin.UI.Views.AeroAddParamsWindow"
+                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+                     Title="N Plugin — Аэродинамика: создать параметры" Width="580" Height="500"
+                     WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <infra:NPluginWindow.Resources>
         <infra:BoolInvertConverter x:Key="InverseBool" />
         <infra:BoolToBoldConverter x:Key="BoolToBold" />
-    </Window.Resources>
-    <Grid Margin="10">
+    </infra:NPluginWindow.Resources>
+    <Grid Margin="14,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <GroupBox Header="Инженерные системы" Grid.Row="0" Margin="0,0,0,8">
-            <Grid Margin="4">
+        <GroupBox Header="Инженерные системы" Grid.Row="0" Margin="0,0,0,10">
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -24,31 +24,38 @@
                 <ListView ItemsSource="{Binding Systems}" Grid.Row="0">
                     <ListView.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,1">
+                            <StackPanel Orientation="Horizontal" Margin="0,2">
                                 <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center"
                                           IsEnabled="{Binding IsType, Converter={StaticResource InverseBool}}" />
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="6,0,0,0"
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0,0,0"
                                            FontWeight="{Binding IsType, Converter={StaticResource BoolToBold}}" />
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-                <CheckBox Content="Выделить все" IsChecked="{Binding SelectAll}" Grid.Row="1" Margin="0,6,0,0" />
+                <CheckBox Content="Выделить все" IsChecked="{Binding SelectAll}" Grid.Row="1"
+                          Style="{StaticResource NPluginSwitch}" Margin="0,8,0,0" />
             </Grid>
         </GroupBox>
 
-        <StackPanel Grid.Row="1" Margin="0,0,0,8">
-            <CheckBox Content="Заполнить параметры начала и конца расчёта" IsChecked="{Binding WritedownParameters}" FontWeight="Bold" />
-            <StackPanel Margin="20,2,0,0" IsEnabled="{Binding WritedownParameters}">
-                <CheckBox Content="Внутренние воздухораспределители → начало расчёта" IsChecked="{Binding InsideTerminals}" />
-                <CheckBox Content="Наружные воздухораспределители → конец расчёта" IsChecked="{Binding OutsideTerminals}" />
-                <CheckBox Content="Наружные воздуховоды, подключённые к системе → конец расчёта" IsChecked="{Binding OutsideDucts}" />
+        <GroupBox Header="Заполнение параметров" Grid.Row="1" Margin="0,0,0,10">
+            <StackPanel>
+                <CheckBox Content="Заполнить параметры начала и конца расчёта" IsChecked="{Binding WritedownParameters}"
+                          Style="{StaticResource NPluginSwitch}" />
+                <StackPanel Margin="30,4,0,0" IsEnabled="{Binding WritedownParameters}">
+                    <CheckBox Content="Внутренние воздухораспределители → начало расчёта" IsChecked="{Binding InsideTerminals}"
+                              Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                    <CheckBox Content="Наружные воздухораспределители → конец расчёта" IsChecked="{Binding OutsideTerminals}"
+                              Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                    <CheckBox Content="Наружные воздуховоды, подключённые к системе → конец расчёта" IsChecked="{Binding OutsideDucts}"
+                              Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                </StackPanel>
             </StackPanel>
-        </StackPanel>
+        </GroupBox>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Отмена" Command="{Binding CancelCommand}" Padding="12,4" Margin="0,0,8,0" IsCancel="True" />
-            <Button Content="Создать" Command="{Binding OkCommand}" Padding="16,4" FontWeight="Bold" IsDefault="True" />
+            <Button Content="Отмена" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="Создать" Command="{Binding OkCommand}" Padding="18,5" IsDefault="True" />
         </StackPanel>
     </Grid>
-</Window>
+</infra:NPluginWindow>

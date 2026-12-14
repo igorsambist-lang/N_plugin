@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views;
 
-public partial class AeroCalculateWindow : Window
+public partial class AeroCalculateWindow : NPluginWindow
 {
     public ViewModels.AeroCalculateViewModel VM { get; }
 

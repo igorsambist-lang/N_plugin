@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views;
 
-public partial class ClashWindow : Window
+public partial class ClashWindow : NPluginWindow
 {
     public ViewModels.ClashViewModel VM { get; }
 

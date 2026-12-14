@@ -5,11 +5,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using NPlugin.UI.Infrastructure;
 using NPlugin.UI.ViewModels;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class ExplicationView : UserControl
+public partial class ExplicationView : NPluginUserControl
 {
     public ExplicationView()
     {

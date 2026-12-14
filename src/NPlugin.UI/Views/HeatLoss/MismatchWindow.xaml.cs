@@ -1,8 +1,9 @@
 using System.Windows;
+using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class MismatchWindow : Window
+public partial class MismatchWindow : NPluginWindow
 {
     public MismatchWindow(ViewModels.MismatchViewModel vm)
     {

@@ -2,11 +2,12 @@ using System;
 using System.Windows;
 using NPlugin.Core;
 using NPlugin.Core.HeatLoss.Settings;
+using NPlugin.UI.Infrastructure;
 using NPlugin.UI.ViewModels;
 
 namespace NPlugin.UI.Views.HeatLoss;
 
-public partial class HeatLossWindow : Window
+public partial class HeatLossWindow : NPluginWindow
 {
     public HeatLossViewModel VM { get; }
 

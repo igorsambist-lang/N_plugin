@@ -1,21 +1,22 @@
-<Window x:Class="NPlugin.UI.Views.HeatLoss.MismatchWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Несоответствия помещений и пространств" Width="720" Height="440"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
-    <Window.Resources>
-        <Style TargetType="DataGridRow">
-            <Setter Property="Background" Value="#FFFFF3C0" />
+<infra:NPluginWindow x:Class="NPlugin.UI.Views.HeatLoss.MismatchWindow"
+                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+                     Title="Несоответствия помещений и пространств" Width="740" Height="460"
+                     WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <infra:NPluginWindow.Resources>
+        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Setter Property="Background" Value="{StaticResource NPluginWarningRowBrush}" />
         </Style>
-    </Window.Resources>
-    <Grid Margin="10">
+    </infra:NPluginWindow.Resources>
+    <Grid Margin="14,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#FF606060"
+        <TextBlock Grid.Row="0" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
                    Text="У пространств расходятся номер и/или имя с помещениями. «Обновить» — повторная привязка номера и имени от помещения; «Оставить как есть» применяется ко всем несоответствиям." />
 
         <DataGrid Grid.Row="1" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserAddRows="False">
@@ -28,10 +29,10 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-            <Button Content="Оставить как есть" Click="KeepAllClick" Padding="14,4" Margin="0,0,8,0" />
-            <Button Content="Обновить выбранное" Click="UpdateSelectedClick" Padding="14,4" Margin="0,0,8,0" />
-            <Button Content="Обновить все несоответствия" Click="UpdateAllClick" Padding="14,4" FontWeight="Bold" IsDefault="True" />
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Оставить как есть" Click="KeepAllClick" Margin="0,0,8,0" />
+            <Button Content="Обновить выбранное" Click="UpdateSelectedClick" Margin="0,0,8,0" />
+            <Button Content="Обновить все несоответствия" Click="UpdateAllClick" Padding="16,5" IsDefault="True" />
         </StackPanel>
     </Grid>
-</Window>
+</infra:NPluginWindow>
