@@ -5,6 +5,8 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Mechanical;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services.Aerodynamics;
 
 /// <summary>Вспомогательные методы аэродинамического расчёта.</summary>
@@ -44,13 +46,13 @@ public static class AeroUtils
 
         // Ключи: 0 зелёный (начало), 1 оранжевый (конец), 2 красный, 3 изумрудный,
         // 4 фиолетовый, 5 розовый, 6 чёрный — совпадают с индексами WriterRevit.
-        var green = GetOrCreate("Аэродинамика_Начало_Расчёта_Зелёный", "1 мм", ColorInt(52, 150, 36));
-        var orange = GetOrCreate("Аэродинамика_Конец_Расчёта_Оранжевый", "1 мм", ColorInt(255, 102, 0));
-        var red = GetOrCreate("Аэродинамика_Начало_Расчёта_Красный", "1 мм", ColorInt(255, 0, 0));
-        var emerald = GetOrCreate("Аэродинамика_Начало_Расчёта_Изумрудный", "0.3 мм", ColorInt(15, 137, 116));
-        var violet = GetOrCreate("Аэродинамика_Начало_Расчёта_Фиолетовый", "0.3 мм", ColorInt(139, 0, 255));
-        var pink = GetOrCreate("Аэродинамика_Начало_Расчёта_Розовый", "0.3 мм", ColorInt(255, 20, 150));
-        var black = GetOrCreate("Аэродинамика_Начало_Расчёта_Чёрный", "0.3 мм", ColorInt(0, 0, 0));
+        var green = GetOrCreate("Аэродинамика_Начало_Расчёта_Зелёный", Loc.Get("Unit_1mm"), ColorInt(52, 150, 36));
+        var orange = GetOrCreate("Аэродинамика_Конец_Расчёта_Оранжевый", Loc.Get("Unit_1mm"), ColorInt(255, 102, 0));
+        var red = GetOrCreate("Аэродинамика_Начало_Расчёта_Красный", Loc.Get("Unit_1mm"), ColorInt(255, 0, 0));
+        var emerald = GetOrCreate("Аэродинамика_Начало_Расчёта_Изумрудный", Loc.Get("Unit_03mm"), ColorInt(15, 137, 116));
+        var violet = GetOrCreate("Аэродинамика_Начало_Расчёта_Фиолетовый", Loc.Get("Unit_03mm"), ColorInt(139, 0, 255));
+        var pink = GetOrCreate("Аэродинамика_Начало_Расчёта_Розовый", Loc.Get("Unit_03mm"), ColorInt(255, 20, 150));
+        var black = GetOrCreate("Аэродинамика_Начало_Расчёта_Чёрный", Loc.Get("Unit_03mm"), ColorInt(0, 0, 0));
 
         var all = new[] { green, orange, red, emerald, violet, pink, black };
         for (var i = 0; i < all.Length; i++)
@@ -140,7 +142,7 @@ public static class AeroFamilyClassifier
         var cat = fi.Document.Settings.Categories.get_Item(BuiltInCategory.OST_DuctTerminal);
         if (fi.Category == null || cat == null || Ids.GetValue(fi.Category.Id) != Ids.GetValue(cat.Id))
             return false;
-        return (fi.Symbol?.Name ?? "").ToLowerInvariant().Contains("заглушка");
+        return (fi.Symbol?.Name ?? "").ToLowerInvariant().Contains(Loc.Get("Aero_Plug"));
     }
 
     public static bool IsInset(this FamilyInstance fi)
@@ -148,7 +150,7 @@ public static class AeroFamilyClassifier
         var cat = fi.Document.Settings.Categories.get_Item(BuiltInCategory.OST_DuctTerminal);
         if (fi.Category == null || cat == null || Ids.GetValue(fi.Category.Id) != Ids.GetValue(cat.Id))
             return false;
-        if (!(fi.Symbol?.Name ?? "").ToLowerInvariant().Contains("врезка"))
+        if (!(fi.Symbol?.Name ?? "").ToLowerInvariant().Contains(Loc.Get("Common_BranchConnection")))
             return false;
         var connectors = GetEndConnectors(fi);
         if (connectors.Count != 2)
@@ -162,7 +164,7 @@ public static class AeroFamilyClassifier
     public static bool IsRoundTap(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("отвод"))
+        if (!name.Contains(Loc.Get("Aero_Bend")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Count == 2 && connectors.All(c => c.Shape == ConnectorProfileType.Round);
@@ -171,7 +173,7 @@ public static class AeroFamilyClassifier
     public static bool IsRectangleTap(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("отвод"))
+        if (!name.Contains(Loc.Get("Aero_Bend")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Count == 2 && connectors.All(c => c.Shape == ConnectorProfileType.Rectangular);
@@ -180,7 +182,7 @@ public static class AeroFamilyClassifier
     public static bool IsRectangleAdapter(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("переход"))
+        if (!name.Contains(Loc.Get("Aero_Transition")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Count == 2 && connectors.All(c => c.Shape == ConnectorProfileType.Rectangular);
@@ -189,7 +191,7 @@ public static class AeroFamilyClassifier
     public static bool IsRectangleRoundAdapter(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("переход"))
+        if (!name.Contains(Loc.Get("Aero_Transition")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Count == 2 &&
@@ -200,7 +202,7 @@ public static class AeroFamilyClassifier
     public static bool IsRoundAdapter(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("переход"))
+        if (!name.Contains(Loc.Get("Aero_Transition")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Count == 2 && connectors.All(c => c.Shape == ConnectorProfileType.Round);
@@ -209,7 +211,7 @@ public static class AeroFamilyClassifier
     public static bool IsRoundValve(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("клапан"))
+        if (!name.Contains(Loc.Get("Aero_Valve")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Any(c => c.Shape == ConnectorProfileType.Round);
@@ -218,7 +220,7 @@ public static class AeroFamilyClassifier
     public static bool IsRectangleValve(this FamilyInstance fi)
     {
         var name = (fi.Symbol?.Name ?? "").ToLowerInvariant();
-        if (!name.Contains("клапан"))
+        if (!name.Contains(Loc.Get("Aero_Valve")))
             return false;
         var connectors = GetEndConnectors(fi);
         return connectors.Any(c => c.Shape == ConnectorProfileType.Rectangular);

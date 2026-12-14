@@ -4,6 +4,8 @@ using NPlugin.Core;
 using NPlugin.UI.Infrastructure;
 using NPlugin.Updater.Services;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Updater;
 
 public partial class MainWindow : NPluginWindow
@@ -21,7 +23,7 @@ public partial class MainWindow : NPluginWindow
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         var local = LocalVersion.Read(Paths.VersionPath);
-        VersionLabel.Text = $"Версия: {local ?? "не установлена"}";
+        VersionLabel.Text = Loc.Format("Upd_VersionLabel", local ?? Loc.Get("Upd_NotInstalled"));
         _ = RunCheckAsync(false);
     }
 
@@ -39,7 +41,7 @@ public partial class MainWindow : NPluginWindow
         var config = UpdaterConfig.Load(Paths.ConfigPath);
         config.ServerUrl = ServerUrlBox.Text.Trim();
         config.Save(Paths.ConfigPath);
-        AddLog("Настройки сохранены.");
+        AddLog(Loc.Get("Upd_SettingsSaved"));
     }
 
     private void CheckClick(object sender, RoutedEventArgs e)
@@ -59,12 +61,12 @@ public partial class MainWindow : NPluginWindow
 
         _busy = true;
         UpdateButton.IsEnabled = false;
-        StatusLabel.Text = install ? "Установка обновления..." : "Проверка обновлений...";
+        StatusLabel.Text = install ? Loc.Get("Upd_Installing") : Loc.Get("Upd_Checking");
         try
         {
             var result = await _executor.CheckAndInstallAsync(install);
             StatusLabel.Text = result.Message;
-            VersionLabel.Text = $"Версия: {(result.Updated ? result.ServerVersion : result.LocalVersion) ?? "—"}";
+            VersionLabel.Text = Loc.Format("Upd_VersionLabel", (result.Updated ? result.ServerVersion : result.LocalVersion) ?? "—");
 
             if (result.UpdateAvailable && !result.Updated && !result.Deferred)
                 UpdateButton.IsEnabled = true;

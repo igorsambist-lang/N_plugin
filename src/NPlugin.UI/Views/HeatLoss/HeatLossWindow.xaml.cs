@@ -5,6 +5,8 @@ using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.UI.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.Views.HeatLoss;
 
 public partial class HeatLossWindow : NPluginWindow
@@ -29,7 +31,7 @@ public partial class HeatLossWindow : NPluginWindow
         }
         catch (Exception ex)
         {
-            Log.Warn("Не удалось сохранить профиль теплопотерь: " + ex.Message);
+            Log.Warn(Loc.Get("Heat_CannotSaveProfile") + ex.Message);
         }
     }
 }

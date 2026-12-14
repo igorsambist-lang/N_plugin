@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 public class SystemRow : ViewModelBase
@@ -47,7 +49,7 @@ public class Systems3dViewModel : ViewModelBase
         set => SetProperty(ref _setSectionBox, value);
     }
 
-    private string _status = "Обновите список инженерных систем.";
+    private string _status = Loc.Get("Aero_RefreshSystemsHint");
     public string Status
     {
         get => _status;
@@ -99,7 +101,7 @@ public class Systems3dViewModel : ViewModelBase
         Systems.Clear();
         foreach (var system in systems)
             Systems.Add(system);
-        Status = $"Систем: {Systems.Count}. Отметьте системы и нажмите «Создать виды».";
+        Status = Loc.Format("Systems3d_CountHint", Systems.Count);
     }
 
     public void AddResult(string message)

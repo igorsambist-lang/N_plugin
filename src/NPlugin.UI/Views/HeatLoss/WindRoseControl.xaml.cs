@@ -8,6 +8,8 @@ using System.Windows.Shapes;
 using NPlugin.Core.HeatLoss.Domain;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.Views.HeatLoss;
 
 /// <summary>
@@ -132,7 +134,7 @@ public partial class WindRoseControl : NPluginUserControl
 
         var caption = new TextBlock
         {
-            Text = "Опорный азимут «С»: " + Math.Round(BaseAzimuth, 1) + "°",
+            Text = Loc.Get("Sector_BaseAzimuthCaption") + Math.Round(BaseAzimuth, 1) + "°",
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.FromRgb(0x5D, 0x6B, 0x7E)),
         };

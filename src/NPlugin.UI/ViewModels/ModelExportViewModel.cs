@@ -7,6 +7,8 @@ using System.Linq;
 using NPlugin.Core;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 public static class ModelExportFormats
@@ -65,7 +67,7 @@ public class ModelRow : ViewModelBase
         set => SetProperty(ref _outputName, value);
     }
 
-    private string _status = "В очереди";
+    private string _status = Loc.Get("Status_InQueue");
     public string Status
     {
         get => _status;
@@ -179,11 +181,11 @@ public class ModelExportViewModel : ViewModelBase
     public ObservableCollection<ExportFormatItem> Formats { get; } = new ObservableCollection<ExportFormatItem>(
         new[]
         {
-            new ExportFormatItem { Code = ModelExportFormats.RvtDetached, Name = "RVT — для передачи (отсоединённая)" },
-            new ExportFormatItem { Code = ModelExportFormats.RvtCentral, Name = "RVT — сохранить как центральную" },
-            new ExportFormatItem { Code = ModelExportFormats.RvtAudit, Name = "RVT — аудит и отчёт Excel" },
-            new ExportFormatItem { Code = ModelExportFormats.RvtCleanup, Name = "RVT — очистка модели" },
-            new ExportFormatItem { Code = ModelExportFormats.RvtPackage, Name = "RVT — со связанными моделями" },
+            new ExportFormatItem { Code = ModelExportFormats.RvtDetached, Name = Loc.Get("ExportFmt_RvtDetached") },
+            new ExportFormatItem { Code = ModelExportFormats.RvtCentral, Name = Loc.Get("ExportFmt_RvtCentral") },
+            new ExportFormatItem { Code = ModelExportFormats.RvtAudit, Name = Loc.Get("ExportFmt_RvtAudit") },
+            new ExportFormatItem { Code = ModelExportFormats.RvtCleanup, Name = Loc.Get("ExportFmt_RvtCleanup") },
+            new ExportFormatItem { Code = ModelExportFormats.RvtPackage, Name = Loc.Get("ExportFmt_RvtPackage") },
             new ExportFormatItem { Code = ModelExportFormats.Nwc, Name = "NWC — Navisworks" },
             new ExportFormatItem { Code = ModelExportFormats.Ifc, Name = "IFC" }
         });
@@ -197,7 +199,7 @@ public class ModelExportViewModel : ViewModelBase
         set => SetProperty(ref _selectedProject, value);
     }
 
-    private string _status = "Настройте проект и добавьте модели Revit.";
+    private string _status = Loc.Get("Export_SetupProjectHint");
     public string Status
     {
         get => _status;
@@ -251,7 +253,7 @@ public class ModelExportViewModel : ViewModelBase
         {
             project = new ModelExportProject
             {
-                Name = "Проект " + (Projects.Count + 1),
+                Name = Loc.Get("Common_ProjectPrefix") + (Projects.Count + 1),
                 OutputDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                     "NPlugin", "Exports")
             };
@@ -273,9 +275,9 @@ public class ModelExportViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "Модели Revit (*.rvt)|*.rvt",
+            Filter = Loc.Get("Dialog_FilterRvt"),
             Multiselect = true,
-            Title = "Выберите модели для экспорта"
+            Title = Loc.Get("Export_PickModelsTitle")
         };
         if (dialog.ShowDialog() != true || SelectedProject == null)
             return;
@@ -292,7 +294,7 @@ public class ModelExportViewModel : ViewModelBase
         }
 
         SelectedProject.SelectedModel = SelectedProject.SelectedModel ?? SelectedProject.Models.FirstOrDefault();
-        Status = $"Моделей в проекте: {SelectedProject.Models.Count}.";
+        Status = Loc.Format("Export_ModelsInProject", SelectedProject.Models.Count);
     }
 
     private void AddPath()
@@ -302,7 +304,7 @@ public class ModelExportViewModel : ViewModelBase
         var model = new ModelRow { Path = "RSN://", OutputName = "model" };
         SelectedProject.Models.Add(model);
         SelectedProject.SelectedModel = model;
-        Status = "Укажите полный RSN:// путь и имя результата в таблице.";
+        Status = Loc.Get("Export_EnterRsnHint");
     }
 
     private void RemoveSelectedModel()
@@ -396,20 +398,20 @@ public class ModelExportViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "Настройки экспорта (*.json)|*.json",
+            Filter = Loc.Get("Dialog_FilterExportJson"),
             FileName = "NPlugin-ModelExport.json",
-            Title = "Сохранить настройки экспорта"
+            Title = Loc.Get("Export_SaveSettingsTitle")
         };
         if (dialog.ShowDialog() != true)
             return;
         try
         {
             File.WriteAllText(dialog.FileName, Json.Serialize(CaptureSettings()));
-            Status = "Настройки сохранены: " + dialog.FileName;
+            Status = Loc.Get("Export_SettingsSaved") + dialog.FileName;
         }
         catch (Exception ex)
         {
-            Status = "Ошибка сохранения настроек: " + ex.Message;
+            Status = Loc.Get("Error_SavingSettings") + ex.Message;
         }
     }
 
@@ -417,8 +419,8 @@ public class ModelExportViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "Настройки экспорта (*.json)|*.json",
-            Title = "Загрузить настройки экспорта"
+            Filter = Loc.Get("Dialog_FilterExportJson"),
+            Title = Loc.Get("Export_LoadSettingsTitle")
         };
         if (dialog.ShowDialog() != true)
             return;
@@ -426,17 +428,17 @@ public class ModelExportViewModel : ViewModelBase
         {
             var settings = Json.Deserialize<ModelExportSettings>(File.ReadAllText(dialog.FileName));
             if (settings?.Projects == null)
-                throw new InvalidDataException("В файле нет проектов экспорта.");
+                throw new InvalidDataException(Loc.Get("Export_NoProjectsInFile"));
             Projects.Clear();
             foreach (var project in settings.Projects)
                 AddProject(FromSettings(project));
             if (Projects.Count == 0)
                 AddProject();
-            Status = "Настройки загружены: " + dialog.FileName;
+            Status = Loc.Get("Export_SettingsLoaded") + dialog.FileName;
         }
         catch (Exception ex)
         {
-            Status = "Ошибка загрузки настроек: " + ex.Message;
+            Status = Loc.Get("Error_LoadingSettings") + ex.Message;
             if (Projects.Count == 0)
                 AddProject();
         }
@@ -447,7 +449,7 @@ public class ModelExportViewModel : ViewModelBase
         var project = new ModelExportProject
         {
             Id = string.IsNullOrWhiteSpace(settings.Id) ? Guid.NewGuid().ToString("N") : settings.Id,
-            Name = string.IsNullOrWhiteSpace(settings.Name) ? "Проект" : settings.Name,
+            Name = string.IsNullOrWhiteSpace(settings.Name) ? Loc.Get("Common_Project") : settings.Name,
             OutputDir = settings.OutputDir,
             IsScheduled = settings.IsScheduled,
             ScheduleDate = settings.ScheduledAt == DateTime.MinValue ? DateTime.Today.AddDays(1) : settings.ScheduledAt.Date,
@@ -463,7 +465,7 @@ public class ModelExportViewModel : ViewModelBase
                 OutputName = string.IsNullOrWhiteSpace(modelSettings.OutputName)
                     ? System.IO.Path.GetFileNameWithoutExtension(modelSettings.Path)
                     : modelSettings.OutputName,
-                Status = "В очереди"
+                Status = Loc.Get("Status_InQueue")
             };
             foreach (var view in modelSettings.Views ?? new List<ModelExportViewSettings>())
                 model.Views.Add(new ModelExportViewRow { ViewName = view.ViewName, OutputName = view.OutputName });

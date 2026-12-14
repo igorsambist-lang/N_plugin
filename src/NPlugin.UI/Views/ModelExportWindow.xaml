@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:infrastructure="clr-namespace:NPlugin.UI.Infrastructure"
-        Title="N Plugin — Экспорт моделей" Width="1200" Height="740" MinWidth="980" MinHeight="600"
+        Title="{infrastructure:Tr Title_ModelExport}" Width="1200" Height="740" MinWidth="980" MinHeight="600"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
     <infrastructure:NPluginWindow.Resources>
         <infrastructure:BoolInvertConverter x:Key="BooleanNegationConverter" />
@@ -17,12 +17,12 @@
 
         <DockPanel Grid.Row="0" Margin="0,0,0,10">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                <Button Content="Импорт JSON..." Command="{Binding ImportSettingsCommand}" Margin="0,0,6,0" />
-                <Button Content="Экспорт JSON..." Command="{Binding ExportSettingsCommand}" />
+                <Button Content="{infrastructure:Tr ModelExport_ImportJson}" Command="{Binding ImportSettingsCommand}" Margin="0,0,6,0" />
+                <Button Content="{infrastructure:Tr ModelExport_ExportJson}" Command="{Binding ExportSettingsCommand}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">
-                <Button Content="+ Проект" Command="{Binding AddProjectCommand}" Margin="0,0,6,0" />
-                <Button Content="Удалить проект" Command="{Binding RemoveProjectCommand}" Style="{StaticResource NPluginGhostButton}" />
+                <Button Content="{infrastructure:Tr ModelExport_AddProject}" Command="{Binding AddProjectCommand}" Margin="0,0,6,0" />
+                <Button Content="{infrastructure:Tr ModelExport_RemoveProject}" Command="{Binding RemoveProjectCommand}" Style="{StaticResource NPluginGhostButton}" />
             </StackPanel>
         </DockPanel>
 
@@ -50,23 +50,23 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="Проект:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="{infrastructure:Tr ModelExport_Project}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,14,0" />
-                                <TextBlock Grid.Column="2" Text="Папка назначения:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="2" Text="{infrastructure:Tr ModelExport_OutputDir}" VerticalAlignment="Center" Margin="0,0,8,0" />
                                 <TextBox Grid.Column="3" Text="{Binding OutputDir, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" />
                                 <Button Grid.Column="4" Content="..." Click="BrowseOutputClick" Style="{StaticResource NPluginIconButton}" />
                             </Grid>
                         </Border>
 
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="2,0,0,10">
-                            <RadioButton GroupName="PublishNow" Content="Сейчас" IsChecked="{Binding IsScheduled, Converter={StaticResource BooleanNegationConverter}}"
+                            <RadioButton GroupName="PublishNow" Content="{infrastructure:Tr ModelExport_Now}" IsChecked="{Binding IsScheduled, Converter={StaticResource BooleanNegationConverter}}"
                                          VerticalAlignment="Center" Margin="0,0,14,0" />
-                            <RadioButton GroupName="PublishLater" Content="Позже:" IsChecked="{Binding IsScheduled}"
+                            <RadioButton GroupName="PublishLater" Content="{infrastructure:Tr ModelExport_Later}" IsChecked="{Binding IsScheduled}"
                                          VerticalAlignment="Center" Margin="0,0,8,0" />
                             <DatePicker SelectedDate="{Binding ScheduleDate}" Margin="0,0,6,0" VerticalAlignment="Center" Width="120" />
                             <TextBox Text="{Binding ScheduleTime, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,10,0"
-                                     ToolTip="Время в формате ЧЧ:мм" VerticalAlignment="Center" />
-                            <TextBlock Text="Revit будет запущен Планировщиком заданий Windows" Style="{StaticResource NPluginMutedText}" VerticalAlignment="Center" />
+                                     ToolTip="{infrastructure:Tr ModelExport_TimeFormatTip}" VerticalAlignment="Center" />
+                            <TextBlock Text="{infrastructure:Tr ModelExport_SchedulerHint}" Style="{StaticResource NPluginMutedText}" VerticalAlignment="Center" />
                         </StackPanel>
 
                         <Grid Grid.Row="2">
@@ -76,7 +76,7 @@
                                 <ColumnDefinition Width="2*" />
                             </Grid.ColumnDefinitions>
 
-                            <GroupBox Grid.Column="0" Header="Модели">
+                            <GroupBox Grid.Column="0" Header="{infrastructure:Tr ModelExport_ModelsGroup}">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="*" />
@@ -86,26 +86,26 @@
                                               AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                                               SelectionMode="Single" HeadersVisibility="Column">
                                         <DataGrid.Columns>
-                                            <DataGridTextColumn Header="Файл / RSN-путь" Binding="{Binding Path}" Width="2*" />
-                                            <DataGridComboBoxColumn Header="Формат" Width="220"
+                                            <DataGridTextColumn Header="{infrastructure:Tr ModelExport_FileOrRsn}" Binding="{Binding Path}" Width="2*" />
+                                            <DataGridComboBoxColumn Header="{infrastructure:Tr Common_Format}" Width="220"
                                                 SelectedValueBinding="{Binding Format}" SelectedValuePath="Code" DisplayMemberPath="Name"
                                                 ItemsSource="{Binding DataContext.Formats, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                            <DataGridTextColumn Header="Имя результата" Binding="{Binding OutputName}" Width="150" />
-                                            <DataGridTextColumn Header="Статус" Binding="{Binding Status}" IsReadOnly="True" Width="140" />
+                                            <DataGridTextColumn Header="{infrastructure:Tr ModelExport_OutputName}" Binding="{Binding OutputName}" Width="150" />
+                                            <DataGridTextColumn Header="{infrastructure:Tr Common_Status}" Binding="{Binding Status}" IsReadOnly="True" Width="140" />
                                         </DataGrid.Columns>
                                     </DataGrid>
                                     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
-                                        <Button Content="Добавить модели..." Command="{Binding DataContext.AddCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        <Button Content="{infrastructure:Tr ModelExport_AddModels}" Command="{Binding DataContext.AddCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 Margin="0,0,6,0" />
-                                        <Button Content="Добавить RSN-путь" Command="{Binding DataContext.AddPathCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        <Button Content="{infrastructure:Tr ModelExport_AddRsn}" Command="{Binding DataContext.AddPathCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 Margin="0,0,6,0" />
-                                        <Button Content="Удалить" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        <Button Content="{infrastructure:Tr Common_Delete}" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 Style="{StaticResource NPluginGhostButton}" />
                                     </StackPanel>
                                 </Grid>
                             </GroupBox>
 
-                            <GroupBox Grid.Column="2" Header="Виды для NWC / IFC">
+                            <GroupBox Grid.Column="2" Header="{infrastructure:Tr ModelExport_ViewsGroup}">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
@@ -121,22 +121,22 @@
                                         <ComboBox ItemsSource="{Binding SelectedModel.AvailableViews}"
                                                   SelectedItem="{Binding SelectedModel.SelectedAvailableView}" IsEditable="True"
                                                   Margin="0,0,6,0" MinWidth="120" />
-                                        <Button Grid.Column="1" Content="Загрузить" Command="{Binding DataContext.LoadViewsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        <Button Grid.Column="1" Content="{infrastructure:Tr Common_Load}" Command="{Binding DataContext.LoadViewsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 Margin="0,0,6,0" />
-                                        <Button Grid.Column="2" Content="+ Вид" Command="{Binding DataContext.AddViewCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        <Button Grid.Column="2" Content="{infrastructure:Tr ModelExport_AddView}" Command="{Binding DataContext.AddViewCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                                     </Grid>
                                     <DataGrid Grid.Row="1" ItemsSource="{Binding SelectedModel.Views}" SelectedItem="{Binding SelectedModel.SelectedView}"
                                               AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
                                         <DataGrid.Columns>
-                                            <DataGridTextColumn Header="Имя вида в Revit" Binding="{Binding ViewName}" Width="*" />
-                                            <DataGridTextColumn Header="Имя файла" Binding="{Binding OutputName}" Width="*" />
+                                            <DataGridTextColumn Header="{infrastructure:Tr ModelExport_ViewNameInRevit}" Binding="{Binding ViewName}" Width="*" />
+                                            <DataGridTextColumn Header="{infrastructure:Tr BatchPrint_TabFileName}" Binding="{Binding OutputName}" Width="*" />
                                         </DataGrid.Columns>
                                     </DataGrid>
                                     <StackPanel Grid.Row="2" Margin="0,8,0,0">
-                                        <Button Content="Удалить вид" Command="{Binding DataContext.RemoveViewCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        <Button Content="{infrastructure:Tr ModelExport_RemoveView}" Command="{Binding DataContext.RemoveViewCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 HorizontalAlignment="Left" Style="{StaticResource NPluginGhostButton}" />
                                         <TextBlock TextWrapping="Wrap" Style="{StaticResource NPluginMutedText}" Margin="0,6,0,0"
-                                                   Text="Без списка видов NWC использует первый 3D-вид, а IFC экспортирует всю модель." />
+                                                   Text="{infrastructure:Tr ModelExport_ViewHint}" />
                                     </StackPanel>
                                 </Grid>
                             </GroupBox>
@@ -148,7 +148,7 @@
 
         <TextBlock Grid.Row="2" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="0,10,0,8" />
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Опубликовать" Command="{Binding ExportCommand}" Padding="22,6" IsDefault="True" />
+            <Button Content="{infrastructure:Tr ModelExport_Publish}" Command="{Binding ExportCommand}" Padding="22,6" IsDefault="True" />
         </StackPanel>
     </Grid>
 </infrastructure:NPluginWindow>

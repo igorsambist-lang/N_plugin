@@ -4,7 +4,10 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using NPlugin.Core.Calc;
+using NPlugin.Core.Localization;
 using NPlugin.UI.Infrastructure;
+
+using Loc = NPlugin.Core.Localization.Loc;
 
 namespace NPlugin.UI.ViewModels;
 
@@ -93,7 +96,27 @@ public class CalcsViewModel : ViewModelBase
     public CalcsViewModel()
     {
         Calculators = new ObservableCollection<CalcDef>(Registry());
+        if (Calculators.Count > 0)
+            Selected = Calculators[0];
         CalculateCommand = new RelayCommand(_ => RunCurrent());
+        LocalizationManager.Instance.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName != nameof(LocalizationManager.CurrentLanguage))
+                return;
+
+            var index = _selected != null ? Calculators.IndexOf(_selected) : 0;
+            var values = Fields.ToDictionary(f => f.Key, f => f.Value);
+            Calculators.Clear();
+            foreach (var def in Registry())
+                Calculators.Add(def);
+            if (Calculators.Count > 0)
+                Selected = Calculators[Math.Max(0, Math.Min(index, Calculators.Count - 1))];
+            foreach (var field in Fields)
+            {
+                if (values.TryGetValue(field.Key, out var v) && (field.Options == null || field.Options.Contains(v)))
+                    field.Value = v;
+            }
+        };
     }
 
     private void RunCurrent()
@@ -109,7 +132,7 @@ public class CalcsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            Results.Add(new CalcResultRow { Label = "Ошибка", Value = ex.Message });
+            Results.Add(new CalcResultRow { Label = Loc.Get("Common_Error"), Value = ex.Message });
         }
     }
 
@@ -143,7 +166,7 @@ public class CalcsViewModel : ViewModelBase
     private static CalcField Fld(string key, string label, string unit, string def, string[] options = null)
         => new CalcField { Key = key, Label = label, Unit = unit, Def = def, Options = options };
 
-    private static readonly string[] Rumbs = { "Нет", "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ" };
+    private static readonly string[] Rumbs = { Loc.Get("Common_No"), "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ" };
     private static readonly string[] Doors = HeatLoss.Doors.Select(d => d.Key).ToArray();
 
     /* ---------- реестр калькуляторов ---------- */
@@ -154,18 +177,18 @@ public class CalcsViewModel : ViewModelBase
 
         list.Add(new CalcDef
         {
-            Title = "Теплопотери: ограждающая конструкция (СП 50)",
+            Title = Loc.Get("Calc_Title_HeatLossWall"),
             Fields = new[]
             {
-                Fld("tIn", "t внутреннего воздуха", "°C", "20"),
-                Fld("tOut", "t наружного воздуха", "°C", "-25"),
-                Fld("area", "Площадь A", "м²", "12"),
-                Fld("R", "Сопротивление R", "м²·°C/Вт", "3.15"),
-                Fld("n", "Коэффициент n", "", "1"),
-                Fld("orient", "Ориентация", "", "С", Rumbs),
-                Fld("corner", "Угловое помещение (0/1)", "", "0"),
-                Fld("door", "Добавка на двери", "", "none", Doors),
-                Fld("H", "Высота здания (для дверей)", "м", "10")
+                Fld("tIn", Loc.Get("Calc_Fld_TIn"), "°C", "20"),
+                Fld("tOut", Loc.Get("Calc_Fld_TOut"), "°C", "-25"),
+                Fld("area", Loc.Get("Calc_Fld_AreaA"), Loc.Get("Unit_M2"), "12"),
+                Fld("R", Loc.Get("Calc_Fld_ResistanceR"), Loc.Get("Unit_M2CPerW"), "3.15"),
+                Fld("n", Loc.Get("Calc_Fld_CoefN"), "", "1"),
+                Fld("orient", Loc.Get("Common_Orientation"), "", "С", Rumbs),
+                Fld("corner", Loc.Get("Calc_Fld_CornerRoom01"), "", "0"),
+                Fld("door", Loc.Get("Calc_Fld_DoorBeta"), "", "none", Doors),
+                Fld("H", Loc.Get("Calc_Fld_BuildingHeightDoors"), Loc.Get("Unit_M"), "10")
             },
             Run = r =>
             {
@@ -186,27 +209,27 @@ public class CalcsViewModel : ViewModelBase
                 var i = res.Items[0];
                 return new List<CalcResultRow>
                 {
-                    Row("Площадь A", i.A, "м²"),
+                    Row(Loc.Get("Calc_Fld_AreaA"), i.A, Loc.Get("Unit_M2")),
                     Row("Δt", i.Dt, "°C", 1),
-                    Row("β на ориентацию", i.Bo, "", 3),
-                    Row("β на двери", i.Bd, "", 3),
-                    Row("β на угол", i.Bc, "", 3),
+                    Row(Loc.Get("Calc_Fld_BetaOrient"), i.Bo, "", 3),
+                    Row(Loc.Get("Calc_Fld_BetaDoor"), i.Bd, "", 3),
+                    Row(Loc.Get("Calc_Fld_BetaCorner"), i.Bc, "", 3),
                     Row("1 + Σβ", i.K, "", 3),
-                    Row("Теплопотери Q", i.Q, "Вт", 1)
+                    Row(Loc.Get("Calc_Fld_HeatLossQ"), i.Q, Loc.Get("Unit_Watt"), 1)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Теплопотери: пол по грунту, зоны I–IV",
+            Title = Loc.Get("Calc_Title_HeatLossGround"),
             Fields = new[]
             {
-                Fld("w", "Ширина помещения", "м", "6"),
-                Fld("len", "Длина помещения", "м", "4"),
-                Fld("depth", "Заглубление пола", "м", "0"),
-                Fld("rIns", "Добавка к R (утеплитель Σδ/λ)", "м²·°C/Вт", "0"),
-                Fld("joists", "На лагах (0/1)", "", "0")
+                Fld("w", Loc.Get("Calc_Fld_RoomWidth"), Loc.Get("Unit_M"), "6"),
+                Fld("len", Loc.Get("Calc_Fld_RoomLength"), Loc.Get("Unit_M"), "4"),
+                Fld("depth", Loc.Get("Calc_Fld_FloorDepth"), Loc.Get("Unit_M"), "0"),
+                Fld("rIns", Loc.Get("Calc_Fld_InsulationDeltaR"), Loc.Get("Unit_M2CPerW"), "0"),
+                Fld("joists", Loc.Get("Calc_Fld_OnJoists"), "", "0")
             },
             Run = r =>
             {
@@ -217,42 +240,42 @@ public class CalcsViewModel : ViewModelBase
                 var fz = HeatLoss.FloorZones(poly, ext, N(r, "depth"), 0.05);
                 var rows = new List<CalcResultRow>();
                 for (var z = 0; z < 4; z++)
-                    rows.Add(Row("Площадь зоны " + (z + 1), fz.Zones[z], "м²", 1));
+                    rows.Add(Row(Loc.Get("Calc_Fld_ZoneArea") + (z + 1), fz.Zones[z], Loc.Get("Unit_M2"), 1));
                 var rIns = N(r, "rIns");
                 var joists = N(r, "joists") > 0;
                 for (var z = 0; z < 4; z++)
-                    rows.Add(Row("R зоны " + (z + 1), HeatLoss.FloorZoneR(z + 1, rIns, joists), "м²·°C/Вт", 2));
+                    rows.Add(Row(Loc.Get("Calc_R_ZonePrefix") + (z + 1), HeatLoss.FloorZoneR(z + 1, rIns, joists), Loc.Get("Unit_M2CPerW"), 2));
                 return rows;
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Инфильтрация: нагрев вентиляционного воздуха",
+            Title = Loc.Get("Calc_Title_InfiltrationHeating"),
             Fields = new[]
             {
-                Fld("L", "Воздухообмен L", "м³/ч", "100"),
-                Fld("tIn", "t внутренняя", "°C", "20"),
-                Fld("tOut", "t наружная", "°C", "-25")
+                Fld("L", Loc.Get("Calc_AirExchangeL"), Loc.Get("Unit_M3PerH"), "100"),
+                Fld("tIn", Loc.Get("Calc_Fld_TInShort"), "°C", "20"),
+                Fld("tOut", Loc.Get("Calc_Fld_TOutShort"), "°C", "-25")
             },
             Run = r => new List<CalcResultRow>
             {
-                Row("Q = 0,28·L·ρ·(tв − tн)", Infiltration.Vent(N(r, "L", 100), N(r, "tIn", 20), N(r, "tOut", -25)), "Вт", 0)
+                Row(Loc.Get("Calc_FormulaInfiltration"), Infiltration.Vent(N(r, "L", 100), N(r, "tIn", 20), N(r, "tOut", -25)), Loc.Get("Unit_Watt"), 0)
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Инфильтрация через окна (СНиП 2.04.05-91*, прил. 10)",
+            Title = Loc.Get("Calc_Title_InfiltrationWindows"),
             Fields = new[]
             {
-                Fld("tIn", "t внутренняя", "°C", "20"),
-                Fld("tOut", "t наружная", "°C", "-29"),
-                Fld("H", "Высота здания", "м", "15"),
-                Fld("hw", "Высота центра окна", "м", "1.5"),
-                Fld("A", "Площадь окон", "м²", "12"),
-                Fld("Gn", "Воздухопроницаемость Gн", "кг/(м²·ч)", "5"),
-                Fld("v", "Скорость ветра", "м/с", "4.2")
+                Fld("tIn", Loc.Get("Calc_Fld_TInShort"), "°C", "20"),
+                Fld("tOut", Loc.Get("Calc_Fld_TOutShort"), "°C", "-29"),
+                Fld("H", Loc.Get("Calc_Fld_BuildingHeight"), Loc.Get("Unit_M"), "15"),
+                Fld("hw", Loc.Get("Calc_Fld_WindowCenterHeight"), Loc.Get("Unit_M"), "1.5"),
+                Fld("A", Loc.Get("Calc_Fld_WindowsArea"), Loc.Get("Unit_M2"), "12"),
+                Fld("Gn", Loc.Get("Calc_Fld_AirPermeability"), Loc.Get("Unit_KgPerM2h"), "5"),
+                Fld("v", Loc.Get("Calc_Fld_WindSpeed"), Loc.Get("Unit_MPerS"), "4.2")
             },
             Run = r =>
             {
@@ -263,73 +286,73 @@ public class CalcsViewModel : ViewModelBase
                 });
                 return new List<CalcResultRow>
                 {
-                    Row("ΔP (по прил. 10)", res.DP, "Па", 2),
+                    Row(Loc.Get("Calc_Fld_DpAppendix10"), res.DP, Loc.Get("Unit_Pa"), 2),
                     Row("R_i", res.Ri, "", 4),
-                    Row("ΔP_i", res.DPi, "Па", 2),
-                    Row("Расход G", res.G, "кг/ч", 2),
-                    Row("Q", res.Q, "Вт", 0)
+                    Row("ΔP_i", res.DPi, Loc.Get("Unit_Pa"), 2),
+                    Row(Loc.Get("Calc_Fld_FlowG"), res.G, Loc.Get("Unit_KgPerH"), 2),
+                    Row("Q", res.Q, Loc.Get("Unit_Watt"), 0)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Воздухообмен: ассимиляция теплоты / вредностей",
+            Title = Loc.Get("Calc_Title_AirExchangeAssimilation"),
             Fields = new[]
             {
-                Fld("Q", "Явная теплота Q", "Вт", "1500"),
-                Fld("tOut", "t уходящего", "°C", "26"),
-                Fld("tIn", "t приточного", "°C", "22"),
-                Fld("M", "Вредные вещества M", "мг/ч", "0"),
-                Fld("qOut", "q уходящего", "мг/м³", "0"),
-                Fld("qIn", "q приточного", "мг/м³", "0")
+                Fld("Q", Loc.Get("Calc_SensibleHeatQ"), Loc.Get("Unit_Watt"), "1500"),
+                Fld("tOut", Loc.Get("Calc_Fld_TExhaustGen"), "°C", "26"),
+                Fld("tIn", Loc.Get("Calc_Fld_TSupplyGen"), "°C", "22"),
+                Fld("M", Loc.Get("Calc_Fld_ContaminantsM"), Loc.Get("Unit_MgPerH"), "0"),
+                Fld("qOut", Loc.Get("Calc_Q_Exhaust"), Loc.Get("Unit_MgPerM3"), "0"),
+                Fld("qIn", Loc.Get("Calc_Q_Supply"), Loc.Get("Unit_MgPerM3"), "0")
             },
             Run = r => new List<CalcResultRow>
             {
-                Row("L по теплоте", AirExchange.ByHeat(N(r, "Q"), N(r, "tOut", 26), N(r, "tIn", 22)), "м³/ч", 0),
-                Row("L по вредностям", AirExchange.ByHarm(N(r, "M"), N(r, "qOut"), N(r, "qIn")), "м³/ч", 0)
+                Row(Loc.Get("Calc_L_ByHeat"), AirExchange.ByHeat(N(r, "Q"), N(r, "tOut", 26), N(r, "tIn", 22)), Loc.Get("Unit_M3PerH"), 0),
+                Row(Loc.Get("Calc_L_ByContaminants"), AirExchange.ByHarm(N(r, "M"), N(r, "qOut"), N(r, "qIn")), Loc.Get("Unit_M3PerH"), 0)
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Воздухообмен помещения по норме (СП 54/СП 60)",
+            Title = Loc.Get("Calc_Title_AirExchangeNorm"),
             Fields = new[]
             {
-                Fld("name", "Наименование помещения", "", "Кухня"),
-                Fld("area", "Площадь", "м²", "10"),
-                Fld("height", "Высота", "м", "3")
+                Fld("name", Loc.Get("Results_RoomName"), "", Loc.Get("Heat_Kitchen")),
+                Fld("area", Loc.Get("Common_Area"), Loc.Get("Unit_M2"), "10"),
+                Fld("height", Loc.Get("Common_Height"), Loc.Get("Unit_M"), "3")
             },
             Run = r =>
             {
                 var res = AirExchange.Room(new AirExchange.RoomInput
                 {
-                    Name = S(r, "name", "Кухня"), Area = N(r, "area", 10), Height = N(r, "height", 3)
+                    Name = S(r, "name", Loc.Get("Heat_Kitchen")), Area = N(r, "area", 10), Height = N(r, "height", 3)
                 });
                 return new List<CalcResultRow>
                 {
-                    RowS("Правило", res.Rule),
-                    Row("Приток", res.Sup, "м³/ч", 0),
-                    Row("Вытяжка", res.Exh, "м³/ч", 0),
-                    RowS("Источник", res.Src)
+                    RowS(Loc.Get("Common_Rule"), res.Rule),
+                    Row(Loc.Get("Common_SupplyAir"), res.Sup, Loc.Get("Unit_M3PerH"), 0),
+                    Row(Loc.Get("Common_Exhaust"), res.Exh, Loc.Get("Unit_M3PerH"), 0),
+                    RowS(Loc.Get("Common_Source"), res.Src)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Теплопоступления помещения (упрощённо)",
+            Title = Loc.Get("Calc_Title_HeatGains"),
             Fields = new[]
             {
-                Fld("F", "Площадь", "м²", "20"),
-                Fld("h", "Высота", "м", "3"),
-                Fld("k1", "k1 (окна/стены)", "кВт/м³", "0.03"),
-                Fld("Fwin", "Площадь окон", "м²", "6"),
-                Fld("k2", "k2 (покрытие)", "Вт/м²", "15"),
-                Fld("people", "Люди", "чел", "3"),
-                Fld("comp", "Компьютеры", "шт", "2"),
-                Fld("light", "Освещение", "Вт/м²", "18"),
-                Fld("reserve", "Запас", "", "1")
+                Fld("F", Loc.Get("Common_Area"), Loc.Get("Unit_M2"), "20"),
+                Fld("h", Loc.Get("Common_Height"), Loc.Get("Unit_M"), "3"),
+                Fld("k1", Loc.Get("Calc_Fld_K1"), Loc.Get("Unit_KwPerM3"), "0.03"),
+                Fld("Fwin", Loc.Get("Calc_Fld_WindowsArea"), Loc.Get("Unit_M2"), "6"),
+                Fld("k2", Loc.Get("Calc_Fld_K2"), Loc.Get("Unit_WattPerM2"), "15"),
+                Fld("people", Loc.Get("Heat_People"), Loc.Get("Unit_Persons"), "3"),
+                Fld("comp", Loc.Get("Heat_Computers"), Loc.Get("Unit_Pcs"), "2"),
+                Fld("light", Loc.Get("Heat_Lighting"), Loc.Get("Unit_WattPerM2"), "18"),
+                Fld("reserve", Loc.Get("Calc_Fld_SafetyMargin"), "", "1")
             },
             Run = r =>
             {
@@ -341,26 +364,26 @@ public class CalcsViewModel : ViewModelBase
                 });
                 return new List<CalcResultRow>
                 {
-                    Row("Окна и стены", res.QWin, "кВт", 2),
-                    Row("Покрытие", res.QRoof, "кВт", 2),
-                    Row("Люди", res.QPeople, "кВт", 2),
-                    Row("Оборудование", res.QEquip, "кВт", 2),
-                    Row("Освещение", res.QLight, "кВт", 2),
-                    Row("Сумма с запасом", res.Q, "кВт", 2)
+                    Row(Loc.Get("Calc_WindowsAndWalls"), res.QWin, Loc.Get("Unit_Kw"), 2),
+                    Row(Loc.Get("Common_Roof"), res.QRoof, Loc.Get("Unit_Kw"), 2),
+                    Row(Loc.Get("Heat_People"), res.QPeople, Loc.Get("Unit_Kw"), 2),
+                    Row(Loc.Get("Category_Equipment"), res.QEquip, Loc.Get("Unit_Kw"), 2),
+                    Row(Loc.Get("Heat_Lighting"), res.QLight, Loc.Get("Unit_Kw"), 2),
+                    Row(Loc.Get("Calc_Fld_SumWithMargin"), res.Q, Loc.Get("Unit_Kw"), 2)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Гидравлика: расход и участок",
+            Title = Loc.Get("Calc_Title_HydraulicsSegment"),
             Fields = new[]
             {
-                Fld("Q", "Тепловая нагрузка Q", "Вт", "1500"),
-                Fld("dt", "Δt подача/обратка", "K", "20"),
-                Fld("d", "Внутренний диаметр d", "мм", "21"),
-                Fld("l", "Длина (подача+обратка)", "м", "12"),
-                Fld("zeta", "Σζ участка", "", "1.5")
+                Fld("Q", Loc.Get("Calc_Fld_HeatLoadQ"), Loc.Get("Unit_Watt"), "1500"),
+                Fld("dt", Loc.Get("Calc_Fld_DtSupplyReturn"), "K", "20"),
+                Fld("d", Loc.Get("Calc_Fld_InnerDiameter"), Loc.Get("Unit_Mm"), "21"),
+                Fld("l", Loc.Get("Calc_Fld_SupplyReturnLength"), Loc.Get("Unit_M"), "12"),
+                Fld("zeta", Loc.Get("Calc_Fld_SumZeta"), "", "1.5")
             },
             Run = r =>
             {
@@ -370,43 +393,43 @@ public class CalcsViewModel : ViewModelBase
                 var seg = Hydraulics.Segment(new Hydraulics.SegmentInput { G = g, D = N(r, "d", 21) / 1000, L = N(r, "l", 12), Zeta = N(r, "zeta", 1.5) });
                 return new List<CalcResultRow>
                 {
-                    Row("Расход G = Q/(1,163·Δt)", g, "кг/ч", 2),
-                    Row("Скорость v", seg.V, "м/с", 3),
+                    Row(Loc.Get("Calc_Fld_FlowFormula"), g, Loc.Get("Unit_KgPerH"), 2),
+                    Row(Loc.Get("Calc_Fld_VelocityV"), seg.V, Loc.Get("Unit_MPerS"), 3),
                     Row("Re", seg.Re, "", 0),
                     Row("λ", seg.Lambda, "", 5),
-                    Row("Удельное сопротивление R", seg.R, "Па/м", 3),
-                    Row("Потери ΔP", seg.DP, "Па", 2)
+                    Row(Loc.Get("Calc_Fld_SpecificResistanceR"), seg.R, Loc.Get("Unit_PaPerM"), 3),
+                    Row(Loc.Get("Calc_Fld_PressureLossDp"), seg.DP, Loc.Get("Unit_Pa"), 2)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Гидравлика: Kv и перепад на клапане",
+            Title = Loc.Get("Calc_Title_HydraulicsKv"),
             Fields = new[]
             {
-                Fld("G", "Расход", "кг/ч", "150"),
-                Fld("kv", "Kv", "м³/ч", "1.2"),
-                Fld("dp", "ΔP", "Па", "10000")
+                Fld("G", Loc.Get("Common_Flow"), Loc.Get("Unit_KgPerH"), "150"),
+                Fld("kv", "Kv", Loc.Get("Unit_M3PerH"), "1.2"),
+                Fld("dp", "ΔP", Loc.Get("Unit_Pa"), "10000")
             },
             Run = r => new List<CalcResultRow>
             {
-                Row("Kv по G и ΔP", Hydraulics.Kv(N(r, "G", 150), N(r, "dp", 10000)), "м³/ч", 3),
-                Row("ΔP по Kv", Hydraulics.DpByKv(N(r, "G", 150), N(r, "kv", 1.2)), "Па", 0)
+                Row(Loc.Get("Calc_Title_KvByGAndDp"), Hydraulics.Kv(N(r, "G", 150), N(r, "dp", 10000)), Loc.Get("Unit_M3PerH"), 3),
+                Row(Loc.Get("Calc_Fld_DpByKv"), Hydraulics.DpByKv(N(r, "G", 150), N(r, "kv", 1.2)), Loc.Get("Unit_Pa"), 0)
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Аэродинамика: участок воздуховода",
+            Title = Loc.Get("Calc_Title_AeroSegment"),
             Fields = new[]
             {
-                Fld("L", "Расход воздуха", "м³/ч", "1200"),
-                Fld("shape", "Сечение (round/rect)", "", "rect"),
-                Fld("a", "Сторона a (rect)", "мм", "500"),
-                Fld("b", "Сторона b (rect)", "мм", "250"),
-                Fld("d", "Диаметр d (round)", "мм", "200"),
-                Fld("l", "Длина", "м", "12"),
+                Fld("L", Loc.Get("Calc_Fld_Airflow"), Loc.Get("Unit_M3PerH"), "1200"),
+                Fld("shape", Loc.Get("Calc_Fld_ShapeRoundRect"), "", "rect"),
+                Fld("a", Loc.Get("Calc_Fld_SideARect"), Loc.Get("Unit_Mm"), "500"),
+                Fld("b", Loc.Get("Calc_Fld_SideBRect"), Loc.Get("Unit_Mm"), "250"),
+                Fld("d", Loc.Get("Calc_Fld_DiameterRound"), Loc.Get("Unit_Mm"), "200"),
+                Fld("l", Loc.Get("Common_LengthLower"), Loc.Get("Unit_M"), "12"),
                 Fld("zeta", "Σζ", "", "2.5")
             },
             Run = r =>
@@ -421,27 +444,27 @@ public class CalcsViewModel : ViewModelBase
                 });
                 return new List<CalcResultRow>
                 {
-                    Row("Площадь сечения F", seg.F, "м²", 4),
-                    Row("Эквивалентный диаметр dэ", seg.De * 1000, "мм", 1),
-                    Row("Скорость v", seg.V, "м/с", 3),
+                    Row(Loc.Get("Calc_Fld_SectionAreaF"), seg.F, Loc.Get("Unit_M2"), 4),
+                    Row(Loc.Get("Calc_Fld_EquivDiameter"), seg.De * 1000, Loc.Get("Unit_Mm"), 1),
+                    Row(Loc.Get("Calc_Fld_VelocityV"), seg.V, Loc.Get("Unit_MPerS"), 3),
                     Row("λ", seg.Lambda, "", 5),
-                    Row("Удельное сопротивление R", seg.R, "Па/м", 3),
-                    Row("Потери ΔP", seg.DP, "Па", 2)
+                    Row(Loc.Get("Calc_Fld_SpecificResistanceR"), seg.R, Loc.Get("Unit_PaPerM"), 3),
+                    Row(Loc.Get("Calc_Fld_PressureLossDp"), seg.DP, Loc.Get("Unit_Pa"), 2)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "КМС: тройник воздуховода",
+            Title = Loc.Get("Calc_Title_ZetaTee"),
             Fields = new[]
             {
-                Fld("mode", "Режим (supply/exhaust)", "", "supply"),
-                Fld("path", "Направление (pass/branch)", "", "pass"),
-                Fld("shape", "Сечение (round/rect)", "", "round"),
-                Fld("loLc", "Lо/Lс", "", "0.3"),
-                Fld("foFc", "fо/fс", "", "0.7"),
-                Fld("fpFc", "fп/fс", "", "0.8")
+                Fld("mode", Loc.Get("Calc_Fld_ModeSupplyExhaust"), "", "supply"),
+                Fld("path", Loc.Get("Calc_Fld_PathPassBranch"), "", "pass"),
+                Fld("shape", Loc.Get("Calc_Fld_ShapeRoundRect"), "", "round"),
+                Fld("loLc", Loc.Get("Calc_Fld_LoLc"), "", "0.3"),
+                Fld("foFc", Loc.Get("Calc_Fld_FoFc"), "", "0.7"),
+                Fld("fpFc", Loc.Get("Calc_Fld_FpFc"), "", "0.8")
             },
             Run = r => new List<CalcResultRow>
             {
@@ -452,10 +475,10 @@ public class CalcsViewModel : ViewModelBase
 
         list.Add(new CalcDef
         {
-            Title = "КМС: отвод круглый (Идельчик)",
+            Title = Loc.Get("Calc_Title_ZetaElbow"),
             Fields = new[]
             {
-                Fld("angle", "Угол поворота", "°", "90"),
+                Fld("angle", Loc.Get("Calc_Fld_BendAngle"), "°", "90"),
                 Fld("rd", "R/d", "", "1")
             },
             Run = r => new List<CalcResultRow>
@@ -466,14 +489,14 @@ public class CalcsViewModel : ViewModelBase
 
         list.Add(new CalcDef
         {
-            Title = "Холод: нагрузка на воздухоохладитель приточной установки",
+            Title = Loc.Get("Calc_Title_AhuCooler"),
             Fields = new[]
             {
-                Fld("L", "Расход воздуха", "м³/ч", "2000"),
-                Fld("tN", "t наружного", "°C", "28"),
-                Fld("phiN", "φ наружного", "%", "50"),
-                Fld("tSup", "t приточного", "°C", "16"),
-                Fld("phiSup", "φ приточного", "%", "95")
+                Fld("L", Loc.Get("Calc_Fld_Airflow"), Loc.Get("Unit_M3PerH"), "2000"),
+                Fld("tN", Loc.Get("Calc_Fld_TOutGen"), "°C", "28"),
+                Fld("phiN", Loc.Get("Calc_Fld_PhiOutdoor"), "%", "50"),
+                Fld("tSup", Loc.Get("Calc_Fld_TSupplyGen"), "°C", "16"),
+                Fld("phiSup", Loc.Get("Calc_Fld_PhiSupply"), "%", "95")
             },
             Run = r =>
             {
@@ -482,26 +505,26 @@ public class CalcsViewModel : ViewModelBase
                     (N(r, "tSup", 16), N(r, "phiSup", 95), null));
                 return new List<CalcResultRow>
                 {
-                    Row("Полная нагрузка Q", res.Q, "Вт", 0),
-                    Row("Явная нагрузка", res.Qsens, "Вт", 0),
-                    Row("Конденсат", res.Condensate, "кг/ч", 2),
-                    Row("Массовый расход", res.G, "кг/ч", 0)
+                    Row(Loc.Get("Calc_Fld_TotalLoadQ"), res.Q, Loc.Get("Unit_Watt"), 0),
+                    Row(Loc.Get("Calc_SensibleLoad"), res.Qsens, Loc.Get("Unit_Watt"), 0),
+                    Row(Loc.Get("Common_Condensate"), res.Condensate, Loc.Get("Unit_KgPerH"), 2),
+                    Row(Loc.Get("Calc_MassFlow"), res.G, Loc.Get("Unit_KgPerH"), 0)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Холод: мощность чиллера и расход холодоносителя",
+            Title = Loc.Get("Calc_Title_Chiller"),
             Fields = new[]
             {
-                Fld("rooms", "Нагрузка помещений", "Вт", "30000"),
-                Fld("fresh", "Приточные установки", "Вт", "8000"),
-                Fld("other", "Прочее", "Вт", "2000"),
-                Fld("reserve", "Запас", "", "1.1"),
-                Fld("tS", "Подача", "°C", "7"),
-                Fld("tR", "Обратка", "°C", "12"),
-                Fld("glycol", "Гликоль, %", "%", "0")
+                Fld("rooms", Loc.Get("Calc_RoomLoads"), Loc.Get("Unit_Watt"), "30000"),
+                Fld("fresh", Loc.Get("Category_Ahu"), Loc.Get("Unit_Watt"), "8000"),
+                Fld("other", Loc.Get("Common_Other"), Loc.Get("Unit_Watt"), "2000"),
+                Fld("reserve", Loc.Get("Calc_Fld_SafetyMargin"), "", "1.1"),
+                Fld("tS", Loc.Get("Common_Supply"), "°C", "7"),
+                Fld("tR", Loc.Get("Common_ReturnPipe"), "°C", "12"),
+                Fld("glycol", Loc.Get("Calc_Fld_Glycol"), "%", "0")
             },
             Run = r =>
             {
@@ -509,60 +532,60 @@ public class CalcsViewModel : ViewModelBase
                     N(r, "tS", 7), N(r, "tR", 12), N(r, "glycol"), "eg");
                 return new List<CalcResultRow>
                 {
-                    Row("Мощность Q", res.Q, "Вт", 0),
-                    Row("Расход", res.G, "м³/ч", 2),
-                    Row("Расход", res.Gkg, "кг/ч", 0)
+                    Row(Loc.Get("Calc_Fld_PowerQ"), res.Q, Loc.Get("Unit_Watt"), 0),
+                    Row(Loc.Get("Common_Flow"), res.G, Loc.Get("Unit_M3PerH"), 2),
+                    Row(Loc.Get("Common_Flow"), res.Gkg, Loc.Get("Unit_KgPerH"), 0)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Энергоэффективность: требуемая kоб (СП 50)",
+            Title = Loc.Get("Calc_Title_EnergyEfficiency"),
             Fields = new[]
             {
-                Fld("V", "Отапливаемый объём", "м³", "1000"),
-                Fld("gsop", "ГСОП", "°C·сут", "5000")
+                Fld("V", Loc.Get("Calc_HeatedVolume"), Loc.Get("Unit_M3"), "1000"),
+                Fld("gsop", Loc.Get("Calc_Fld_Hdd"), Loc.Get("Unit_DegreeDays"), "5000")
             },
             Run = r =>
             {
                 var res = EnergyEfficiency.KobReq(N(r, "V", 1000), N(r, "gsop", 5000));
                 return new List<CalcResultRow>
                 {
-                    Row("kоб тр (ф. 5.5/5.6)", res.K, "Вт/(м³·°C)", 3),
-                    Row("  в т.ч. по ф. 5.5", res.K55, "", 3),
-                    Row("  в т.ч. минимум (5.6)", res.K56, "", 3)
+                    Row(Loc.Get("Calc_Fld_KobTr"), res.K, Loc.Get("Unit_WattPerM3C"), 3),
+                    Row(Loc.Get("Calc_Smoke_InclF55"), res.K55, "", 3),
+                    Row(Loc.Get("Calc_Smoke_InclMin56"), res.K56, "", 3)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Радиатор: тепловой поток и подбор (Prado/Rifar)",
+            Title = Loc.Get("Calc_Title_Radiator"),
             Fields = new[]
             {
-                Fld("q70", "q70 прибора", "Вт", "1000"),
-                Fld("dT", "Температурный напор ΔT", "°C", "60"),
-                Fld("Q", "Требуемая мощность Q", "Вт", "1450"),
-                Fld("tS", "Подача", "°C", "80"),
-                Fld("tR", "Обратка", "°C", "60"),
-                Fld("tIn", "t помещения", "°C", "20")
+                Fld("q70", Loc.Get("Calc_Q70_Appliance"), Loc.Get("Unit_Watt"), "1000"),
+                Fld("dT", Loc.Get("Calc_Fld_TempHeadDt"), "°C", "60"),
+                Fld("Q", Loc.Get("Calc_Fld_RequiredPowerQ"), Loc.Get("Unit_Watt"), "1450"),
+                Fld("tS", Loc.Get("Common_Supply"), "°C", "80"),
+                Fld("tR", Loc.Get("Common_ReturnPipe"), "°C", "60"),
+                Fld("tIn", Loc.Get("Calc_Fld_TRoom"), "°C", "20")
             },
             Run = r =>
             {
                 var row = new Radiators.Row { Q70 = N(r, "q70", 1000), N = 1.3 };
                 var power = Radiators.Power(row, N(r, "dT", 60));
                 var sel = Radiators.Select(N(r, "Q", 1450), tS: N(r, "tS", 80), tR: N(r, "tR", 60), tIn: N(r, "tIn", 20));
-                var rows = new List<CalcResultRow> { Row("Тепловой поток при ΔT", power, "Вт", 1) };
+                var rows = new List<CalcResultRow> { Row(Loc.Get("Calc_Fld_HeatFluxAtDt"), power, Loc.Get("Unit_Watt"), 1) };
                 if (sel.Ok)
                 {
-                    rows.Add(RowS("Подобран", sel.Name));
-                    rows.Add(Row("Мощность", sel.P, "Вт", 0));
-                    rows.Add(Row("Запас", sel.Reserve * 100, "%", 1));
+                    rows.Add(RowS(Loc.Get("Common_Selected"), sel.Name));
+                    rows.Add(Row(Loc.Get("Common_Power"), sel.P, Loc.Get("Unit_Watt"), 0));
+                    rows.Add(Row(Loc.Get("Calc_Fld_SafetyMargin"), sel.Reserve * 100, "%", 1));
                 }
                 else
                 {
-                    rows.Add(RowS("Подбор", sel.Note));
+                    rows.Add(RowS(Loc.Get("Common_Selection"), sel.Note));
                 }
                 return rows;
             }
@@ -570,16 +593,16 @@ public class CalcsViewModel : ViewModelBase
 
         list.Add(new CalcDef
         {
-            Title = "Дымоудаление: горящее помещение (МР ВНИИПО)",
+            Title = Loc.Get("Calc_Title_SmokeRoom"),
             Fields = new[]
             {
-                Fld("a", "Длина помещения", "м", "24"),
-                Fld("b", "Ширина", "м", "15"),
-                Fld("H", "Высота", "м", "6"),
-                Fld("hNZ", "Высота незадымляемой зоны", "м", "2.5"),
-                Fld("Fo", "Площадь очага", "м²", "8"),
-                Fld("Qn", "Q низшая теплота", "МДж/кг", "13.8"),
-                Fld("psi", "ψ удельная скорость", "кг/(м²·с)", "0.0145")
+                Fld("a", Loc.Get("Calc_Fld_RoomLength"), Loc.Get("Unit_M"), "24"),
+                Fld("b", Loc.Get("Common_Width"), Loc.Get("Unit_M"), "15"),
+                Fld("H", Loc.Get("Common_Height"), Loc.Get("Unit_M"), "6"),
+                Fld("hNZ", Loc.Get("Calc_Fld_SmokeZoneHeight"), Loc.Get("Unit_M"), "2.5"),
+                Fld("Fo", Loc.Get("Calc_Fld_FireArea"), Loc.Get("Unit_M2"), "8"),
+                Fld("Qn", Loc.Get("Calc_Q_LowerHeating"), Loc.Get("Unit_MjPerKg"), "13.8"),
+                Fld("psi", Loc.Get("Calc_Fld_PsiVelocity"), Loc.Get("Unit_KgPerM2s"), "0.0145")
             },
             Run = r =>
             {
@@ -590,30 +613,30 @@ public class CalcsViewModel : ViewModelBase
                 });
                 return new List<CalcResultRow>
                 {
-                    Row("Мощность пожара Qf", res.Qf, "кВт", 0),
-                    RowS("Формула", "ф. (" + res.Formula + ")"),
-                    Row("Расход дымовых газов Gk", res.Gk, "кг/с", 3),
-                    Row("Температура в конвективной колонке", res.Tk - 273, "°C", 1),
-                    Row("Средняя t дымового слоя", res.TsmC, "°C", 1),
-                    Row("Объёмный расход Lsm", res.Lsm, "м³/ч", 0),
-                    Row("Компенсирующая подача La", res.La, "м³/ч", 0),
-                    Row("Зона безопасности R", res.Rsafe, "м", 2)
+                    Row(Loc.Get("Calc_Fld_FirePowerQf"), res.Qf, Loc.Get("Unit_Kw"), 0),
+                    RowS(Loc.Get("Calc_Formula"), Loc.Get("Calc_FormulaPrefix") + res.Formula + ")"),
+                    Row(Loc.Get("Calc_Fld_SmokeFlowGk"), res.Gk, Loc.Get("Unit_KgPerS"), 3),
+                    Row(Loc.Get("Calc_Fld_ConvectiveColumnTemp"), res.Tk - 273, "°C", 1),
+                    Row(Loc.Get("Calc_Fld_AvgSmokeTemp"), res.TsmC, "°C", 1),
+                    Row(Loc.Get("Calc_VolumetricFlowLsm"), res.Lsm, Loc.Get("Unit_M3PerH"), 0),
+                    Row(Loc.Get("Calc_Fld_MakeupAirLa"), res.La, Loc.Get("Unit_M3PerH"), 0),
+                    Row(Loc.Get("Calc_Fld_SafetyZoneR"), res.Rsafe, Loc.Get("Unit_M"), 2)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Дымоудаление: лестничная клетка Н2",
+            Title = Loc.Get("Calc_Title_SmokeStair"),
             Fields = new[]
             {
-                Fld("N", "Число этажей", "", "5"),
-                Fld("floorH", "Высота этажа", "м", "3"),
-                Fld("va", "Скорость ветра", "м/с", "5"),
-                Fld("Gsm", "Расход дымоудаления коридора", "кг/с", "1.2"),
-                Fld("q", "Число ЛК на этаже", "", "2"),
-                Fld("Fd", "Площадь двери ЛК", "м²", "1.8"),
-                Fld("Fs", "Площадь маршей/площадок (гориз. проекция)", "м²", "14")
+                Fld("N", Loc.Get("Calc_Fld_FloorsCount"), "", "5"),
+                Fld("floorH", Loc.Get("Calc_Fld_FloorHeight"), Loc.Get("Unit_M"), "3"),
+                Fld("va", Loc.Get("Calc_Fld_WindSpeed"), Loc.Get("Unit_MPerS"), "5"),
+                Fld("Gsm", Loc.Get("Calc_Fld_CorridorSmokeFlow"), Loc.Get("Unit_KgPerS"), "1.2"),
+                Fld("q", Loc.Get("Calc_Fld_StairsPerFloor"), "", "2"),
+                Fld("Fd", Loc.Get("Calc_Fld_StairDoorArea"), Loc.Get("Unit_M2"), "1.8"),
+                Fld("Fs", Loc.Get("Calc_Fld_FlightsArea"), Loc.Get("Unit_M2"), "14")
             },
             Run = r =>
             {
@@ -625,43 +648,43 @@ public class CalcsViewModel : ViewModelBase
                 });
                 return new List<CalcResultRow>
                 {
-                    Row("Расход на 2-м этаже Gsa (наружный выход)", res.Gsa, "кг/с", 3),
-                    Row("Итоговый расход G", res.G, "кг/с", 3),
-                    Row("Объёмный расход", res.L, "м³/ч", 0),
-                    Row("Макс. перепад на двери", res.MaxDoorDp, "Па", 1),
-                    RowS("≤ 150 Па", res.Ok150 ? "Да" : "Нет")
+                    Row(Loc.Get("Calc_Fld_GsaFlow"), res.Gsa, Loc.Get("Unit_KgPerS"), 3),
+                    Row(Loc.Get("Calc_Fld_TotalFlowG"), res.G, Loc.Get("Unit_KgPerS"), 3),
+                    Row(Loc.Get("Calc_VolumetricFlow"), res.L, Loc.Get("Unit_M3PerH"), 0),
+                    Row(Loc.Get("Calc_Fld_MaxDoorDp"), res.MaxDoorDp, Loc.Get("Unit_Pa"), 1),
+                    RowS(Loc.Get("Calc_Vrf_Le150Pa"), res.Ok150 ? Loc.Get("Common_Yes") : Loc.Get("Common_No"))
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "VRF: подбор внутреннего блока Daikin FXFQ-B",
+            Title = Loc.Get("Calc_Title_Vrf"),
             Fields = new[]
             {
-                Fld("Q", "Холодильная нагрузка", "Вт", "3000"),
-                Fld("reserve", "Запас", "", "1")
+                Fld("Q", Loc.Get("Calc_CoolingLoad"), Loc.Get("Unit_Watt"), "3000"),
+                Fld("reserve", Loc.Get("Calc_Fld_SafetyMargin"), "", "1")
             },
             Run = r =>
             {
                 var sel = VrfSystem.SelectIndoor(N(r, "Q", 3000), N(r, "reserve", 1));
                 return new List<CalcResultRow>
                 {
-                    RowS("Модель", sel.Model),
-                    Row("Холодопроизводительность", sel.Qc, "кВт", 2),
-                    Row("Число блоков", sel.Units, "шт", 0)
+                    RowS(Loc.Get("Common_Model"), sel.Model),
+                    Row(Loc.Get("Calc_CoolingCapacity"), sel.Qc, Loc.Get("Unit_Kw"), 2),
+                    Row(Loc.Get("Calc_Fld_BlocksCount"), sel.Units, Loc.Get("Unit_Pcs"), 0)
                 };
             }
         });
 
         list.Add(new CalcDef
         {
-            Title = "Оборудование: подбор решётки (Арктос АМН-К)",
+            Title = Loc.Get("Calc_Title_GrilleSelection"),
             Fields = new[]
             {
-                Fld("L", "Расход", "м³/ч", "450"),
-                Fld("noise", "Допустимый шум", "дБА", "35"),
-                Fld("units", "Число решёток", "шт", "1")
+                Fld("L", Loc.Get("Common_Flow"), Loc.Get("Unit_M3PerH"), "450"),
+                Fld("noise", Loc.Get("Calc_Fld_AllowedNoise"), Loc.Get("Unit_Dba"), "35"),
+                Fld("units", Loc.Get("Calc_Fld_GrillesCount"), Loc.Get("Unit_Pcs"), "1")
             },
             Run = r =>
             {
@@ -669,14 +692,14 @@ public class CalcsViewModel : ViewModelBase
                 var rows = new List<CalcResultRow>();
                 if (res.Ok)
                 {
-                    rows.Add(RowS("Решётка", res.Name));
-                    rows.Add(Row("Расход на решётку", res.L, "м³/ч", 0));
-                    rows.Add(Row("Скорость в живом сечении", res.V0, "м/с", 2));
-                    rows.Add(Row("ΔP", res.Dp, "Па", 1));
+                    rows.Add(RowS(Loc.Get("Aero_Grille"), res.Name));
+                    rows.Add(Row(Loc.Get("Calc_Fld_FlowPerGrille"), res.L, Loc.Get("Unit_M3PerH"), 0));
+                    rows.Add(Row(Loc.Get("Aero_VelocityLiveSection"), res.V0, Loc.Get("Unit_MPerS"), 2));
+                    rows.Add(Row("ΔP", res.Dp, Loc.Get("Unit_Pa"), 1));
                 }
                 else
                 {
-                    rows.Add(RowS("Подбор", res.Note));
+                    rows.Add(RowS(Loc.Get("Common_Selection"), res.Note));
                 }
                 return rows;
             }
@@ -684,13 +707,13 @@ public class CalcsViewModel : ViewModelBase
 
         list.Add(new CalcDef
         {
-            Title = "Приточная установка: расчёт по секциям",
+            Title = Loc.Get("Calc_Title_AhuSections"),
             Fields = new[]
             {
-                Fld("L", "Расход воздуха", "м³/ч", "2500"),
-                Fld("tOut", "t наружная", "°C", "-29"),
-                Fld("tSup", "t приточная", "°C", "18"),
-                Fld("Pnet", "Потери сети", "Па", "250")
+                Fld("L", Loc.Get("Calc_Fld_Airflow"), Loc.Get("Unit_M3PerH"), "2500"),
+                Fld("tOut", Loc.Get("Calc_Fld_TOutShort"), "°C", "-29"),
+                Fld("tSup", Loc.Get("Calc_Fld_TSupplyShort"), "°C", "18"),
+                Fld("Pnet", Loc.Get("Calc_Fld_NetworkLoss"), Loc.Get("Unit_Pa"), "250")
             },
             Run = r =>
             {
@@ -701,15 +724,15 @@ public class CalcsViewModel : ViewModelBase
                 });
                 var rows = new List<CalcResultRow>
                 {
-                    RowS("Сечение", res.Size.Text),
-                    Row("Скорость в сечении", res.V, "м/с", 2),
-                    Row("Потери внутри установки", res.DpInternal, "Па", 1),
-                    Row("Полное давление", res.Ptotal, "Па", 0)
+                    RowS(Loc.Get("Common_Section"), res.Size.Text),
+                    Row(Loc.Get("Aero_VelocitySection"), res.V, Loc.Get("Unit_MPerS"), 2),
+                    Row(Loc.Get("Calc_Fld_UnitInternalLoss"), res.DpInternal, Loc.Get("Unit_Pa"), 1),
+                    Row(Loc.Get("Calc_Fld_TotalPressure"), res.Ptotal, Loc.Get("Unit_Pa"), 0)
                 };
                 if (res.Heater != null)
-                    rows.Add(Row("Мощность нагревателя", res.Heater.Q, "кВт", 2));
-                rows.Add(RowS("Вентилятор", res.Fan.Ok ? res.Fan.Name : res.Fan.Note));
-                rows.Add(RowS("Маркировка", res.Marking));
+                    rows.Add(Row(Loc.Get("Calc_Fld_HeaterPower"), res.Heater.Q, Loc.Get("Unit_Kw"), 2));
+                rows.Add(RowS(Loc.Get("Common_Fan"), res.Fan.Ok ? res.Fan.Name : res.Fan.Note));
+                rows.Add(RowS(Loc.Get("Common_Tagging"), res.Marking));
                 return rows;
             }
         });

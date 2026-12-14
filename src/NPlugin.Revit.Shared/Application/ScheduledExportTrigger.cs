@@ -5,6 +5,8 @@ using Autodesk.Revit.UI.Events;
 using NPlugin.Core;
 using NPlugin.Services;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Application;
 
 public static class ScheduledExportTrigger
@@ -43,18 +45,18 @@ public static class ScheduledExportTrigger
                 if (stored == null)
                     continue;
                 stored.LastStartedAt = now;
-                stored.LastStatus = "Выполняется";
+                stored.LastStatus = Loc.Get("Status_Running");
                 ModelExportScheduler.Save(jobs);
                 try
                 {
                     var failed = ModelExportService.ExportProject(ui, stored);
-                    stored.LastStatus = failed == 0 ? "Готово: " + DateTime.Now.ToString("dd.MM.yyyy HH:mm")
-                        : "Завершено с ошибками: " + failed;
+                    stored.LastStatus = failed == 0 ? Loc.Get("Common_DonePrefix") + DateTime.Now.ToString("dd.MM.yyyy HH:mm")
+                        : Loc.Get("Status_FinishedWithErrors") + failed;
                 }
                 catch (Exception ex)
                 {
-                    stored.LastStatus = "Ошибка: " + ex.Message;
-                    Log.Error("Запланированный экспорт: " + ex);
+                    stored.LastStatus = Loc.Get("Common_ErrorPrefix") + ex.Message;
+                    Log.Error(Loc.Get("Export_ScheduledPrefix") + ex);
                 }
                 ModelExportScheduler.Save(jobs);
                 ModelExportScheduler.RemoveTask(stored);

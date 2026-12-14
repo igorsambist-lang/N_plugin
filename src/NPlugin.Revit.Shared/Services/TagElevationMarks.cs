@@ -6,6 +6,8 @@ using Autodesk.Revit.DB.Plumbing;
 using NPlugin.Core;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>Настройки расстановки высотных отметок.</summary>
@@ -53,7 +55,7 @@ public static class TagElevationMarks
 
                 try
                 {
-                    progress?.Invoke("Высотные отметки: " + element.Name);
+                    progress?.Invoke(Loc.Get("Tag_ElevationMarksPrefix") + element.Name);
                     if (TryGetBottomPoint(element, out var point))
                         candidates.Add((point, element));
                 }
@@ -113,7 +115,7 @@ public static class TagElevationMarks
         {
             try
             {
-                progress?.Invoke("Высотная отметка: " + element.Name);
+                progress?.Invoke(Loc.Get("Tag_ElevationMarkPrefix") + element.Name);
                 if (PlaceSpot(doc, view, element, point, options.TypeId) != null)
                     created++;
             }

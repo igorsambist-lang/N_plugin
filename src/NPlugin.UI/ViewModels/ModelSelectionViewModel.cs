@@ -3,6 +3,8 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 /// <summary>Связанная модель в диалоге выбора (ТЗ п. 3.1.1).</summary>
@@ -43,7 +45,7 @@ public class ArDocumentOption : ViewModelBase
         set => SetProperty(ref _isSelected, value);
     }
 
-    public string DisplayName => Title + (IsActive ? " (активная)" : "");
+    public string DisplayName => Title + (IsActive ? Loc.Get("Common_ActiveSuffix") : "");
 }
 
 /// <summary>Диалог «Выбор модели АР и связанных моделей» (ТЗ п. 3.1.1). Данные собирает сервис, диалог — только выбор.</summary>

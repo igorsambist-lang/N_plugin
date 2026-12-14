@@ -4,6 +4,8 @@ using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Commands;
 
 [Transaction(TransactionMode.Manual)]
@@ -16,7 +18,7 @@ public class CheckUpdatesCommand : IExternalCommand
         if (!File.Exists(exePath))
         {
             TaskDialog.Show("N Plugin",
-                "Программа обновления не найдена:\n" + exePath + "\n\nУстановите плагин установочным скриптом (install).");
+                Loc.Get("Error_UpdaterNotFound") + exePath + Loc.Get("Error_InstallScriptHint"));
             return Result.Failed;
         }
 

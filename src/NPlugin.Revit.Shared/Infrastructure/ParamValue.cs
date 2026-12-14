@@ -2,6 +2,8 @@ using System;
 using System.Globalization;
 using Autodesk.Revit.DB;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Infrastructure;
 
 /// <summary>
@@ -66,7 +68,7 @@ public static class ParamValue
                 parameter.Set(value.ToString("0.##", CultureInfo.InvariantCulture));
                 break;
             default:
-                throw new InvalidOperationException("Параметр не поддерживает числовое значение.");
+                throw new InvalidOperationException(Loc.Get("Error_ParamNotNumeric"));
         }
     }
 
@@ -82,7 +84,7 @@ public static class ParamValue
                 parameter.Set(value ? "Да" : "Нет");
                 break;
             default:
-                throw new InvalidOperationException("Параметр не поддерживает булево значение.");
+                throw new InvalidOperationException(Loc.Get("Error_ParamNotBool"));
         }
     }
 

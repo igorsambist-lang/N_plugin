@@ -6,6 +6,8 @@ using System.Linq;
 using NPlugin.Core;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 /// <summary>Строка листа в списке выбора.</summary>
@@ -131,7 +133,7 @@ public class BatchPrintViewModel : ViewModelBase
         new FormatOption("DWF", "DWF", true),
         new FormatOption("IFC", "IFC", false),
         new FormatOption("NWC", "NWC", false),
-        new FormatOption("IMG", "Изображение (PNG/JPG/TIF/BMP)", false)
+        new FormatOption("IMG", Loc.Get("Print_FormatImage"), false)
     };
 
     public ObservableCollection<ReportRow> Report { get; } = new ObservableCollection<ReportRow>();
@@ -144,7 +146,7 @@ public class BatchPrintViewModel : ViewModelBase
     public ObservableCollection<string> SheetSets { get; } = new ObservableCollection<string>();
     public ObservableCollection<string> SheetParameters { get; } = new ObservableCollection<string>();
 
-    private string _status = "Обновите список листов.";
+    private string _status = Loc.Get("Print_RefreshSheetsHint");
     public string Status
     {
         get => _status;
@@ -481,7 +483,7 @@ public class BatchPrintViewModel : ViewModelBase
             row.Checked = match;
         }
 
-        Status = $"Выбраны листы, где «{FilterParameter}» содержит «{FilterValue ?? ""}».";
+        Status = Loc.Format("Print_FilteredSheetsStatus", FilterParameter, FilterValue ?? "");
     }
 
     private void ApplySheetSet()
@@ -498,7 +500,7 @@ public class BatchPrintViewModel : ViewModelBase
             }
         }
 
-        Status = $"Применён набор листов «{SelectedSheetSet}».";
+        Status = Loc.Format("Print_SheetSetApplied", SelectedSheetSet);
     }
 
     private readonly object _paramValuesGate = new object();
@@ -520,7 +522,7 @@ public class BatchPrintViewModel : ViewModelBase
         Sheets.Clear();
         foreach (var sheet in sheets)
             Sheets.Add(sheet);
-        Status = $"Листов: {Sheets.Count}. Выберите листы и нажмите «Пуск».";
+        Status = Loc.Format("Print_SheetsCountHint", Sheets.Count);
     }
 
     public void ReportProgress(int done, int total, string status)

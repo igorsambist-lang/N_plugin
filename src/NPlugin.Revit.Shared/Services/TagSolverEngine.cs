@@ -7,6 +7,8 @@ using Autodesk.Revit.DB.Plumbing;
 using NPlugin.Core;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -101,7 +103,7 @@ public static class TagSolverEngine
                         result.AlreadyTagged++;
                         continue;
                     }
-                    progress?.Invoke("Марка воздуховода...");
+                    progress?.Invoke(Loc.Get("Tag_DuctTagEllipsis"));
                     var segment = chain.Segments.OrderByDescending(s => s.Length).First();
                     var point = segment.CenterLine.Evaluate(0.5, true);
                     var tag = segment.Element.PlaceTagType(view, plan.TagSymbolId, point, withLeaders);
@@ -128,7 +130,7 @@ public static class TagSolverEngine
 
         foreach (var group in selected.Where(g => g.Kind != TagGroupKind.Duct))
         {
-            progress?.Invoke("Создание марок: " + group.Name);
+            progress?.Invoke(Loc.Get("Tag_CreatingMarksPrefix") + group.Name);
             var elements = group.Elements;
             try
             {
@@ -156,7 +158,7 @@ public static class TagSolverEngine
                             result.AlreadyTagged++;
                             continue;
                         }
-                        progress?.Invoke("Марка: " + element.Name);
+                        progress?.Invoke(Loc.Get("Tag_TagPrefix") + element.Name);
                         var point = element.GetLocationPoint();
                         var tag = element.PlaceTagType(view, group.ResolveSymbol(group.SelectedTagTypeId), point, withLeaders);
                         if (tag != null && TagReferencesElement(tag, element.Id))
@@ -250,7 +252,7 @@ public static class TagSolverEngine
         {
             try
             {
-                progress?.Invoke("Контуры марок...");
+                progress?.Invoke(Loc.Get("Tag_TagContours"));
                 outlines[mark.Id] = mark.GetOutline();
                 annotationIndex.Add(Ids.GetValue(mark.Id), outlines[mark.Id]);
             }
@@ -277,7 +279,7 @@ public static class TagSolverEngine
         {
             try
             {
-                progress?.Invoke("Проверка марки " + Ids.GetValue(mark.Id));
+                progress?.Invoke(Loc.Get("Tag_CheckTagPrefix") + Ids.GetValue(mark.Id));
                 if (!outlines.TryGetValue(mark.Id, out var outline))
                     continue;
                 var key = Ids.GetValue(mark.Id);
@@ -422,7 +424,7 @@ public static class TagSolverEngine
                 }
 
                 processed++;
-                progress?.Invoke("Выноски: обработано " + processed + " из " + tags.Count);
+                progress?.Invoke(Loc.Get("Tag_LeadersProcessed") + processed + Loc.Get("Common_Of") + tags.Count);
             }
             catch (Exception ex)
             {
@@ -714,7 +716,7 @@ public static class TagSolverEngine
         var doc = tag.Document;
         var view = doc.GetElement(tag.OwnerViewId) as View;
         if (view == null)
-            throw new InvalidOperationException("Не удалось получить вид марки");
+            throw new InvalidOperationException(Loc.Get("Tag_CannotGetTagView"));
 
         var plane = view.GetAnnotationPlane();
 
@@ -770,7 +772,7 @@ public static class TagSolverEngine
         {
             var name = p.Definition?.Name?.ToLowerInvariant();
             return name != null
-                && (name.Contains("длина") || name.Contains("length"))
+                && (name.Contains(Loc.Get("Common_LengthLower")) || name.Contains("length"))
                 && (name.Contains("выноски") || name.Contains("полки") || name.Contains("leader"));
         });
         return parameter?.AsDouble() ?? 0.0;
@@ -781,7 +783,7 @@ public static class TagSolverEngine
     {
         var view = doc.GetElement(viewId) as View;
         if (view == null)
-            throw new InvalidOperationException("Не удалось получить вид марки");
+            throw new InvalidOperationException(Loc.Get("Tag_CannotGetTagView"));
 
         var scale = view.Scale;
         var width = leaderLength > 0.0 ? leaderLength * scale : 0.0;

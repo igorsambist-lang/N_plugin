@@ -2,7 +2,7 @@
                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                   xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
-                  Title="N Plugin — Пересечения моделей" Width="1120" Height="680" MinWidth="880" MinHeight="520"
+                  Title="{ui:Tr Title_Clash}" Width="1120" Height="680" MinWidth="880" MinHeight="520"
                   WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
     <Grid Margin="14,12">
         <Grid.RowDefinitions>
@@ -21,17 +21,17 @@
                     </Grid.RowDefinitions>
                     <DockPanel Grid.Row="0" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                            <Button Content="Добавить проверку..." Command="{Binding AddReportsCommand}" Margin="0,0,6,0" />
-                            <Button Content="Удалить проверку" Command="{Binding RemoveReportCommand}" />
+                            <Button Content="{ui:Tr Clash_AddReports}" Command="{Binding AddReportsCommand}" Margin="0,0,6,0" />
+                            <Button Content="{ui:Tr Clash_RemoveReport}" Command="{Binding RemoveReportCommand}" />
                         </StackPanel>
                         <TextBlock VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}"
-                                   Text="Выберите XML-отчёт Clash Detective. В отчёте нужны Element ID и путь выбора; для групп — режим «Только отдельные конфликты»." />
+                                   Text="{ui:Tr Clash_XmlHint}" />
                     </DockPanel>
                     <ListBox Grid.Row="1" ItemsSource="{Binding Reports}" SelectedItem="{Binding SelectedReport}"
                              DisplayMemberPath="DisplayName" />
                 </Grid>
             </TabItem>
-            <TabItem Header="Расчёт в Revit">
+            <TabItem Header="{ui:Tr Clash_TabRevit}">
                 <Border Style="{StaticResource NPluginCard}" Padding="12,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -42,11 +42,11 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Категория A:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="{ui:Tr Clash_CategoryA}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding LeftCategories}" SelectedItem="{Binding LeftCategory}" Margin="0,0,14,0" />
-                        <TextBlock Grid.Column="2" Text="Категория B:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="2" Text="{ui:Tr Clash_CategoryB}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox Grid.Column="3" ItemsSource="{Binding RightCategories}" SelectedItem="{Binding RightCategory}" Margin="0,0,14,0" />
-                        <Button Grid.Column="5" Content="Запустить проверку" Command="{Binding RunCommand}"
+                        <Button Grid.Column="5" Content="{ui:Tr Clash_RunCheck}" Command="{Binding RunCommand}"
                                 Style="{StaticResource NPluginPrimaryButton}" Padding="16,5" />
                     </Grid>
                 </Border>
@@ -56,15 +56,15 @@
         <ListView ItemsSource="{Binding Clashes}" SelectedItem="{Binding SelectedClash}" Grid.Row="1" Margin="0,0,0,10">
             <ListView.View>
                 <GridView>
-                    <GridViewColumn Header="Проверка" DisplayMemberBinding="{Binding TestName}" Width="130" />
-                    <GridViewColumn Header="Конфликт" DisplayMemberBinding="{Binding ClashName}" Width="90" />
-                    <GridViewColumn Header="Статус" DisplayMemberBinding="{Binding ClashStatus}" Width="75" />
-                    <GridViewColumn Header="Элемент A" DisplayMemberBinding="{Binding AName}" Width="180" />
+                    <GridViewColumn Header="{ui:Tr Clash_Test}" DisplayMemberBinding="{Binding TestName}" Width="130" />
+                    <GridViewColumn Header="{ui:Tr Clash_Conflict}" DisplayMemberBinding="{Binding ClashName}" Width="90" />
+                    <GridViewColumn Header="{ui:Tr Common_Status}" DisplayMemberBinding="{Binding ClashStatus}" Width="75" />
+                    <GridViewColumn Header="{ui:Tr Clash_ElementA}" DisplayMemberBinding="{Binding AName}" Width="180" />
                     <GridViewColumn Header="ID A" DisplayMemberBinding="{Binding AId}" Width="75" />
-                    <GridViewColumn Header="Модель A" DisplayMemberBinding="{Binding AModel}" Width="120" />
-                    <GridViewColumn Header="Элемент B" DisplayMemberBinding="{Binding BName}" Width="180" />
+                    <GridViewColumn Header="{ui:Tr Clash_ModelA}" DisplayMemberBinding="{Binding AModel}" Width="120" />
+                    <GridViewColumn Header="{ui:Tr Clash_ElementB}" DisplayMemberBinding="{Binding BName}" Width="180" />
                     <GridViewColumn Header="ID B" DisplayMemberBinding="{Binding BId}" Width="75" />
-                    <GridViewColumn Header="Модель B" DisplayMemberBinding="{Binding BModel}" Width="120" />
+                    <GridViewColumn Header="{ui:Tr Clash_ModelB}" DisplayMemberBinding="{Binding BModel}" Width="120" />
                 </GridView>
             </ListView.View>
         </ListView>
@@ -79,11 +79,11 @@
         </Grid>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Отмена" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
-            <Button Content="Выбрать в модели" Command="{Binding SelectCommand}" Margin="0,0,6,0" />
-            <Button Content="Изолировать" Command="{Binding IsolateCommand}" Margin="0,0,6,0" />
-            <Button Content="3D-рамка" Command="{Binding ShowViewCommand}" Margin="0,0,6,0" />
-            <Button Content="Отчёт Excel" Command="{Binding ExportExcelCommand}" />
+            <Button Content="{ui:Tr Common_Cancel}" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="{ui:Tr Clash_SelectInModel}" Command="{Binding SelectCommand}" Margin="0,0,6,0" />
+            <Button Content="{ui:Tr Clash_Isolate}" Command="{Binding IsolateCommand}" Margin="0,0,6,0" />
+            <Button Content="{ui:Tr Clash_SectionBox}" Command="{Binding ShowViewCommand}" Margin="0,0,6,0" />
+            <Button Content="{ui:Tr Clash_ExportExcel}" Command="{Binding ExportExcelCommand}" />
         </StackPanel>
     </Grid>
 </ui:NPluginWindow>

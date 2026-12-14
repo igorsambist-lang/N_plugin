@@ -12,6 +12,8 @@ using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 using NPlugin.UI.Views.HeatLoss;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -65,8 +67,8 @@ public class SpaceService
             {
                 HasSpaces = false,
                 ModelFound = false,
-                ModelLabel = "модель не найдена",
-                Status = "Откройте модель АР и выберите её кнопкой «Выбрать модель…».",
+                ModelLabel = Loc.Get("Heat_ModelNotFoundLower"),
+                Status = Loc.Get("Heat_SelectArModelHint"),
             });
             return;
         }
@@ -83,7 +85,7 @@ public class SpaceService
                 {
                     ar = auto;
                     _profile.ModelPath = auto.Doc.PathName;
-                    autoNote = "АР определена автоматически: связь «" + (auto.Link.Name ?? auto.Doc.Title) + "»";
+                    autoNote = Loc.Get("Heat_ArAutoDetected") + (auto.Link.Name ?? auto.Doc.Title) + "»";
                     if (_profile.LinkedModelPaths.Count == 0)
                         _profile.LinkedModelPaths = AllLinkedModelPaths(hostDoc);
                 }
@@ -122,17 +124,17 @@ public class SpaceService
                 });
             }
 
-            var status = "Пространств: " + result.Count
-                         + (ar.IsLinked ? " (АР — связь «" + (ar.Link.Name ?? ar.Doc.Title) + "»)" : "")
-                         + "; привязано к помещениям: " + pairs.Count;
+            var status = Loc.Get("Common_SpacesCountPrefix") + result.Count
+                         + (ar.IsLinked ? Loc.Get("Heat_ArLinkPrefix") + (ar.Link.Name ?? ar.Doc.Title) + "»)" : "")
+                         + Loc.Get("Heat_BoundToRoomsSuffix") + pairs.Count;
             if (autoNote != null)
                 status = autoNote + ".\n" + status;
             if (unpairedSpaces > 0)
-                status += "; без помещения: " + unpairedSpaces;
+                status += Loc.Get("Heat_WithoutRoomSuffix") + unpairedSpaces;
             if (unpairedRooms.Count > 0)
             {
                 var numbers = unpairedRooms.Select(r => r.Number ?? "?").Take(10);
-                status += "; помещений без пространства: " + unpairedRooms.Count + " (№ " + string.Join(", ", numbers)
+                status += Loc.Get("Heat_RoomsWithoutSpaceSuffix") + unpairedRooms.Count + " (№ " + string.Join(", ", numbers)
                           + (unpairedRooms.Count > 10 ? "…" : "") + ")";
             }
 
@@ -162,7 +164,7 @@ public class SpaceService
         var ar = hostDoc == null ? null : ResolveArSource(ui, _profile, hostDoc);
         if (ar == null)
         {
-            System.Windows.MessageBox.Show("Модель АР не найдена. Откройте документ и выберите модель.", "N Plugin — Теплопотери");
+            System.Windows.MessageBox.Show(Loc.Get("Heat_ArModelNotFoundOpen"), Loc.Get("Title_HeatLoss"));
             return;
         }
 
@@ -174,7 +176,7 @@ public class SpaceService
             .ToList();
         if (levels.Count == 0)
         {
-            System.Windows.MessageBox.Show("В модели нет уровней.", "N Plugin — Теплопотери");
+            System.Windows.MessageBox.Show(Loc.Get("Common_NoLevels"), Loc.Get("Title_HeatLoss"));
             return;
         }
 
@@ -189,7 +191,7 @@ public class SpaceService
             .ToList();
         if (hostDoc.Phases.Cast<Phase>().LastOrDefault() == null)
         {
-            System.Windows.MessageBox.Show("В модели нет фаз.", "N Plugin — Теплопотери");
+            System.Windows.MessageBox.Show(Loc.Get("Common_NoPhases"), Loc.Get("Title_HeatLoss"));
             return;
         }
 
@@ -202,7 +204,7 @@ public class SpaceService
         _placeIds.Clear();
 
         vm.SetBusy(true);
-        vm.ReportPlacementProgress(1, 0, "создание пространств: 0 из " + _placeLevelsTotal + " уровней");
+        vm.ReportPlacementProgress(1, 0, Loc.Get("Heat_CreatingSpacesZero") + _placeLevelsTotal + Loc.Get("Common_LevelsSuffix"));
         _runner.Run(ProcessPlacementChunk);
     }
 
@@ -218,7 +220,7 @@ public class SpaceService
         {
             var level = _placeLevels.Peek();
             vm.ReportPlacementProgress(1, _placeLevelsDone * 100 / Math.Max(1, _placeLevelsTotal),
-                "создание пространств: уровень «" + level.Name + "»…");
+                Loc.Get("Heat_CreatingSpacesLevel") + level.Name + "»…");
             vm.SetStage1Busy(true);
 
             _placeLevels.Dequeue();
@@ -227,12 +229,12 @@ public class SpaceService
             if (planView == null)
             {
                 vm.SetStage1Busy(false);
-                _log.Warn("Размещение: нет плана этажа для уровня «" + level.Name + "» — уровень пропущен.");
+                _log.Warn(Loc.Get("Heat_NoFloorPlanForLevel") + level.Name + Loc.Get("Heat_LevelSkipped"));
             }
             else
             {
-                NPlugin.Core.Log.Info("PLACEMENT: уровень «" + level.Name + "», вид «" + planView.Name + "»");
-                using (var tx = new Transaction(hostDoc, "N Plugin — пространства: " + level.Name))
+                NPlugin.Core.Log.Info("PLACEMENT: уровень «" + level.Name + Loc.Get("Heat_ViewOpenQuote") + planView.Name + "»");
+                using (var tx = new Transaction(hostDoc, Loc.Get("Tx_SpacesPrefix") + level.Name))
                 {
                     tx.Start();
                     try
@@ -244,7 +246,7 @@ public class SpaceService
                     catch (Exception ex)
                     {
                         try { tx.RollBack(); } catch { }
-                        _log.Warn("NewSpaces2 не разместил пространства на уровне «" + level.Name + "»: " + ex.Message);
+                        _log.Warn(Loc.Get("Heat_NewSpacesFailed") + level.Name + "»: " + ex.Message);
                     }
                 }
 
@@ -252,7 +254,7 @@ public class SpaceService
             }
 
             vm.ReportPlacementProgress(1, _placeLevelsDone * 100 / Math.Max(1, _placeLevelsTotal),
-                "создание пространств: «" + level.Name + "» готово (" + _placeLevelsDone + " из " + _placeLevelsTotal + ")");
+                Loc.Get("Heat_CreatingSpacesOpenQuote") + level.Name + Loc.Get("Heat_DoneOpenParen") + _placeLevelsDone + Loc.Get("Common_Of") + _placeLevelsTotal + ")");
 
             if (_placeLevels.Count > 0)
             {
@@ -261,7 +263,7 @@ public class SpaceService
             }
         }
 
-        vm.ReportPlacementProgress(1, 100, "создание завершено: размещено " + _placeIds.Count);
+        vm.ReportPlacementProgress(1, 100, Loc.Get("Heat_PlacementDoneSuffix") + _placeIds.Count);
         NPlugin.Core.Log.Info("PLACEMENT DONE: создано " + _placeIds.Count);
 
         vm.EndPlacementProgress();
@@ -301,7 +303,7 @@ public class SpaceService
 
         if (ar == null || SpatialCollector.Rooms(ar.Doc).Count == 0)
         {
-            System.Windows.MessageBox.Show("Помещения не найдены (ни в открытой модели, ни в связях).", "N Plugin — Теплопотери");
+            System.Windows.MessageBox.Show(Loc.Get("Heat_NoRoomsFound"), Loc.Get("Title_HeatLoss"));
             return;
         }
 
@@ -380,9 +382,9 @@ public class SpaceService
         _placeHost = hostDoc;
 
         vm.SetBusy(true);
-        vm.ReportPlacementProgress(2, 0, "перенос имён и номеров: 0 из " + pairs.Count + (rescued > 0 ? "; спасено по имени+номеру: " + rescued : ""));
+        vm.ReportPlacementProgress(2, 0, Loc.Get("Heat_TransferProgressZero") + pairs.Count + (rescued > 0 ? Loc.Get("Heat_RescuedByNameSuffix") + rescued : ""));
         if (deleteCandidates.Count > 0)
-            vm.ReportPlacementProgress(3, 0, "к удалению (лишние/избыточные): " + deleteCandidates.Count);
+            vm.ReportPlacementProgress(3, 0, Loc.Get("Heat_ToDeleteSuffix") + deleteCandidates.Count);
         _runner.Run(ProcessTransferChunk);
     }
 
@@ -397,7 +399,7 @@ public class SpaceService
         if (!_transferDeletePhase)
         {
             var processed = 0;
-            using (var tx = new Transaction(hostDoc, "N Plugin — перенос имён и номеров"))
+            using (var tx = new Transaction(hostDoc, Loc.Get("Tx_TransferNamesNumbers")))
             {
                 tx.Start();
                 while (_transferIndex < _transferPairs.Count && processed < 100)
@@ -418,7 +420,7 @@ public class SpaceService
                     }
                     catch (Exception ex)
                     {
-                        _log.Warn("Перенос, помещение №" + (pair.Room.Number ?? "?") + ": " + ex.Message);
+                        _log.Warn(Loc.Get("Heat_TransferRoom") + (pair.Room.Number ?? "?") + ": " + ex.Message);
                     }
 
                     processed++;
@@ -429,7 +431,7 @@ public class SpaceService
 
             var done = _transferIndex;
             vm.ReportPlacementProgress(2, done * 100 / Math.Max(1, _transferPairs.Count),
-                "перенос имён и номеров: " + done + " из " + _transferPairs.Count);
+                Loc.Get("Heat_TransferProgress") + done + Loc.Get("Common_Of") + _transferPairs.Count);
             if (_transferIndex < _transferPairs.Count)
             {
                 _runner.Run(ProcessTransferChunk);
@@ -437,7 +439,7 @@ public class SpaceService
             }
 
             _transferDeletePhase = true;
-            vm.ReportPlacementProgress(3, 0, "удаление лишних пространств: 0 из " + _deleteQueue.Count);
+            vm.ReportPlacementProgress(3, 0, Loc.Get("Heat_DeleteExtraProgressZero") + _deleteQueue.Count);
             _runner.Run(ProcessTransferChunk);
             return;
         }
@@ -445,7 +447,7 @@ public class SpaceService
         // Этап 3 — автоудаление: порция за вызов.
         var deleted = 0;
         var totalDeletes = Math.Max(1, _deleteQueue.Count);
-        using (var tx = new Transaction(hostDoc, "N Plugin — удаление лишних пространств"))
+        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_DeleteExtraSpaces")))
         {
             tx.Start();
             var batch = 0;
@@ -465,7 +467,7 @@ public class SpaceService
                 }
                 catch (Exception ex)
                 {
-                    _log.Warn("Удаление пространства: " + ex.Message);
+                    _log.Warn(Loc.Get("Heat_DeletingSpacePrefix") + ex.Message);
                 }
 
                 batch++;
@@ -475,14 +477,14 @@ public class SpaceService
         }
 
         var doneDeletes = totalDeletes - _deleteQueue.Count;
-        vm.ReportPlacementProgress(3, doneDeletes * 100 / totalDeletes, "удаление лишних пространств: " + doneDeletes + " из " + totalDeletes);
+        vm.ReportPlacementProgress(3, doneDeletes * 100 / totalDeletes, Loc.Get("Heat_DeleteExtraProgress") + doneDeletes + Loc.Get("Common_Of") + totalDeletes);
         if (_deleteQueue.Count > 0)
         {
             _runner.Run(ProcessTransferChunk);
             return;
         }
 
-        NPlugin.Core.Log.Info("TRANSFER DONE: перенос по " + _transferPairs.Count + " парам; удалено лишних " + deleted);
+        NPlugin.Core.Log.Info("TRANSFER DONE: перенос по " + _transferPairs.Count + Loc.Get("Heat_ParamsDeletedSuffix") + deleted);
         vm.EndPlacementProgress();
         vm.SetBusy(false);
         Sync(ui, vm);
@@ -505,11 +507,11 @@ public class SpaceService
         var space = hostDoc.GetElement(row.SpaceId) as Space;
         if (space == null)
         {
-            _log.Warn("Пространство не найдено для записи (id " + row.SpaceId + ").");
+            _log.Warn(Loc.Get("Heat_SpaceNotFoundForWrite") + row.SpaceId + ").");
             return;
         }
 
-        using (var tx = new Transaction(hostDoc, "N Plugin — экспликация"))
+        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_Explication")))
         {
             tx.Start();
             WriteDoubleParam(space, _profile.Mapping.TemperatureParam, row.Temperature);
@@ -722,7 +724,7 @@ public class SpaceService
             return;
 
         var transferred = 0;
-        using (var tx = new Transaction(hostDoc, "N Plugin — перенос номеров и имён"))
+        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_TransferNumbersNames")))
         {
             tx.Start();
             foreach (var pair in toTransfer)
@@ -737,7 +739,7 @@ public class SpaceService
                 }
                 catch (Exception ex)
                 {
-                    _log.Warn("Перенос номера/имени, помещение №" + (pair.Room.Number ?? "?") + ": " + ex.Message);
+                    _log.Warn(Loc.Get("Heat_TransferNumberNameRoom") + (pair.Room.Number ?? "?") + ": " + ex.Message);
                 }
             }
 
@@ -754,7 +756,7 @@ public class SpaceService
             return; // диалог открывается только при наличии несоответствий (ТЗ п. 3.2.5)
 
         foreach (var mismatch in mismatches)
-            _log.Mismatches.Add("№" + mismatch.RoomNumber + " «" + mismatch.RoomName + "»: пространство №"
+            _log.Mismatches.Add("№" + mismatch.RoomNumber + " «" + mismatch.RoomName + Loc.Get("Heat_SpaceNumSuffix")
                                 + mismatch.SpaceNumber + " «" + mismatch.SpaceName + "»");
 
         var rows = mismatches.Select(m => new MismatchRow
@@ -784,7 +786,7 @@ public class SpaceService
                 return; // «Оставить как есть» — ко всем, без изменений
         }
 
-        using (var tx = new Transaction(hostDoc, "N Plugin — обновление несоответствий"))
+        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_UpdateMismatches")))
         {
             tx.Start();
             foreach (var mismatch in toUpdate)
@@ -801,7 +803,7 @@ public class SpaceService
                 }
                 catch (Exception ex)
                 {
-                    _log.Warn("Не удалось обновить пространство №" + mismatch.SpaceNumber + ": " + ex.Message);
+                    _log.Warn(Loc.Get("Heat_CannotUpdateSpace") + mismatch.SpaceNumber + ": " + ex.Message);
                 }
             }
 
@@ -855,7 +857,7 @@ public class SpaceService
         }
         catch (Exception ex)
         {
-            _log.Warn("Автоопределение угловости помещения №" + (room.Number ?? "?") + ": " + ex.Message);
+            _log.Warn(Loc.Get("Heat_CornerDetectRoom") + (room.Number ?? "?") + ": " + ex.Message);
             return false;
         }
     }
@@ -912,7 +914,7 @@ public class SpaceService
         var parameter = space.LookupParameter(parameterName);
         if (parameter == null)
         {
-            _log.Warn("Параметр «" + parameterName + "» не найден у пространства.");
+            _log.Warn(Loc.Get("Common_ParameterOpenQuote") + parameterName + Loc.Get("Heat_NotFoundAtSpaceSuffix"));
             return;
         }
 
@@ -923,8 +925,8 @@ public class SpaceService
             var readBack = parameter.StorageType == StorageType.Integer
                 ? parameter.AsInteger().ToString()
                 : parameter.AsDouble().ToString("0.#");
-            NPlugin.Core.Log.Info("HeatLoss: запись «" + parameterName + "» = " + value.Value + " → в параметре: " + readBack
-                                  + " (пространство №" + (space.Number ?? "?") + ")");
+            NPlugin.Core.Log.Info("HeatLoss: запись «" + parameterName + "» = " + value.Value + Loc.Get("Heat_ToParamPrefix") + readBack
+                                  + Loc.Get("Heat_SpaceNumPrefix") + (space.Number ?? "?") + ")");
         }
     }
 
@@ -933,7 +935,7 @@ public class SpaceService
         var parameter = space.LookupParameter(parameterName);
         if (parameter == null)
         {
-            _log.Warn("Параметр «" + parameterName + "» не найден у пространства.");
+            _log.Warn(Loc.Get("Common_ParameterOpenQuote") + parameterName + Loc.Get("Heat_NotFoundAtSpaceSuffix"));
             return;
         }
 

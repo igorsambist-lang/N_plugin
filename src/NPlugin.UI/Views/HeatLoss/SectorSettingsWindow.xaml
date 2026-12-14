@@ -3,7 +3,7 @@
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:heat="clr-namespace:NPlugin.UI.Views.HeatLoss"
                      xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-                     Title="Настройка секторов ориентации" Width="760" Height="520"
+                     Title="{infra:Tr Sector_Title}" Width="760" Height="520"
                      WindowStartupLocation="CenterScreen" ResizeMode="CanResize" MinWidth="720" MinHeight="480">
     <infra:NPluginWindow.Resources>
         <infra:EnumToBoolConverter x:Key="EnumToBool" />
@@ -21,7 +21,7 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
-                   Text="Сектора румбов: опорный «С» вращает все секторы синхронно; ручная правка строки отвязывает сектор от опорного угла. Граница сектора относится к сектору по часовой стрелке." />
+                   Text="{infra:Tr Sector_Description}" />
 
         <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource NPluginCard}" Padding="6">
             <heat:WindRoseControl x:Name="Rose"
@@ -45,34 +45,34 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" MinWidth="120" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="Опорный азимут «С», °:" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="0" Text="{infra:Tr Sector_BaseAzimuth}" Margin="0,0,8,0" VerticalAlignment="Center" />
                         <TextBox Grid.Column="1" Text="{Binding BaseAzimuth, UpdateSourceTrigger=PropertyChanged}" Width="64" Margin="0,0,10,0" />
                         <Slider Grid.Column="2" Minimum="0" Maximum="360" VerticalAlignment="Center"
                                 Value="{Binding BaseAzimuth, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="Отсчёт севера:" Margin="0,0,10,0" VerticalAlignment="Center" />
-                        <RadioButton GroupName="NorthMode" Content="Истинный" IsChecked="{Binding North, Converter={StaticResource EnumToBool}, ConverterParameter=TrueNorth}" Margin="0,0,12,0" />
-                        <RadioButton GroupName="NorthMode" Content="Проектный" IsChecked="{Binding North, Converter={StaticResource EnumToBool}, ConverterParameter=ProjectNorth}" />
+                        <TextBlock Text="{infra:Tr Sector_NorthReference}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                        <RadioButton GroupName="NorthMode" Content="{infra:Tr Sector_TrueNorth}" IsChecked="{Binding North, Converter={StaticResource EnumToBool}, ConverterParameter=TrueNorth}" Margin="0,0,12,0" />
+                        <RadioButton GroupName="NorthMode" Content="{infra:Tr Sector_ProjectNorth}" IsChecked="{Binding North, Converter={StaticResource EnumToBool}, ConverterParameter=ProjectNorth}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
 
-            <TextBlock Grid.Row="1" Margin="2,0,0,6" Style="{StaticResource NPluginCardTitle}" Text="Сектора" />
+            <TextBlock Grid.Row="1" Margin="2,0,0,6" Style="{StaticResource NPluginCardTitle}" Text="{infra:Tr Sector_Sectors}" />
 
             <DataGrid Grid.Row="3" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserAddRows="False"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Румб" Binding="{Binding RumbName}" IsReadOnly="True" Width="60" />
-                    <DataGridTextColumn Header="Начало, °" Binding="{Binding Start, UpdateSourceTrigger=PropertyChanged}" Width="90" />
-                    <DataGridTextColumn Header="Ручная" Binding="{Binding IsManual}" IsReadOnly="True" Width="60" />
+                    <DataGridTextColumn Header="{infra:Tr Sector_Rumb}" Binding="{Binding RumbName}" IsReadOnly="True" Width="60" />
+                    <DataGridTextColumn Header="{infra:Tr Sector_StartDeg}" Binding="{Binding Start, UpdateSourceTrigger=PropertyChanged}" Width="90" />
+                    <DataGridTextColumn Header="{infra:Tr Sector_Manual}" Binding="{Binding IsManual}" IsReadOnly="True" Width="60" />
                 </DataGrid.Columns>
             </DataGrid>
         </Grid>
 
         <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button Content="Сбросить к стандарту" Command="{Binding ResetCommand}" Margin="0,0,8,0" />
-            <Button Content="Готово" IsDefault="True" Click="OkClick" Padding="18,5" />
+            <Button Content="{infra:Tr Sector_ResetStandard}" Command="{Binding ResetCommand}" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Common_Done}" IsDefault="True" Click="OkClick" Padding="18,5" />
         </StackPanel>
     </Grid>
 </infra:NPluginWindow>

@@ -1,6 +1,8 @@
 using System;
 using Autodesk.Revit.UI;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Infrastructure;
 
 /// <summary>
@@ -44,8 +46,8 @@ public class RevitActionRunner : IExternalEventHandler
         }
         catch (Exception ex)
         {
-            NPlugin.Core.Log.Error("Команда завершилась с ошибкой: " + ex);
-            TaskDialog.Show("N Plugin", "Ошибка выполнения команды:\n" + ex.Message);
+            NPlugin.Core.Log.Error(Loc.Get("Error_CommandFailed") + ex);
+            TaskDialog.Show("N Plugin", Loc.Get("Error_CommandExecution") + ex.Message);
         }
     }
 

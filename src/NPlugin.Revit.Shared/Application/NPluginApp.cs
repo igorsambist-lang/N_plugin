@@ -23,7 +23,8 @@ public class NPluginApp : IExternalApplication
             // логирование недоступно — не критично
         }
 
-        RibbonBuilder.Build(application);
+            NPlugin.Core.Localization.LocalizationManager.Instance.Initialize(application.ControlledApplication.Language.ToString());
+            RibbonBuilder.Build(application);
         SelfTestTrigger.Start(application);
         ScheduledExportTrigger.Start(application);
         return Result.Succeeded;

@@ -5,6 +5,8 @@ using Autodesk.Revit.UI;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public class NavisworksViewService
@@ -27,7 +29,7 @@ public class NavisworksViewService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
@@ -45,7 +47,7 @@ public class NavisworksViewService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
@@ -56,7 +58,7 @@ public class NavisworksViewService
             var existingNames = ViewUtils.GetViewNames(doc);
             var viewName = ViewUtils.UniqueViewName(existingNames, settings.NewName);
 
-            using (var tx = new Transaction(doc, "N Plugin: вид Navisworks"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_NavisworksView")))
             {
                 tx.Start();
 
@@ -72,7 +74,7 @@ public class NavisworksViewService
 
             if (settings.ExportNwc)
             {
-                vm.Status = "Экспорт NWC...";
+                vm.Status = Loc.Get("Export_NwcInProgress");
                 var options = new NavisworksExportOptions
                 {
                     ExportScope = NavisworksExportScope.View,
@@ -83,12 +85,12 @@ public class NavisworksViewService
             }
 
             vm.Status = settings.ExportNwc
-                ? $"Создан вид «{created.Name}», экспортирован NWC."
-                : $"Создан вид «{created.Name}».";
+                ? Loc.Format("Navis_ViewCreatedAndNwc", created.Name)
+                : Loc.Format("Navis_ViewCreated", created.Name);
         }
         catch (Exception ex)
         {
-            vm.Status = "Ошибка: " + ex.Message;
+            vm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
         }
         finally
         {
@@ -107,7 +109,7 @@ public class NavisworksViewService
 
         var familyType = ViewUtils.Get3dViewFamilyType(doc);
         if (familyType == null)
-            throw new InvalidOperationException("В модели нет типа 3D-вида.");
+            throw new InvalidOperationException(Loc.Get("Systems3d_No3dViewType"));
         return View3D.CreateIsometric(doc, familyType.Id);
     }
 

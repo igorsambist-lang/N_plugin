@@ -5,6 +5,8 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -40,14 +42,14 @@ public class RelinquishService
                 Document doc = null;
                 try
                 {
-                    row.Status = "Открытие модели...";
+                    row.Status = Loc.Get("Status_OpeningModel");
                     var modelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
                     var openOptions = new OpenOptions { Audit = false };
                     openOptions.SetOpenWorksetsConfiguration(
                         new WorksetConfiguration(WorksetConfigurationOption.CloseAllWorksets));
                     doc = ui.Application.OpenDocumentFile(modelPath, openOptions);
 
-                    row.Status = "Освобождение наборов...";
+                    row.Status = Loc.Get("Relinquish_Releasing");
                     var relinquishOptions = new RelinquishOptions(true)
                     {
                         CheckedOutElements = true,
@@ -57,11 +59,11 @@ public class RelinquishService
                         StandardWorksets = true
                     };
                     WorksharingUtils.RelinquishOwnership(doc, relinquishOptions, new TransactWithCentralOptions());
-                    row.Status = "Готово";
+                    row.Status = Loc.Get("Common_Done");
                 }
                 catch (Exception ex)
                 {
-                    row.Status = "Ошибка: " + ex.Message;
+                    row.Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
                     NPlugin.Core.Log.Error($"Relinquish {path}: {ex}");
                 }
                 finally
@@ -72,12 +74,12 @@ public class RelinquishService
                     }
                     catch (Exception ex)
                     {
-                        NPlugin.Core.Log.Warn($"Не удалось закрыть {path}: {ex.Message}");
+                        NPlugin.Core.Log.Warn(Loc.Format("Error_CannotCloseFile", path, ex.Message));
                     }
                 }
             }
 
-            vm.Status = "Обработка завершена.";
+            vm.Status = Loc.Get("Status_ProcessingDone");
         }
         finally
         {

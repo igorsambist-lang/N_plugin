@@ -1,5 +1,8 @@
 ﻿# Установка плагина на текущий ПК (per-user, без прав администратора).
 # Берёт пакеты из dist\server (см. build\pack.ps1) и апдейтер из dist\updater.
+param(
+    [switch]$SkipAutostart
+)
 $ErrorActionPreference = 'Stop'
 $installDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $serverDir = Join-Path $installDir '..\dist\server'
@@ -59,6 +62,13 @@ New-Item -ItemType Directory -Force $baseDir | Out-Null
 (@{ version = $manifest.version } | ConvertTo-Json) | Set-Content "$baseDir\version.json" -Encoding UTF8
 
 # --- 4. Автопроверка обновлений при входе ---
+if ($SkipAutostart) {
+    Write-Host "Автозапуск обновлятора пропущен (-SkipAutostart)."
+    Write-Host ""
+    Write-Host "Установка завершена. Откройте Revit — на вкладке «N Plugin» появятся команды плагина." -ForegroundColor Green
+    exit 0
+}
+
 $updaterExe = Join-Path $updaterDest 'NPlugin.Updater.exe'
 $autostartDone = $false
 try {

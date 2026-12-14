@@ -4,6 +4,8 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using NPlugin.Core;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Updater.Services;
 
 /// <summary>Загрузка manifest.json и пакетов обновления по HTTP.</summary>
@@ -16,11 +18,11 @@ public class ManifestClient
         var url = baseUrl.TrimEnd('/') + "/manifest.json";
         var json = await Http.GetStringAsync(url);
         var manifest = Json.Deserialize<UpdateManifest>(json)
-                       ?? throw new InvalidDataException("Пустой или невалидный manifest.json");
+                       ?? throw new InvalidDataException(Loc.Get("Upd_EmptyManifest"));
         if (!Versioning.TryParse(manifest.Version, out _))
-            throw new InvalidDataException("В manifest.json невалидная версия: " + manifest.Version);
+            throw new InvalidDataException(Loc.Get("Upd_InvalidManifestVersion") + manifest.Version);
         if (manifest.Packages == null || manifest.Packages.Count == 0)
-            throw new InvalidDataException("В manifest.json нет пакетов.");
+            throw new InvalidDataException(Loc.Get("Upd_NoPackagesInManifest"));
         return manifest;
     }
 

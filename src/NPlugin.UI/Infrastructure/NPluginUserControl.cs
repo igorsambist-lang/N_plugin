@@ -1,6 +1,8 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using NPlugin.Core.Localization;
 
 namespace NPlugin.UI.Infrastructure;
 
@@ -17,6 +19,11 @@ public class NPluginUserControl : UserControl
     public NPluginUserControl()
     {
         EnsureTheme();
+        SetBinding(FlowDirectionProperty, new Binding(nameof(LocalizationManager.IsRightToLeft))
+        {
+            Source = LocalizationManager.Instance,
+            Converter = NPluginWindow.FlowDirectionConverter.Instance,
+        });
         Initialized += (s, e) => EnsureTheme();
     }
 

@@ -6,6 +6,8 @@ using Autodesk.Revit.UI;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public class WorksetService
@@ -27,14 +29,14 @@ public class WorksetService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.SetResults(Array.Empty<WorksetResultRow>(), "Нет активного документа.");
+            vm.SetResults(Array.Empty<WorksetResultRow>(), Loc.Get("Status_NoDocument"));
             return;
         }
 
         if (!doc.IsWorkshared)
         {
             vm.SetResults(Array.Empty<WorksetResultRow>(),
-                "Активная модель не является совместной — рабочие наборы недоступны. Откройте центральную модель.");
+                Loc.Get("Error_NotWorkshared"));
             return;
         }
 
@@ -51,14 +53,14 @@ public class WorksetService
             var created = 0;
             var skipped = 0;
 
-            using (var tx = new Transaction(doc, "N Plugin: создание рабочих наборов"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_CreateWorksets")))
             {
                 tx.Start();
                 foreach (var name in nameList)
                 {
                     if (existing.Contains(name))
                     {
-                        results.Add(new WorksetResultRow { Name = name, Status = "Уже существует" });
+                        results.Add(new WorksetResultRow { Name = name, Status = Loc.Get("Status_AlreadyExists") });
                         skipped++;
                         continue;
                     }
@@ -67,12 +69,12 @@ public class WorksetService
                     {
                         Workset.Create(doc, name);
                         existing.Add(name);
-                        results.Add(new WorksetResultRow { Name = name, Status = "Создан" });
+                        results.Add(new WorksetResultRow { Name = name, Status = Loc.Get("Status_Created") });
                         created++;
                     }
                     catch (Exception ex)
                     {
-                        results.Add(new WorksetResultRow { Name = name, Status = "Ошибка: " + ex.Message });
+                        results.Add(new WorksetResultRow { Name = name, Status = Loc.Get("Common_ErrorPrefix") + ex.Message });
                     }
                 }
 
@@ -80,8 +82,8 @@ public class WorksetService
             }
 
             vm.SetResults(results,
-                $"Готово. Создано: {created}, уже существовало: {skipped}. " +
-                "Сохраните модель с синхронизацией, чтобы изменения попали на центральную.");
+                Loc.Format("Worksets_CompletedSummary", created, skipped) +
+                Loc.Get("Relinquish_SyncHint"));
         }
         finally
         {

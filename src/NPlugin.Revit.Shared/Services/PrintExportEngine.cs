@@ -7,6 +7,8 @@ using Autodesk.Revit.DB;
 using NPlugin.Core;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -27,17 +29,17 @@ public static class PrintExportEngine
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Модель"] = Path.GetFileNameWithoutExtension(doc.PathName) ?? "model",
-            ["Дата"] = DateTime.Now.ToString("yyyy-MM-dd"),
-            ["Время"] = DateTime.Now.ToString("HH-mm"),
-            ["Номер"] = sheet.SheetNumber ?? "",
-            ["Имя"] = sheet.Name ?? "",
-            ["Размер"] = DetectSheetSize(doc, sheet)
+            [Loc.Get("Common_Model")] = Path.GetFileNameWithoutExtension(doc.PathName) ?? "model",
+            [Loc.Get("Common_Date")] = DateTime.Now.ToString("yyyy-MM-dd"),
+            [Loc.Get("Common_Time")] = DateTime.Now.ToString("HH-mm"),
+            [Loc.Get("Common_Number")] = sheet.SheetNumber ?? "",
+            [Loc.Get("Common_Name")] = sheet.Name ?? "",
+            [Loc.Get("Common_Size")] = DetectSheetSize(doc, sheet)
         };
 
         var rev = GetCurrentRevision(doc, sheet);
         if (rev != null)
-            values["Ревизия"] = rev.RevisionNumber ?? "";
+            values[Loc.Get("Common_Revision")] = rev.RevisionNumber ?? "";
 
         return values;
     }
@@ -47,9 +49,9 @@ public static class PrintExportEngine
     {
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Модель"] = Path.GetFileNameWithoutExtension(doc.PathName) ?? "model",
-            ["Дата"] = DateTime.Now.ToString("yyyy-MM-dd"),
-            ["Время"] = DateTime.Now.ToString("HH-mm")
+            [Loc.Get("Common_Model")] = Path.GetFileNameWithoutExtension(doc.PathName) ?? "model",
+            [Loc.Get("Common_Date")] = DateTime.Now.ToString("yyyy-MM-dd"),
+            [Loc.Get("Common_Time")] = DateTime.Now.ToString("HH-mm")
         };
     }
 
@@ -61,7 +63,7 @@ public static class PrintExportEngine
 
         var result = TokenRegex.Replace(template, m =>
         {
-            var token = m.Groups[1].Value;
+            var token = CanonicalToken(m.Groups[1].Value);
             if (values != null && values.TryGetValue(token, out var v))
                 return v ?? "";
 
@@ -70,6 +72,28 @@ public static class PrintExportEngine
         });
 
         return FileNameTemplate.Sanitize(result);
+    }
+
+    private static string CanonicalToken(string token)
+    {
+        switch (token)
+        {
+            case "Модель": case "Model": case "Modelo": case "Modèle": case "النموذج":
+                return Loc.Get("Common_Model");
+            case "Дата": case "Date": case "Fecha":
+                return Loc.Get("Common_Date");
+            case "Время": case "Time": case "Hora": case "Heure": case "الوقت":
+                return Loc.Get("Common_Time");
+            case "Номер": case "Number": case "Número": case "Numéro": case "الرقم":
+                return Loc.Get("Common_Number");
+            case "Имя": case "Name": case "Nombre": case "Nom": case "الاسم":
+                return Loc.Get("Common_Name");
+            case "Размер": case "Size": case "Tamaño": case "Taille": case "المقاس":
+                return Loc.Get("Common_Size");
+            case "Ревизия": case "Revision": case "Revisión": case "Révision": case "المراجعة":
+                return Loc.Get("Common_Revision");
+            default: return token;
+        }
     }
 
     private static string GetParameterValue(ViewSheet sheet, string paramName)
@@ -226,7 +250,7 @@ public static class PrintExportEngine
                 ExportImageSingle(doc, sheet, s, targetPath);
                 return targetPath + "." + ImgExtension(s.ImgType);
             default:
-                throw new InvalidOperationException("Неизвестный формат: " + format);
+                throw new InvalidOperationException(Loc.Get("Common_UnknownFormat") + format);
         }
     }
 
@@ -247,7 +271,7 @@ public static class PrintExportEngine
                 ExportDwfCombined(doc, views, targetPath);
                 return targetPath + ".dwf";
             default:
-                throw new InvalidOperationException("Формат не поддерживает объединение: " + format);
+                throw new InvalidOperationException(Loc.Get("Print_CombineNotSupported") + format);
         }
     }
 
@@ -296,7 +320,7 @@ public static class PrintExportEngine
             doc.Export(tmp, new List<ElementId> { sheet.Id }, options);
             var produced = Directory.GetFiles(tmp, "*.pdf").FirstOrDefault();
             if (produced == null)
-                throw new InvalidOperationException("Revit не создал PDF-файл.");
+                throw new InvalidOperationException(Loc.Get("Error_PdfNotCreated"));
 
             var final = targetPath + ".pdf";
             if (File.Exists(final))
@@ -371,7 +395,7 @@ public static class PrintExportEngine
             var ext = ImgExtension(s.ImgType);
             var produced = Directory.GetFiles(tmp, "*." + ext).FirstOrDefault();
             if (produced == null)
-                throw new InvalidOperationException("Revit не создал файл изображения.");
+                throw new InvalidOperationException(Loc.Get("Error_ImageNotCreated"));
 
             var final = targetPath + "." + ext;
             if (File.Exists(final))

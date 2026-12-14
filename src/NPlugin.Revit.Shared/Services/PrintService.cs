@@ -9,6 +9,8 @@ using NPlugin.Core;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -39,7 +41,7 @@ public class PrintService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
@@ -68,7 +70,7 @@ public class PrintService
         try
         {
             vm.PdfPaperSizes.Clear();
-            vm.PdfPaperSizes.Add(new NamedItem { Id = "auto", Name = "По основной надписи" });
+            vm.PdfPaperSizes.Add(new NamedItem { Id = "auto", Name = Loc.Get("Print_PaperByTitleblock") });
             foreach (var name in Enum.GetNames(typeof(ExportPaperFormat)))
                 vm.PdfPaperSizes.Add(new NamedItem { Id = name, Name = name });
         }
@@ -244,20 +246,20 @@ public class PrintService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
         var selected = vm.Sheets.Where(s => s.Checked).ToList();
         if (selected.Count == 0)
         {
-            vm.Status = "Не выбраны листы.";
+            vm.Status = Loc.Get("Print_NoSheetsSelected");
             return;
         }
 
         if (!settings.PrintEnabled && settings.Formats.Count == 0)
         {
-            vm.Status = "Выберите формат экспорта или включите печать на принтер.";
+            vm.Status = Loc.Get("Print_SelectFormatHint");
             return;
         }
 
@@ -267,7 +269,7 @@ public class PrintService
         }
         catch (Exception ex)
         {
-            vm.Status = "Не удалось создать папку назначения: " + ex.Message;
+            vm.Status = Loc.Get("Error_CannotCreateOutputDir") + ex.Message;
             return;
         }
 
@@ -278,7 +280,7 @@ public class PrintService
 
         if (sheets.Count == 0)
         {
-            vm.Status = "Выбранные листы не найдены в модели (список устарел — обновите его).";
+            vm.Status = Loc.Get("Print_SelectedSheetsMissing");
             return;
         }
 
@@ -311,17 +313,17 @@ public class PrintService
                     var path = PrintExportEngine.ExportCombined(doc, viewSet, format, settings,
                         Path.Combine(dir, name));
 
-                    vm.AddReportRow($"{sheets.Count} листов", format, "ОК", path);
+                    vm.AddReportRow(Loc.Format("Print_SheetsCount", sheets.Count), format, Loc.Get("Common_Ok"), path);
                 }
                 catch (Exception ex)
                 {
                     Log.Error($"PrintService: объединённый экспорт {format}: " + ex);
-                    vm.AddReportRow($"{sheets.Count} листов", format, "Ошибка", ex.Message);
+                    vm.AddReportRow(Loc.Format("Print_SheetsCount", sheets.Count), format, Loc.Get("Common_Error"), ex.Message);
                 }
                 finally
                 {
                     done++;
-                    vm.ReportProgress(done, total, $"Объединённый файл {format}: готово.");
+                    vm.ReportProgress(done, total, Loc.Format("Print_CombinedFileDone", format));
                 }
             }
 
@@ -340,17 +342,17 @@ public class PrintService
                     {
                         var path = PrintExportEngine.ExportSheet(doc, sheet, format, settings,
                             Path.Combine(dir, name));
-                        vm.AddReportRow(label, format, "ОК", path);
+                        vm.AddReportRow(label, format, Loc.Get("Common_Ok"), path);
                     }
                     catch (Exception ex)
                     {
                         Log.Error($"PrintService: {format} для листа {label}: " + ex);
-                        vm.AddReportRow(label, format, "Ошибка", ex.Message);
+                        vm.AddReportRow(label, format, Loc.Get("Common_Error"), ex.Message);
                     }
                     finally
                     {
                         done++;
-                        vm.ReportProgress(done, total, $"{label}: {format} — готово.");
+                        vm.ReportProgress(done, total, Loc.Format("Print_FormatSheetDone", label, format));
                     }
                 }
 
@@ -360,23 +362,23 @@ public class PrintService
                     {
                         var printValues = new Dictionary<string, string>(values) { ["$dir"] = dir };
                         PrintExportEngine.PrintSheet(doc, sheet, settings, printValues);
-                        vm.AddReportRow(label, "Печать", "ОК", settings.PrinterName ?? "");
+                        vm.AddReportRow(label, Loc.Get("Common_Print"), Loc.Get("Common_Ok"), settings.PrinterName ?? "");
                     }
                     catch (Exception ex)
                     {
                         Log.Error($"PrintService: печать листа {label}: " + ex);
-                        vm.AddReportRow(label, "Печать", "Ошибка", ex.Message);
+                        vm.AddReportRow(label, Loc.Get("Common_Print"), Loc.Get("Common_Error"), ex.Message);
                     }
                     finally
                     {
                         done++;
-                        vm.ReportProgress(done, total, $"{label}: печать — готово.");
+                        vm.ReportProgress(done, total, Loc.Format("Print_PrintSheetDone", label));
                     }
                 }
             }
 
             vm.ReportProgress(total, total,
-                $"Готово. Листов: {sheets.Count}, операций: {total}, ошибок: {vm.Report.Count(r => r.Status == "Ошибка")}.");
+                Loc.Format("Print_CompletedSummary", sheets.Count, total, vm.Report.Count(r => r.Status == Loc.Get("Common_Error"))));
 
             if (settings.OpenAfter)
                 Process.Start(new ProcessStartInfo { FileName = settings.OutputDir, UseShellExecute = true });

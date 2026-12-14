@@ -4,6 +4,8 @@ using System.IO;
 using Autodesk.Revit.DB;
 using NPlugin.Core;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public static class ModelExportPackage
@@ -17,7 +19,7 @@ public static class ModelExportPackage
     public static Summary Export(string sourcePath, string outputDir, string outputName)
     {
         if (!File.Exists(sourcePath))
-            throw new FileNotFoundException("Пакетный RVT со связями поддерживает локальные файлы. Файл не найден.", sourcePath);
+            throw new FileNotFoundException(Loc.Get("Export_PackageLocalOnly"), sourcePath);
 
         var modelName = FileNameTemplate.Sanitize(string.IsNullOrWhiteSpace(outputName)
             ? Path.GetFileNameWithoutExtension(sourcePath)
@@ -91,7 +93,7 @@ public static class ModelExportPackage
                 catch (Exception ex)
                 {
                     summary.Missing++;
-                    Log.Warn("Экспорт пакета: не удалось скопировать внешнюю ссылку из " + source + ": " + ex.Message);
+                    Log.Warn(Loc.Get("Export_CannotCopyLink") + source + ": " + ex.Message);
                 }
             }
 

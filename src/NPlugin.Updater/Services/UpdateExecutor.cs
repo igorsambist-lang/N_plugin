@@ -7,6 +7,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using NPlugin.Core;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Updater.Services;
 
 public class UpdateCheckResult
@@ -41,19 +43,19 @@ public class UpdateExecutor
             var config = UpdaterConfig.Load(Paths.ConfigPath);
             var local = LocalVersion.Read(Paths.VersionPath);
             result.LocalVersion = local;
-            Log($"Локальная версия плагина: {local ?? "не установлена"}");
+            Log(Loc.Format("Upd_LocalVersion", local ?? Loc.Get("Upd_NotInstalled")));
 
             var manifest = await _client.GetManifestAsync(config.ServerUrl);
             result.ServerVersion = manifest.Version;
-            Log($"Версия на сервере: {manifest.Version} ({manifest.Date})");
+            Log(Loc.Format("Upd_ServerVersion", manifest.Version, manifest.Date));
             if (!string.IsNullOrEmpty(manifest.ReleaseNotes))
-                Log("Что нового: " + manifest.ReleaseNotes);
+                Log(Loc.Get("Upd_WhatsNew") + manifest.ReleaseNotes);
 
             if (!Versioning.IsNewer(manifest.Version, local))
             {
                 if (File.Exists(Paths.PendingFlagPath))
                     File.Delete(Paths.PendingFlagPath);
-                result.Message = "Установлена актуальная версия.";
+                result.Message = Loc.Get("Upd_UpToDate");
                 return result;
             }
 
@@ -62,29 +64,29 @@ public class UpdateExecutor
             {
                 File.WriteAllText(Paths.PendingFlagPath, manifest.Version);
                 result.Deferred = true;
-                result.Message = "Обнаружена новая версия " + manifest.Version +
-                                 ", но Revit сейчас запущен. Обновление будет выполнено при следующем запуске.";
+                result.Message = Loc.Get("Upd_NewVersionDetected") + manifest.Version +
+                                 Loc.Get("Upd_RevitRunningDeferred");
                 Log(result.Message);
                 return result;
             }
 
             if (!install)
             {
-                result.Message = "Доступна новая версия: " + manifest.Version;
+                result.Message = Loc.Get("Upd_NewVersionAvailable") + manifest.Version;
                 return result;
             }
 
             await InstallAsync(manifest, config.ServerUrl);
             result.Updated = true;
-            result.Message = "Обновлено до версии " + manifest.Version + ".";
+            result.Message = Loc.Get("Upd_UpdatedToVersion") + manifest.Version + ".";
             Log(result.Message);
             return result;
         }
         catch (Exception ex)
         {
-            Log("Ошибка: " + ex.Message);
+            Log(Loc.Get("Common_ErrorPrefix") + ex.Message);
             result.Error = ex.Message;
-            result.Message = "Ошибка обновления: " + ex.Message;
+            result.Message = Loc.Get("Upd_ErrorUpdating") + ex.Message;
             return result;
         }
     }
@@ -92,14 +94,14 @@ public class UpdateExecutor
     private async Task InstallAsync(UpdateManifest manifest, string serverUrl)
     {
         var installedRevits = GetInstalledRevitVersions();
-        Log("Установленные версии Revit: " + (installedRevits.Count > 0 ? string.Join(", ", installedRevits) : "не найдены"));
+        Log(Loc.Get("Upd_InstalledRevitVersions") + (installedRevits.Count > 0 ? string.Join(", ", installedRevits) : Loc.Get("Common_NotFoundPlural")));
 
         var packages = manifest.Packages
             .Where(p => installedRevits.Contains(p.RevitVersion))
             .ToList();
         if (packages.Count == 0)
         {
-            Log("Пакетов для установленных версий Revit нет — ставим все пакеты манифеста.");
+            Log(Loc.Get("Upd_NoMatchingPackages"));
             packages = manifest.Packages.ToList();
         }
 
@@ -114,13 +116,13 @@ public class UpdateExecutor
             {
                 var zipPath = Path.Combine(downloadDir, package.FileName);
                 var url = serverUrl.TrimEnd('/') + "/" + package.FileName;
-                Log($"Скачивание {package.FileName} для Revit {package.RevitVersion}...");
+                Log(Loc.Format("Upd_DownloadingPackage", package.FileName, package.RevitVersion));
                 await _client.DownloadAsync(url, zipPath);
 
                 var actualHash = ManifestClient.Sha256File(zipPath);
                 if (!string.Equals(actualHash, package.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(
-                        $"SHA256 не совпал для {package.FileName}: ожидалось {package.Sha256}, получено {actualHash}");
+                        Loc.Format("Upd_ShaMismatchPackage", package.FileName, package.Sha256, actualHash));
 
                 var stageDir = Path.Combine(downloadDir, "stage_" + package.RevitVersion);
                 if (Directory.Exists(stageDir))
@@ -128,7 +130,7 @@ public class UpdateExecutor
                 ZipFile.ExtractToDirectory(zipPath, stageDir);
                 VerifyStagedFiles(package, stageDir);
                 staged[package.RevitVersion] = stageDir;
-                Log($"Пакет Revit {package.RevitVersion} готов.");
+                Log(Loc.Format("Upd_PackageReady", package.RevitVersion));
             }
 
             // Бэкап текущих версий
@@ -142,7 +144,7 @@ public class UpdateExecutor
                 var backupDir = pluginDir + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 Directory.Move(pluginDir, backupDir);
                 backups[rev] = backupDir;
-                Log($"Бэкап Revit {rev}: {backupDir}");
+                Log(Loc.Format("Upd_RevitBackup", rev, backupDir));
             }
 
             try
@@ -152,7 +154,7 @@ public class UpdateExecutor
                     var pluginDir = Paths.PluginDirFor(pair.Key);
                     CopyDirectory(pair.Value, pluginDir);
                     WriteAddinManifest(pair.Key);
-                    Log($"Файлы Revit {pair.Key} обновлены.");
+                    Log(Loc.Format("Upd_RevitFilesUpdated", pair.Key));
                 }
             }
             catch
@@ -169,7 +171,7 @@ public class UpdateExecutor
                     }
                     catch (Exception rollbackEx)
                     {
-                        Log($"Ошибка отката Revit {pair.Key}: {rollbackEx.Message}");
+                        Log(Loc.Format("Upd_RollbackError", pair.Key, rollbackEx.Message));
                     }
                 }
 
@@ -208,12 +210,12 @@ public class UpdateExecutor
         {
             var stagedFile = Path.Combine(stageDir, file.Path);
             if (!File.Exists(stagedFile))
-                throw new InvalidDataException($"В пакете Revit {package.RevitVersion} отсутствует файл {file.Path}");
+                throw new InvalidDataException(Loc.Format("Upd_PackageMissingFile", package.RevitVersion, file.Path));
 
             var actualHash = ManifestClient.Sha256File(stagedFile);
             if (!string.Equals(actualHash, file.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(
-                    $"SHA256 файла {file.Path} не совпал: ожидалось {file.Sha256}, получено {actualHash}");
+                    Loc.Format("Upd_ShaMismatchFile", file.Path, file.Sha256, actualHash));
         }
     }
 
@@ -254,7 +256,7 @@ public class UpdateExecutor
         }
         catch (Exception ex)
         {
-            Log("Не удалось определить версии Revit: " + ex.Message);
+            Log(Loc.Get("Upd_CannotDetectRevitVersions") + ex.Message);
         }
 
         return versions;

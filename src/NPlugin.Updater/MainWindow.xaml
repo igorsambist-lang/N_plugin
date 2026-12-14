@@ -2,7 +2,7 @@
                      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure;assembly=NPlugin.UI"
-                     Title="N Plugin — Обновление" Width="640" Height="500"
+                     Title="{infra:Tr Title_Updater}" Width="640" Height="500"
                      WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
                      Loaded="OnLoaded">
     <Grid Margin="14,12">
@@ -13,7 +13,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <GroupBox Header="Сервер обновлений" Grid.Row="0" Margin="0,0,0,10">
+        <GroupBox Header="{infra:Tr Upd_ServerGroup}" Grid.Row="0" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -22,7 +22,7 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="URL:" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <TextBox Grid.Column="1" x:Name="ServerUrlBox" Margin="0,0,8,0" />
-                <Button Grid.Column="2" Content="Сохранить" Click="SaveConfigClick" />
+                <Button Grid.Column="2" Content="{infra:Tr Common_Save}" Click="SaveConfigClick" />
             </Grid>
         </GroupBox>
 
@@ -34,20 +34,20 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock x:Name="VersionLabel" Text="Версия: —" FontWeight="SemiBold" Margin="0,0,0,3" />
-                    <TextBlock x:Name="StatusLabel" Text="Нажмите «Проверить обновления»." Style="{StaticResource NPluginHintText}" />
+                    <TextBlock x:Name="VersionLabel" Text="{infra:Tr Upd_VersionDash}" FontWeight="SemiBold" Margin="0,0,0,3" />
+                    <TextBlock x:Name="StatusLabel" Text="{infra:Tr Upd_ClickCheckHint}" Style="{StaticResource NPluginHintText}" />
                 </StackPanel>
-                <Button Grid.Column="1" Content="Проверить обновления" Click="CheckClick" Margin="0,0,8,0" />
-                <Button Grid.Column="2" x:Name="UpdateButton" Content="Обновить сейчас" Click="UpdateClick"
+                <Button Grid.Column="1" Content="{infra:Tr Ribbon_CheckUpdates}" Click="CheckClick" Margin="0,0,8,0" />
+                <Button Grid.Column="2" x:Name="UpdateButton" Content="{infra:Tr Upd_UpdateNow}" Click="UpdateClick"
                         Style="{StaticResource NPluginPrimaryButton}" Padding="14,5" IsEnabled="False" />
             </Grid>
         </Border>
 
-        <GroupBox Header="Журнал" Grid.Row="2" Margin="0,0,0,10">
+        <GroupBox Header="{infra:Tr Upd_LogGroup}" Grid.Row="2" Margin="0,0,0,10">
             <ListBox x:Name="LogList" FontFamily="Consolas" FontSize="12" BorderThickness="0" Background="Transparent" Padding="0" />
         </GroupBox>
 
         <TextBlock Grid.Row="3" Style="{StaticResource NPluginMutedText}"
-                   Text="Автоматическая проверка выполняется при входе в Windows (планировщик задач, /silent)." />
+                   Text="{infra:Tr Upd_AutoCheckHint}" />
     </Grid>
 </infra:NPluginWindow>

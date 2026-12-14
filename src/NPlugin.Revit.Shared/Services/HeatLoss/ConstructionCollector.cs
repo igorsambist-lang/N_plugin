@@ -10,6 +10,8 @@ using NPlugin.Core.HeatLoss.Rules;
 using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -186,7 +188,7 @@ public class ConstructionCollector
                 result.SpaceProblems.Add(new ProblemItem
                 {
                     Kind = ProblemKind.NoBoundary,
-                    Message = "Пространство без границ (нет точки размещения): №" + (space.Number ?? "?") + " «" + (space.Name ?? "") + "»",
+                    Message = Loc.Get("Heat_SpaceNoPoint") + (space.Number ?? "?") + " «" + (space.Name ?? "") + "»",
                     ElementId = space.UniqueId,
                     RoomNumber = space.Number ?? "",
                 });
@@ -200,11 +202,11 @@ public class ConstructionCollector
             }
             catch (Exception ex)
             {
-                _log.Warn("Границы пространства №" + (space.Number ?? "?") + ": " + ex.Message);
+                _log.Warn(Loc.Get("Heat_SpaceBoundariesPrefix") + (space.Number ?? "?") + ": " + ex.Message);
                 result.SpaceProblems.Add(new ProblemItem
                 {
                     Kind = ProblemKind.NoBoundary,
-                    Message = "Не удалось прочитать границы пространства №" + (space.Number ?? "?") + ": " + ex.Message,
+                    Message = Loc.Get("Heat_CannotReadSpaceBoundary") + (space.Number ?? "?") + ": " + ex.Message,
                     ElementId = space.UniqueId,
                     RoomNumber = space.Number ?? "",
                 });
@@ -216,7 +218,7 @@ public class ConstructionCollector
                 result.SpaceProblems.Add(new ProblemItem
                 {
                     Kind = ProblemKind.NoBoundary,
-                    Message = "Пространство без границ: №" + (space.Number ?? "?") + " «" + (space.Name ?? "") + "» (площадь 0).",
+                    Message = Loc.Get("Heat_SpaceNoBoundary") + (space.Number ?? "?") + " «" + (space.Name ?? "") + Loc.Get("Heat_ZeroAreaSuffix"),
                     ElementId = space.UniqueId,
                     RoomNumber = space.Number ?? "",
                 });
@@ -566,8 +568,8 @@ public class ConstructionCollector
         var hValue = h != null && h.HasValue ? h.AsDouble() : 0.0;
         if (wValue <= 0.0 || hValue <= 0.0)
         {
-            var pw = symbol.LookupParameter("Ширина") ?? symbol.LookupParameter("Width");
-            var ph = symbol.LookupParameter("Высота") ?? symbol.LookupParameter("Height");
+            var pw = symbol.LookupParameter(Loc.Get("Common_Width")) ?? symbol.LookupParameter("Width");
+            var ph = symbol.LookupParameter(Loc.Get("Common_Height")) ?? symbol.LookupParameter("Height");
             if (pw != null && pw.HasValue)
                 wValue = pw.AsDouble();
             if (ph != null && ph.HasValue)

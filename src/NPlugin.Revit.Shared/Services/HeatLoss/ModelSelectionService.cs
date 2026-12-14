@@ -8,6 +8,8 @@ using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 using NPlugin.UI.Views.HeatLoss;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -30,7 +32,7 @@ public class ModelSelectionService
         var hostDoc = ui.ActiveUIDocument?.Document;
         if (hostDoc == null)
         {
-            System.Windows.MessageBox.Show("Нет активного документа.", "N Plugin — Теплопотери");
+            System.Windows.MessageBox.Show(Loc.Get("Status_NoDocument"), Loc.Get("Title_HeatLoss"));
             return;
         }
 
@@ -75,7 +77,7 @@ public class ModelSelectionService
         {
             documents.Add(new ArDocumentOption
             {
-                Title = link.Name + " (связь)",
+                Title = link.Name + Loc.Get("Common_LinkSuffix"),
                 Path = link.Path,
                 IsActive = false,
                 IsSelected = string.Equals(_profile.ModelPath, link.Path, StringComparison.OrdinalIgnoreCase),
@@ -107,10 +109,10 @@ public class ModelSelectionService
         else
         {
             System.Windows.MessageBox.Show(
-                "Модель АР — связь «" + selected.Title + "» (только чтение).\n"
-                + "Убедитесь, что в файле АР у типов стен включены «Границы помещения» (Изменить тип → Границы помещения), "
-                + "а у связи в «Управление связями» включён флаг «Границы помещения» — без него пространства не получат границы.",
-                "N Plugin — Теплопотери", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+                Loc.Get("Heat_ArLinkOpenQuote") + selected.Title + Loc.Get("Heat_ReadOnlySuffix")
+                + Loc.Get("Heat_EnsureRoomBoundingHint")
+                + Loc.Get("Heat_LinkRoomBoundingWarning"),
+                Loc.Get("Title_HeatLoss"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
         }
 
         spaceService.Sync(ui, vm);
@@ -124,7 +126,7 @@ public class ModelSelectionService
     private void EnsureRoomBounding(Document doc, int linkCount)
     {
         var enabled = 0;
-        using (var tx = new Transaction(doc, "N Plugin — границы помещения"))
+        using (var tx = new Transaction(doc, Loc.Get("Tx_RoomBounding")))
         {
             tx.Start();
             foreach (var wallType in new FilteredElementCollector(doc).OfClass(typeof(WallType)).Cast<WallType>())
@@ -140,7 +142,7 @@ public class ModelSelectionService
                 }
                 catch (Exception ex)
                 {
-                    _log.Warn("Не удалось включить «Границы помещения» у типа стен «" + wallType.Name + "»: " + ex.Message);
+                    _log.Warn(Loc.Get("Heat_CannotEnableRoomBounding") + wallType.Name + "»: " + ex.Message);
                 }
             }
 
@@ -150,9 +152,9 @@ public class ModelSelectionService
         if (linkCount > 0)
         {
             System.Windows.MessageBox.Show(
-                "Флаг «Границы помещения» у RVT-связей недоступен через API Revit: проверьте его вручную в «Управление связями»."
-                + (enabled > 0 ? "\nТипам стен модели АР границы помещения включены: " + enabled + "." : ""),
-                "N Plugin — Теплопотери", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+                Loc.Get("Heat_LinkRoomBoundingApiNote")
+                + (enabled > 0 ? Loc.Get("Heat_WallTypesRoomBoundingEnabled") + enabled + "." : ""),
+                Loc.Get("Title_HeatLoss"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
         }
     }
 }

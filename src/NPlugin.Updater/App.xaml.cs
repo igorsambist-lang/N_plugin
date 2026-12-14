@@ -10,6 +10,8 @@ public partial class App : Application
     {
         NPlugin.Core.Paths.EnsureBaseDirs();
         NPlugin.Core.Log.Init(System.IO.Path.Combine(NPlugin.Core.Paths.LogsDir, "updater.log"));
+        NPlugin.Core.Localization.LocalizationManager.Instance.Initialize(
+            System.Globalization.CultureInfo.CurrentUICulture.Name);
 
         if (e.Args.Any(a => string.Equals(a, "/silent", StringComparison.OrdinalIgnoreCase)))
         {

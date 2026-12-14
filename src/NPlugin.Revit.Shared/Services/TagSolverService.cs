@@ -9,6 +9,8 @@ using NPlugin.Core;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -73,7 +75,7 @@ public class TagSolverService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            _vm.ShowError("Нет активного документа.");
+            _vm.ShowError(Loc.Get("Status_NoDocument"));
             return;
         }
 
@@ -96,18 +98,18 @@ public class TagSolverService
         var targets = ResolveTargetViews(doc);
         if (targets.Count == 0)
         {
-            _vm.ShowError("Не выбрано ни одного вида.");
+            _vm.ShowError(Loc.Get("Navis_NoViewsSelected"));
             return;
         }
         var unsupported = targets.Where(v => !TagSolverEngine.IsSupportedView(v)).Select(v => v.Name).ToList();
         if (unsupported.Count > 0)
         {
-            _vm.ShowError("Команда работает только на закреплённых 3D видах и планах. Не подходят: " + string.Join(", ", unsupported));
+            _vm.ShowError(Loc.Get("Tag_OnlyPinned3dAndPlans") + string.Join(", ", unsupported));
             return;
         }
 
         _vm.Busy = true;
-        _vm.ShowProgress("Сбор элементов на видах...");
+        _vm.ShowProgress(Loc.Get("Tag_CollectingElements"));
         try
         {
             // группы по каждому виду — для расстановки
@@ -135,12 +137,12 @@ public class TagSolverService
 
             _vm.SetCategories(displayRoots.Select(ToRow));
             _vm.ResetProgress(targets.Count);
-            _vm.Status = $"Видов: {targets.Count}. " + _vm.Status;
+            _vm.Status = Loc.Format("Tag_ViewsCount", targets.Count) + _vm.Status;
         }
         catch (Exception ex)
         {
             Log.Error("TagSolver: ошибка загрузки: " + ex);
-            _vm.ShowError("Ошибка загрузки: " + ex.Message);
+            _vm.ShowError(Loc.Get("Error_Loading") + ex.Message);
         }
     }
 
@@ -154,19 +156,19 @@ public class TagSolverService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            _vm.ShowError("Нет активного документа.");
+            _vm.ShowError(Loc.Get("Status_NoDocument"));
             return;
         }
         if (_leavesByView.Count == 0)
         {
-            _vm.ShowError("Список категорий пуст — обновите список.");
+            _vm.ShowError(Loc.Get("Tag_EmptyCategoriesHint"));
             return;
         }
 
         var byKey = settings.Rows.ToDictionary(r => r.Key, r => r);
         if (byKey.Values.All(s => !s.IsSelected))
         {
-            _vm.ShowError("Ничего не выбрано.");
+            _vm.ShowError(Loc.Get("Common_NothingSelected"));
             return;
         }
 
@@ -207,11 +209,11 @@ public class TagSolverService
                 var selected = leaves.Where(g => byKey.TryGetValue(g.Key, out var s) && s.IsSelected).ToList();
 
                 _vm.BeginView(Math.Max(1, selected.Sum(g => g.Elements.Count)));
-                _vm.Status = $"Вид «{view.Name}»: обработка...";
+                _vm.Status = Loc.Format("Tag_ProcessingView", view.Name);
 
                 // Одна транзакция на вид: если любая фаза падает, изменения
                 // текущего вида откатываются целиком, а остальные виды продолжают работу.
-                using (var tx = new Transaction(doc, "N Plugin: оформление вида «" + view.Name + "»"))
+                using (var tx = new Transaction(doc, Loc.Get("Tx_ViewLayoutPrefix") + view.Name + "»"))
                 {
                     tx.Start();
                     try
@@ -272,15 +274,15 @@ public class TagSolverService
             }
 
             TaskDialog.Show("N Plugin",
-                $"Обработка завершена.\nВидов обработано: {_vm.ViewsDone}; откатано: {failedViews}.\n" +
-                $"Создано марок: {created}; уже были маркированы: {alreadyTagged}; " +
-                $"ошибок создания марок: {failedMarks}; высотных отметок: {elevationCreated}; перемещено марок: {moved}.");
+                Loc.Format("Tag_ProcessingDoneSummary", _vm.ViewsDone, failedViews) +
+                Loc.Format("Tag_MarksCreatedSummary", created, alreadyTagged) +
+                Loc.Format("Tag_FailedMarksFullSuffix", failedMarks, elevationCreated, moved));
             _vm.ShowResult(created, moved, elevationCreated, alreadyTagged, failedMarks, failedViews);
         }
         catch (Exception ex)
         {
             Log.Error("TagSolver: " + ex);
-            _vm.ShowError("Ошибка маркировки: " + ex.Message);
+            _vm.ShowError(Loc.Get("Tag_ErrorTagging") + ex.Message);
         }
     }
 
@@ -387,7 +389,7 @@ public class TagSolverService
                 .Select(g => new TagGroup
                 {
                     Key = group.Key + "|D" + g.Key,
-                    Name = "⌀ " + g.Key + "мм",
+                    Name = "⌀ " + g.Key + Loc.Get("Unit_Mm"),
                     Elements = g.Cast<Element>().ToList(),
                     TagSymbols = group.TagSymbols,
                     Kind = TagGroupKind.Pipe,
@@ -426,9 +428,9 @@ public class TagSolverService
 
     private static string ProfileName(ConnectorProfileType profile) => profile switch
     {
-        ConnectorProfileType.Round => "Круглый профиль",
-        ConnectorProfileType.Rectangular => "Прямоугольный профиль",
-        ConnectorProfileType.Oval => "Овальный профиль",
+        ConnectorProfileType.Round => Loc.Get("Aero_RoundProfile"),
+        ConnectorProfileType.Rectangular => Loc.Get("Aero_RectProfile"),
+        ConnectorProfileType.Oval => Loc.Get("Aero_OvalProfile"),
         _ => profile.ToString(),
     };
 

@@ -2,7 +2,7 @@
                      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-                     Title="Несоответствия помещений и пространств" Width="740" Height="460"
+                     Title="{infra:Tr Mismatch_Title}" Width="740" Height="460"
                      WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
     <infra:NPluginWindow.Resources>
         <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
@@ -17,22 +17,22 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
-                   Text="У пространств расходятся номер и/или имя с помещениями. «Обновить» — повторная привязка номера и имени от помещения; «Оставить как есть» применяется ко всем несоответствиям." />
+                   Text="{infra:Tr Mismatch_Description}" />
 
         <DataGrid Grid.Row="1" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserAddRows="False">
             <DataGrid.Columns>
-                <DataGridCheckBoxColumn Header="Обновить" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="70" />
-                <DataGridTextColumn Header="Помещение (номер)" Binding="{Binding RoomNumber}" IsReadOnly="True" Width="130" />
-                <DataGridTextColumn Header="Помещение (имя)" Binding="{Binding RoomName}" IsReadOnly="True" Width="*" />
-                <DataGridTextColumn Header="Пространство (номер)" Binding="{Binding SpaceNumber}" IsReadOnly="True" Width="130" />
-                <DataGridTextColumn Header="Пространство (имя)" Binding="{Binding SpaceName}" IsReadOnly="True" Width="*" />
+                <DataGridCheckBoxColumn Header="{infra:Tr Common_Refresh}" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="70" />
+                <DataGridTextColumn Header="{infra:Tr Mismatch_RoomNumber}" Binding="{Binding RoomNumber}" IsReadOnly="True" Width="130" />
+                <DataGridTextColumn Header="{infra:Tr Mismatch_RoomName}" Binding="{Binding RoomName}" IsReadOnly="True" Width="*" />
+                <DataGridTextColumn Header="{infra:Tr Mismatch_SpaceNumber}" Binding="{Binding SpaceNumber}" IsReadOnly="True" Width="130" />
+                <DataGridTextColumn Header="{infra:Tr Mismatch_SpaceName}" Binding="{Binding SpaceName}" IsReadOnly="True" Width="*" />
             </DataGrid.Columns>
         </DataGrid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Content="Оставить как есть" Click="KeepAllClick" Margin="0,0,8,0" />
-            <Button Content="Обновить выбранное" Click="UpdateSelectedClick" Margin="0,0,8,0" />
-            <Button Content="Обновить все несоответствия" Click="UpdateAllClick" Padding="16,5" IsDefault="True" />
+            <Button Content="{infra:Tr Mismatch_KeepAll}" Click="KeepAllClick" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Mismatch_UpdateSelected}" Click="UpdateSelectedClick" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Mismatch_UpdateAll}" Click="UpdateAllClick" Padding="16,5" IsDefault="True" />
         </StackPanel>
     </Grid>
 </infra:NPluginWindow>

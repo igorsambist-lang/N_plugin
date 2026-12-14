@@ -15,6 +15,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Calc\Data\*.json" />
+    <EmbeddedResource Include="Localization\Strings.*.json" WithCulture="false">
+      <LogicalName>NPlugin.Core.Localization.%(FileName)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

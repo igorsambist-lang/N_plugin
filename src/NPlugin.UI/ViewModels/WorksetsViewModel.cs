@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 public class WorksetResultRow
@@ -22,7 +24,7 @@ public class WorksetsViewModel : ViewModelBase
 
     public ObservableCollection<WorksetResultRow> Results { get; } = new ObservableCollection<WorksetResultRow>();
 
-    private string _status = "Введите имена рабочих наборов, по одному в строке.";
+    private string _status = Loc.Get("Worksets_EnterNames");
     public string Status
     {
         get => _status;

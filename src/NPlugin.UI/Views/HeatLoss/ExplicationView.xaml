@@ -17,36 +17,36 @@
 
         <!-- Панель инструментов -->
         <WrapPanel Grid.Row="0" Margin="0,0,0,6">
-            <Button Content="Выбрать модель…" Command="{Binding SelectModelCommand}" Margin="0,0,8,4" />
+            <Button Content="{infra:Tr Explication_SelectModel}" Command="{Binding SelectModelCommand}" Margin="0,0,8,4" />
             <TextBlock VerticalAlignment="Center" Margin="0,0,14,4">
-                <Run Text="Модель АР: " />
+                <Run Text="{infra:Tr Explication_ArModelLabel}" />
                 <Run Text="{Binding ModelLabel}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
             </TextBlock>
-            <Button Content="Разместить пространства…" Command="{Binding PlaceSpacesCommand}" Margin="0,0,8,4"
-                    ToolTip="Создаёт пространства для помещений без них (аналог Place Spaces Automatically). Неактивна, когда все помещения покрыты." />
-            <Button Content="Перенос имён и номеров…" Command="{Binding TransferCommand}" Margin="0,0,8,4"
-                    ToolTip="Переносит имя и номер из помещений в пространства; удаляет лишние и пространства с избыточной площадью (аналог Именование пространств)." />
-            <Button Content="Обновить" Command="{Binding ReloadCommand}" Margin="0,0,8,4" />
-            <Button Content="Маппинг параметров…" Command="{Binding MappingSettingsCommand}" Margin="0,0,0,4" />
+            <Button Content="{infra:Tr Explication_PlaceSpaces}" Command="{Binding PlaceSpacesCommand}" Margin="0,0,8,4"
+                    ToolTip="{infra:Tr Explication_PlaceSpacesTip}" />
+            <Button Content="{infra:Tr Explication_Transfer}" Command="{Binding TransferCommand}" Margin="0,0,8,4"
+                    ToolTip="{infra:Tr Explication_TransferTip}" />
+            <Button Content="{infra:Tr Common_Refresh}" Command="{Binding ReloadCommand}" Margin="0,0,8,4" />
+            <Button Content="{infra:Tr Explication_Mapping}" Command="{Binding MappingSettingsCommand}" Margin="0,0,0,4" />
         </WrapPanel>
 
         <TextBlock Grid.Row="1" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
-                   Text="Экспликация формируется из пространств (Spaces), привязанных к помещениям. Заполните температуру внутри и нормированную температуру по всем помещениям; вентиляция предзаполняется 0 (валидное значение). Значения записываются в параметры пространств." />
+                   Text="{infra:Tr Explication_Description}" />
 
         <!-- Прогресс размещения: 3 полоски по этапам -->
         <Border Grid.Row="2" Style="{StaticResource NPluginCard}" Margin="0,0,0,10"
                 Visibility="{Binding ShowPlacementProgress, Converter={StaticResource BoolToVis}}">
             <StackPanel>
-                <TextBlock Text="1. Создание пространств" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBlock Text="{infra:Tr HeatLoss_Stage1}" FontWeight="SemiBold" Margin="0,0,0,4" />
                 <ProgressBar Value="{Binding Stage1Percent}" Maximum="100" Height="6"
                              IsIndeterminate="{Binding Stage1Indeterminate}" />
                 <TextBlock Text="{Binding Stage1Text}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,3,0,8" />
 
-                <TextBlock Text="2. Перенос номеров и имён" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBlock Text="{infra:Tr HeatLoss_Stage2}" FontWeight="SemiBold" Margin="0,0,0,4" />
                 <ProgressBar Value="{Binding Stage2Percent}" Maximum="100" Height="6" />
                 <TextBlock Text="{Binding Stage2Text}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,3,0,8" />
 
-                <TextBlock Text="3. Оптимизация пространств" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TextBlock Text="{infra:Tr HeatLoss_Stage3}" FontWeight="SemiBold" Margin="0,0,0,4" />
                 <ProgressBar Value="{Binding Stage3Percent}" Maximum="100" Height="6" />
                 <TextBlock Text="{Binding Stage3Text}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,3,0,0" />
             </StackPanel>
@@ -56,25 +56,25 @@
         <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Visibility="{Binding ShowSetupPanel, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="{Binding SetupText}" HorizontalAlignment="Center" Margin="0,0,0,10" />
-            <Button Content="Разместить пространства автоматически…" Command="{Binding PlaceSpacesCommand}"
+            <Button Content="{infra:Tr Explication_PlaceAuto}" Command="{Binding PlaceSpacesCommand}"
                     Padding="18,6" Style="{StaticResource NPluginPrimaryButton}" HorizontalAlignment="Center" />
         </StackPanel>
 
         <!-- Блок поиска: скрыт, открывается кнопкой -->
         <StackPanel Grid.Row="4" Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
-            <Button Content="Поиск и фильтры" Command="{Binding ToggleFiltersCommand}"
+            <Button Content="{infra:Tr Common_SearchFilters}" Command="{Binding ToggleFiltersCommand}"
                     HorizontalAlignment="Left" Margin="0,0,0,6" />
             <Border Style="{StaticResource NPluginCard}" Background="{StaticResource NPluginWindowBgBrush}" Padding="10,8"
                     Visibility="{Binding ShowFilters, Converter={StaticResource BoolToVis}}">
                 <WrapPanel>
-                    <TextBlock Text="Поиск по уровню:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Common_FilterLevel}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <ComboBox ItemsSource="{Binding LevelFilterOptions}" Text="{Binding FilterLevel, UpdateSourceTrigger=PropertyChanged}"
                               IsEditable="True" Width="150" Margin="0,0,12,4" />
-                    <TextBlock Text="Поиск по номеру:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Explication_FilterNumber}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterNumber, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="0,0,12,4" />
-                    <TextBlock Text="Поиск по наименованию:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Explication_FilterName}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterName, UpdateSourceTrigger=PropertyChanged}" Width="150" Margin="0,0,12,4" />
-                    <Button Content="Сброс" Command="{Binding ResetFiltersCommand}" Margin="0,0,12,4" />
+                    <Button Content="{infra:Tr Common_Reset}" Command="{Binding ResetFiltersCommand}" Margin="0,0,12,4" />
                     <TextBlock Text="{Binding RowsCounter}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,4" />
                 </WrapPanel>
             </Border>
@@ -98,8 +98,9 @@
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Name, StringFormat=Уровень: {0}}" FontWeight="SemiBold"
-                                           Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3" />
+                                <TextBlock FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3">
+                                    <Run Text="{infra:Tr Group_Level}" /><Run Text=" " /><Run Text="{Binding Name}" />
+                                </TextBlock>
                             </DataTemplate>
                         </GroupStyle.HeaderTemplate>
                     </GroupStyle>
@@ -114,11 +115,11 @@
                     </Style>
                 </DataGrid.RowStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Номер помещения" Binding="{Binding Number}" SortMemberPath="Number" IsReadOnly="True" Width="Auto" MinWidth="90" />
-                    <DataGridTextColumn Header="Наименование помещения" Binding="{Binding Name}" SortMemberPath="Name" IsReadOnly="True" Width="*" MinWidth="160" />
-                    <DataGridTextColumn Header="Температура внутри, °C" Binding="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Temperature" Width="Auto" MinWidth="130" />
-                    <DataGridTextColumn Header="Вентиляция, м³" Binding="{Binding Ventilation, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Ventilation" Width="Auto" MinWidth="100" />
-                    <DataGridCheckBoxColumn Header="Угловое" Binding="{Binding IsCorner, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="IsCorner" Width="Auto" MinWidth="70" />
+                    <DataGridTextColumn Header="{infra:Tr Results_RoomNumber}" Binding="{Binding Number}" SortMemberPath="Number" IsReadOnly="True" Width="Auto" MinWidth="90" />
+                    <DataGridTextColumn Header="{infra:Tr Results_RoomName}" Binding="{Binding Name}" SortMemberPath="Name" IsReadOnly="True" Width="*" MinWidth="160" />
+                    <DataGridTextColumn Header="{infra:Tr Explication_Temperature}" Binding="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Temperature" Width="Auto" MinWidth="130" />
+                    <DataGridTextColumn Header="{infra:Tr Unit_VentilationM3}" Binding="{Binding Ventilation, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Ventilation" Width="Auto" MinWidth="100" />
+                    <DataGridCheckBoxColumn Header="{infra:Tr Explication_Corner}" Binding="{Binding IsCorner, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="IsCorner" Width="Auto" MinWidth="70" />
                 </DataGrid.Columns>
             </DataGrid>
 

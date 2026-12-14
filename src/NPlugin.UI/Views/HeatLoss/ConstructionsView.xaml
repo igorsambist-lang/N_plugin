@@ -14,25 +14,25 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
-                   Text="Соответствие категорий элементов Revit → категориям ограждающих конструкций (НС1, ПТ1, ОК1…). Используется только выбранный и утверждённый режим; ручные изменения — в рамках выбранного варианта. При сборе замеряются только утверждённые типы." />
+                   Text="{infra:Tr Constructions_Description}" />
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
-            <RadioButton GroupName="ConstructionsMode" Content="По умолчанию (прямое соответствие)"
+            <RadioButton GroupName="ConstructionsMode" Content="{infra:Tr Constructions_ModeDefault}"
                          IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Default}" Margin="0,0,16,0" />
-            <RadioButton GroupName="ConstructionsMode" Content="Автоанализ (по типам семейств модели)"
+            <RadioButton GroupName="ConstructionsMode" Content="{infra:Tr Constructions_ModeAuto}"
                          IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=AutoAnalysis}" Margin="0,0,16,0" />
-            <Button Content="Выполнить автоанализ" Command="{Binding AutoAnalyzeCommand}" Margin="0,0,8,0" />
-            <Button Content="Утвердить режим" Command="{Binding ApproveCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="14,5" />
+            <Button Content="{infra:Tr Constructions_RunAuto}" Command="{Binding AutoAnalyzeCommand}" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Constructions_Approve}" Command="{Binding ApproveCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="14,5" />
         </StackPanel>
 
         <DataGrid Grid.Row="2" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}"
                   AutoGenerateColumns="False" CanUserAddRows="False"
                   VirtualizingPanel.IsVirtualizing="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
             <DataGrid.Columns>
-                <DataGridCheckBoxColumn Header="Утверждён" Binding="{Binding Approved, UpdateSourceTrigger=PropertyChanged}" Width="80" />
-                <DataGridTextColumn Header="Код" Binding="{Binding Code, UpdateSourceTrigger=PropertyChanged}" Width="70" />
-                <DataGridTextColumn Header="Наименование категории конструкции" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*" />
-                <DataGridTemplateColumn Header="Категория Revit" Width="170">
+                <DataGridCheckBoxColumn Header="{infra:Tr Constructions_Approved}" Binding="{Binding Approved, UpdateSourceTrigger=PropertyChanged}" Width="80" />
+                <DataGridTextColumn Header="{infra:Tr Common_Code}" Binding="{Binding Code, UpdateSourceTrigger=PropertyChanged}" Width="70" />
+                <DataGridTextColumn Header="{infra:Tr Constructions_CategoryName}" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*" />
+                <DataGridTemplateColumn Header="{infra:Tr Constructions_RevitCategory}" Width="170">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <ComboBox ItemsSource="{Binding DataContext.Categories, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -41,15 +41,15 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Тип семейства (автоанализ)" Binding="{Binding FamilyType, UpdateSourceTrigger=PropertyChanged}" Width="180" />
+                <DataGridTextColumn Header="{infra:Tr Constructions_FamilyType}" Binding="{Binding FamilyType, UpdateSourceTrigger=PropertyChanged}" Width="180" />
             </DataGrid.Columns>
         </DataGrid>
 
         <Grid Grid.Row="3" Margin="0,10,0,0">
             <StackPanel Orientation="Horizontal">
-                <Button Content="Добавить" Command="{Binding AddTypeCommand}" Margin="0,0,8,0" />
-                <Button Content="Удалить" Command="{Binding RemoveTypeCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
-                <Button Content="Сброс к умолчаниям" Command="{Binding ResetTypesCommand}" />
+                <Button Content="{infra:Tr Common_Add}" Command="{Binding AddTypeCommand}" Margin="0,0,8,0" />
+                <Button Content="{infra:Tr Common_Delete}" Command="{Binding RemoveTypeCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
+                <Button Content="{infra:Tr Common_ResetDefaults}" Command="{Binding ResetTypesCommand}" />
             </StackPanel>
             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold"
                        Foreground="{StaticResource NPluginAccentBrush}" Text="{Binding PreviewText}" />

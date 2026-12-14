@@ -6,6 +6,8 @@ using System.Linq;
 using NPlugin.Core.Clash;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 public class CategoryItem
@@ -93,7 +95,7 @@ public class ClashViewModel : ViewModelBase
         set => SetProperty(ref _selectedClash, value);
     }
 
-    private string _status = "Добавьте XML-отчёт Navisworks или запустите проверку категорий.";
+    private string _status = Loc.Get("Clash_EmptyHint");
     public string Status
     {
         get => _status;
@@ -178,9 +180,9 @@ public class ClashViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "Отчёт Navisworks (*.xml)|*.xml",
+            Filter = Loc.Get("Dialog_FilterClashXml"),
             Multiselect = true,
-            Title = "Добавить проверки Clash Detective"
+            Title = Loc.Get("Clash_AddReportsTitle")
         };
         if (dialog.ShowDialog() != true)
             return;
@@ -196,7 +198,7 @@ public class ClashViewModel : ViewModelBase
                     Reports.Add(new ClashTestItem
                     {
                         SourcePath = path,
-                        TestName = string.IsNullOrWhiteSpace(test.Name) ? "Проверка" : test.Name,
+                        TestName = string.IsNullOrWhiteSpace(test.Name) ? Loc.Get("Clash_Test") : test.Name,
                         Count = test.Results.Count
                     });
                     foreach (var result in test.Results)
@@ -206,12 +208,12 @@ public class ClashViewModel : ViewModelBase
             }
             catch (Exception ex)
             {
-                Status = $"Ошибка чтения {Path.GetFileName(path)}: {ex.Message}";
+                Status = Loc.Format("Error_ReadingFile", Path.GetFileName(path), ex.Message);
             }
         }
 
         if (added > 0)
-            Status = $"Загружено проверок: {Reports.Count}; пересечений: {Clashes.Count}.";
+            Status = Loc.Format("Clash_ReportsLoaded", Reports.Count, Clashes.Count);
         if (SelectedReport == null)
             SelectedReport = Reports.FirstOrDefault();
     }
@@ -234,7 +236,7 @@ public class ClashViewModel : ViewModelBase
                                                   && r.TestName == selected.TestName).ToList())
             Reports.Remove(report);
         SelectedReport = Reports.FirstOrDefault();
-        Status = $"Пересечений: {Clashes.Count}.";
+        Status = Loc.Format("Clash_ClashesCount", Clashes.Count);
     }
 
     private static ClashRow FromNavisworks(NavisworksClashTest test, NavisworksClashResult result)
@@ -266,7 +268,7 @@ public class ClashViewModel : ViewModelBase
         Clashes.Clear();
         foreach (var row in rows)
             Clashes.Add(row);
-        Status = $"Пересечений: {Clashes.Count}.";
+        Status = Loc.Format("Clash_ClashesCount", Clashes.Count);
     }
 
     public void ReportProgress(int done, int total, string status)

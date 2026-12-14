@@ -6,6 +6,8 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shell;
+using NPlugin.Core.Localization;
+using Loc = NPlugin.Core.Localization.Loc;
 
 namespace NPlugin.UI.Infrastructure;
 
@@ -48,6 +50,12 @@ public class NPluginWindow : Window
         });
 
         EnsureTheme();
+
+        SetBinding(FlowDirectionProperty, new Binding(nameof(LocalizationManager.IsRightToLeft))
+        {
+            Source = LocalizationManager.Instance,
+            Converter = FlowDirectionConverter.Instance,
+        });
 
         SetBinding(HeaderTitleProperty, new Binding(nameof(Title))
         {
@@ -169,10 +177,10 @@ public class NPluginWindow : Window
         };
         WindowChrome.SetIsHitTestVisibleInChrome(buttons, true);
 
-        _minimizeButton = CreateCaptionButton("—", "Свернуть", "NPluginCaptionButton", () => WindowState = WindowState.Minimized);
-        _maximizeButton = CreateCaptionButton("▢", "Развернуть", "NPluginCaptionButton", ToggleMaximize);
+        _minimizeButton = CreateCaptionButton("—", Loc.Get("Common_Minimize"), "NPluginCaptionButton", () => WindowState = WindowState.Minimized);
+        _maximizeButton = CreateCaptionButton("▢", Loc.Get("Common_Maximize"), "NPluginCaptionButton", ToggleMaximize);
         _maximizeGlyph = (TextBlock)_maximizeButton.Content;
-        var closeButton = CreateCaptionButton("✕", "Закрыть", "NPluginCaptionCloseButton", Close);
+        var closeButton = CreateCaptionButton("✕", Loc.Get("Common_Close"), "NPluginCaptionCloseButton", Close);
 
         buttons.Children.Add(_minimizeButton);
         buttons.Children.Add(_maximizeButton);
@@ -263,13 +271,28 @@ public class NPluginWindow : Window
         {
             _maximizeGlyph.Text = maximized ? "❐" : "▢";
             if (_maximizeButton != null)
-                _maximizeButton.ToolTip = maximized ? "Восстановить" : "Развернуть";
+                _maximizeButton.ToolTip = maximized ? Loc.Get("Common_Restore") : Loc.Get("Common_Maximize");
         }
 
         _shellBorder.CornerRadius = new CornerRadius(radius);
         _shellBorder.BorderThickness = maximized ? new Thickness(0) : new Thickness(1);
         _shellBorder.Margin = maximized ? new Thickness(8) : new Thickness(0);
         _shellBorder.Effect = maximized ? null : (Effect)Theme.Value["NPluginWindowShadow"];
+    }
+
+    internal sealed class FlowDirectionConverter : IValueConverter
+    {
+        public static readonly FlowDirectionConverter Instance = new FlowDirectionConverter();
+
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            return value is bool rtl && rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            return value is FlowDirection dir && dir == FlowDirection.RightToLeft;
+        }
     }
 
     private sealed class WindowTitleConverter : IValueConverter
@@ -283,7 +306,7 @@ public class NPluginWindow : Window
             if (title.StartsWith(prefix, StringComparison.Ordinal))
                 title = title.Substring(prefix.Length);
 
-            var buildIdx = title.IndexOf(" (сборка ", StringComparison.Ordinal);
+            var buildIdx = title.IndexOf(Loc.Get("Common_BuildSuffix"), StringComparison.Ordinal);
             return buildIdx >= 0 ? title.Substring(0, buildIdx) : title;
         }
 

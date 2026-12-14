@@ -9,13 +9,15 @@ using ClosedXML.Excel;
 using NPlugin.Core;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services.Aerodynamics;
 
 /// <summary>Запись результатов расчёта на активный вид (текстовые заметки).</summary>
 public class AeroWriterRevit
 {
-    private const string ErrorHeader = "Невозможно создать текстовые примечания для систем:";
-    private const string ErrorFooter = "Потому что они отсутствуют на активном виде.";
+    private static string ErrorHeader => Loc.Get("Aero_CannotCreateNotes");
+    private static string ErrorFooter => Loc.Get("Tag_BecauseNotOnView");
 
     private readonly Document _doc;
     private readonly List<AeroSystem> _systems;
@@ -72,9 +74,9 @@ public class AeroWriterRevit
 
     private void WriteFriction(FrictionLoss section, View view, int number)
     {
-        var text = $"{number} \nТрение \n id = {Ids.GetValue(section.Element.Id)} \n " +
-                   $"Длина = {Math.Round(section.Lenght * 1000.0)} мм \n" +
-                   $"L = {Math.Round(section.Expense * 3600.0)} м.куб/ч";
+        var text = Loc.Format("Aero_AnnotFriction", number, Ids.GetValue(section.Element.Id)) +
+                   Loc.Format("Aero_AnnotLength", Math.Round(section.Lenght * 1000.0)) +
+                   Loc.Format("Aero_LengthFlow", Math.Round(section.Expense * 3600.0));
         TextNote.Create(_doc, view.Id, section.MiddlePoint, text, _styles[2].Id);
     }
 
@@ -84,7 +86,7 @@ public class AeroWriterRevit
         if (box == null)
             return;
         var point = (box.Max + box.Min) / 2.0;
-        var text = $"{number} \nМестное сопротивление \n id = {Ids.GetValue(section.Element.Id)} \n" +
+        var text = Loc.Format("Aero_AnnotLocalLoss", number, Ids.GetValue(section.Element.Id)) +
                    $"ξ = {section.KMS} \n\n {section.ShortName} \n {section.Description}";
         TextNote.Create(_doc, view.Id, point, text, _styles[3].Id);
     }
@@ -95,7 +97,7 @@ public class AeroWriterRevit
         if (box == null)
             return;
         var point = (box.Max + box.Min) / 2.0;
-        var text = $"{number} \nВентилятор \n id = {Ids.GetValue(section.Element.Id)}";
+        var text = Loc.Format("Aero_AnnotFan", number, Ids.GetValue(section.Element.Id));
         TextNote.Create(_doc, view.Id, point, text, _styles[4].Id);
     }
 }
@@ -121,14 +123,14 @@ public class AeroWriterTxt
             {
                 foreach (var system in _systems)
                 {
-                    writer.WriteLine($"Система: {system.Name}");
+                    writer.WriteLine(Loc.Format("Aero_SystemPrefix", system.Name));
                     if (system.Error)
                     {
-                        writer.WriteLine("  ОШИБКА: " + system.ErrorText);
+                        writer.WriteLine(Loc.Get("Heat_ErrorPrefix") + system.ErrorText);
                         continue;
                     }
-                    writer.WriteLine($"  Потери: {system.LossTotal:F2} Па; норм.: {system.LossNormTotal:F2} Па" +
-                                     (system.SystemType == AeroSystemType.Fire ? $"; подпор: {system.LossFire:F2} Па" : ""));
+                    writer.WriteLine(Loc.Format("Aero_LossesNorm", system.LossTotal, system.LossNormTotal) +
+                                     (system.SystemType == AeroSystemType.Fire ? Loc.Format("Aero_PressurizationSuffix", system.LossFire) : ""));
                     foreach (var path in system.CalculationTree)
                     {
                         foreach (var section in path)
@@ -173,14 +175,14 @@ public class AeroWriterXlsx
             var fileName = Path.Combine(_reportPath, "Аэродинамика_сводная.xlsx");
             using (var workbook = new XLWorkbook())
             {
-                var sheet = workbook.Worksheets.Add("Сводная");
+                var sheet = workbook.Worksheets.Add(Loc.Get("Common_Summary"));
                 var row = 1;
-                sheet.Cell(row, 1).Value = "Система";
-                sheet.Cell(row, 2).Value = "Тип";
-                sheet.Cell(row, 3).Value = "Потери наибольшего пути, Па";
-                sheet.Cell(row, 4).Value = "Потери нормативные, Па";
-                sheet.Cell(row, 5).Value = "Потери подпора, Па";
-                sheet.Cell(row, 6).Value = "Температура, °C";
+                sheet.Cell(row, 1).Value = Loc.Get("Common_System");
+                sheet.Cell(row, 2).Value = Loc.Get("Common_Type");
+                sheet.Cell(row, 3).Value = Loc.Get("Aero_LongestPathLossPa");
+                sheet.Cell(row, 4).Value = Loc.Get("Aero_NormLossesPa");
+                sheet.Cell(row, 5).Value = Loc.Get("Aero_PressurizationLossPa");
+                sheet.Cell(row, 6).Value = Loc.Get("Excel_TemperatureC");
                 row++;
                 foreach (var system in _systems)
                 {
@@ -244,8 +246,8 @@ public class AeroWriterXlsx
         var col = 1;
         foreach (var header in new[]
                  {
-                     "№", "Наименование", "id", "Длина, мм", "Расход, м³/ч", "Скорость, м/с",
-                     "КМС", "Потери на трение, Па", "Местные потери, Па", "Сумма, Па", "Примечание"
+                     "№", Loc.Get("Common_TitleName"), "id", Loc.Get("Excel_LengthMm"), Loc.Get("Excel_FlowM3h"), Loc.Get("Excel_VelocityMs"),
+                     Loc.Get("Common_Zeta"), Loc.Get("Aero_FrictionLossesPa"), Loc.Get("Aero_LocalLossesPa"), Loc.Get("Excel_SumPa"), Loc.Get("Common_Note")
                  })
         {
             sheet.Cell(row, col++).Value = header;

@@ -2,6 +2,8 @@ using System;
 using System.Collections.ObjectModel;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 public class ViewItem
@@ -75,7 +77,7 @@ public class NavisworksViewModel : ViewModelBase
         set => SetProperty(ref _nwcFolder, value);
     }
 
-    private string _status = "Обновите список 3D-видов.";
+    private string _status = Loc.Get("Systems3d_RefreshHint");
     public string Status
     {
         get => _status;
@@ -122,6 +124,6 @@ public class NavisworksViewModel : ViewModelBase
         Views.Clear();
         foreach (var view in views)
             Views.Add(view);
-        Status = $"3D-видов: {Views.Count}. Выберите шаблонный вид.";
+        Status = Loc.Format("Navis_ViewsCountHint", Views.Count);
     }
 }

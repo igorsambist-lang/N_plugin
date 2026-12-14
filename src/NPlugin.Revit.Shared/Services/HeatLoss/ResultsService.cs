@@ -15,6 +15,8 @@ using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -81,7 +83,7 @@ public class ResultsService
             .Select(r => new ProblemItem
             {
                 Kind = ProblemKind.NoSpace,
-                Message = "Помещение без пространства: №" + (r.Number ?? "?") + " «" + (r.Name ?? "") + "»",
+                Message = Loc.Get("Heat_RoomWithoutSpace") + (r.Number ?? "?") + " «" + (r.Name ?? "") + "»",
                 ElementId = r.UniqueId,
                 RoomNumber = r.Number ?? "",
             })
@@ -97,7 +99,7 @@ public class ResultsService
                 .ToList();
             if (_scope.SpaceIds.Count == 0)
             {
-                vm.ApplyBlocked("Нет выделенных пространств — выделите одно или несколько пространств в модели и повторите.");
+                vm.ApplyBlocked(Loc.Get("Heat_NoSelectedSpaces"));
                 vm.SetBusy(false);
                 return;
             }
@@ -110,7 +112,7 @@ public class ResultsService
             _scope.SpaceCount = rooms.Count;
         if (rooms.Count == 0)
         {
-            vm.ApplyBlocked("В выбранной области нет пространств — расчёт не выполняется.");
+            vm.ApplyBlocked(Loc.Get("Heat_NoSpacesInScope"));
             vm.SetBusy(false);
             return;
         }
@@ -120,7 +122,7 @@ public class ResultsService
         if (pending.Count == 0 && _cache.Count > 0)
         {
             vm.ApplySnapshot(FinishSnapshot());
-            vm.SetJournalNote("Изменений нет — таблица актуальна.");
+            vm.SetJournalNote(Loc.Get("Heat_NoChangesTableActual"));
             vm.SetBusy(false);
             return;
         }
@@ -132,7 +134,7 @@ public class ResultsService
         _processed = 0;
         _roomMsSum = 0.0;
         _cancelled = false;
-        vm.StartProgress(_total, "Сбор геометрии");
+        vm.StartProgress(_total, Loc.Get("Heat_GeometryCollection"));
         _runner.Run(ProcessChunk);
     }
 
@@ -180,7 +182,7 @@ public class ResultsService
         var element = ui.ActiveUIDocument?.Document.GetElement(uniqueId);
         if (element == null)
         {
-            _log.Warn("Элемент не найден в активном документе (показ возможен только в модели АР как активной).");
+            _log.Warn(Loc.Get("Clash_ElementNotInActiveDoc"));
             return;
         }
 
@@ -207,13 +209,13 @@ public class ResultsService
             _roomMsSum += watch.Elapsed.TotalMilliseconds;
             var avgMinutes = _roomMsSum / _processed / 1000.0 / 60.0;
             vm.ReportProgress(_processed, _total, room.Number ?? "", room.Name ?? "",
-                result.Segments.Count, avgMinutes, "Классификация и ориентация");
+                result.Segments.Count, avgMinutes, Loc.Get("Heat_ClassificationAndOrientation"));
             processedInChunk++;
         }
 
         if (_cancelled)
         {
-            _log.Warn("Расчёт отменён пользователем на " + _processed + " из " + _total + " помещений.");
+            _log.Warn(Loc.Get("Heat_CalcCancelledAt") + _processed + Loc.Get("Common_Of") + _total + Loc.Get("Heat_RoomsSuffix"));
             WriteJournal(null, cancelled: true);
             vm.ApplyCancelled();
             vm.SetBusy(false);
@@ -259,7 +261,7 @@ public class ResultsService
         }
         catch (Exception ex)
         {
-            _log.Warn("Тепловой расчёт не выполнен: " + ex.Message);
+            _log.Warn(Loc.Get("Heat_ThermalCalcFailed") + ex.Message);
         }
     }
 
@@ -365,8 +367,8 @@ public class ResultsService
 
         _lastSnapshot = snapshot;
         vm.ApplySnapshot(snapshot);
-        vm.SetJournalNote("Загружен сохранённый расчёт от " + snapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
-                          + " («Сохранить и закрыть»).");
+        vm.SetJournalNote(Loc.Get("Heat_SnapshotLoaded") + snapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                          + Loc.Get("Heat_SaveCloseHint"));
     }
 
     /// <summary>Явное сохранение результата («Сохранить и закрыть»).</summary>
@@ -374,12 +376,12 @@ public class ResultsService
     {
         if (_lastSnapshot == null || _lastSnapshot.Rows.Count == 0)
         {
-            vm.SetJournalNote("Сохранять нечего — расчёт ещё не выполнялся.");
+            vm.SetJournalNote(Loc.Get("Heat_NothingToSave"));
             return;
         }
 
         SnapshotStore.Save(_lastSnapshot);
-        vm.SetJournalNote("Результат сохранён (" + _lastSnapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + ").");
+        vm.SetJournalNote(Loc.Get("Heat_ResultSavedOpenParen") + _lastSnapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + ").");
     }
 
     /// <summary>Экспорт таблицы результатов и проблем в Excel (ClosedXML).</summary>
@@ -387,7 +389,7 @@ public class ResultsService
     {
         if (vm.Rows.Count == 0)
         {
-            vm.SetJournalNote("Экспорт невозможен — таблица результатов пуста.");
+            vm.SetJournalNote(Loc.Get("Heat_ExportEmptyTable"));
             return;
         }
 
@@ -403,9 +405,9 @@ public class ResultsService
         {
             using (var workbook = new ClosedXML.Excel.XLWorkbook())
             {
-                var sheet = workbook.Worksheets.Add("Результаты");
+                var sheet = workbook.Worksheets.Add(Loc.Get("Common_Results"));
                 // Структура по эталону (П7): Этаж | № помещ. | Наименование | Конструкция | Тип АР | Класс | Ориент. | A | B | n | F | Примечание (id)
-                var headers = new[] { "Этаж", "№ помещ.", "Наименование помещения", "Конструкция", "Тип", "Тип АР", "Класс", "Ориент.", "A, м", "B, м", "n", "F, м²", "Id элемента" };
+                var headers = new[] { Loc.Get("Common_Level"), Loc.Get("Excel_RoomNumShort"), Loc.Get("Results_RoomName"), Loc.Get("Results_Construction"), Loc.Get("Common_Type"), Loc.Get("Results_FamilyTypeAr"), Loc.Get("Common_Class"), Loc.Get("Results_Orientation"), Loc.Get("Unit_A_M"), Loc.Get("Unit_B_M"), "n", Loc.Get("Unit_F_M2"), Loc.Get("Common_ElementId") };
                 for (var c = 0; c < headers.Length; c++)
                     sheet.Cell(1, c + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(headers[c]);
 
@@ -434,11 +436,11 @@ public class ResultsService
 
                 if (vm.Problems.Count > 0)
                 {
-                    var problems = workbook.Worksheets.Add("Проблемные");
-                    problems.Cell(1, 1).Value = "Тип";
-                    problems.Cell(1, 2).Value = "Описание";
-                    problems.Cell(1, 3).Value = "Помещение";
-                    problems.Cell(1, 4).Value = "Решено";
+                    var problems = workbook.Worksheets.Add(Loc.Get("Common_Problematic"));
+                    problems.Cell(1, 1).Value = Loc.Get("Common_Type");
+                    problems.Cell(1, 2).Value = Loc.Get("Common_Description");
+                    problems.Cell(1, 3).Value = Loc.Get("Common_Room");
+                    problems.Cell(1, 4).Value = Loc.Get("Results_Resolved");
                     for (var i = 0; i < vm.Problems.Count; i++)
                     {
                         problems.Cell(i + 2, 1).Value = vm.Problems[i].Kind.ToString();
@@ -454,8 +456,8 @@ public class ResultsService
                 workbook.SaveAs(dialog.FileName);
             }
 
-            vm.SetJournalNote("Экспортировано в Excel: " + dialog.FileName);
-            if (System.Windows.MessageBox.Show("Экспорт выполнен.\nОткрыть файл?", "N Plugin — Теплопотери",
+            vm.SetJournalNote(Loc.Get("Export_ExportedToExcel") + dialog.FileName);
+            if (System.Windows.MessageBox.Show(Loc.Get("Export_SuccessOpenQuestion"), Loc.Get("Title_HeatLoss"),
                     System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Information)
                 == System.Windows.MessageBoxResult.Yes)
             {
@@ -464,8 +466,8 @@ public class ResultsService
         }
         catch (Exception ex)
         {
-            _log.Warn("Экспорт в Excel не удался: " + ex.Message);
-            vm.SetJournalNote("Экспорт не удался: " + ex.Message);
+            _log.Warn(Loc.Get("Error_ExcelExportFailed") + ex.Message);
+            vm.SetJournalNote(Loc.Get("Error_ExportFailed") + ex.Message);
         }
     }
 
@@ -493,7 +495,7 @@ public class ResultsService
             ((List<ProblemItem>)snapshot.Problems).Add(new ProblemItem
             {
                 Kind = ProblemKind.NoArRoom,
-                Message = "Пространство без помещения АР: №" + (space.Number ?? "?") + " «" + (space.Name ?? "") + "» — в расчёт не включено.",
+                Message = Loc.Get("Heat_SpaceNoArRoom") + (space.Number ?? "?") + " «" + (space.Name ?? "") + Loc.Get("Heat_NotIncludedInCalc"),
                 ElementId = space.UniqueId,
                 RoomNumber = space.Number ?? "",
             });
@@ -547,9 +549,9 @@ public class ResultsService
             .ToList();
 
         if (levels.Count == 0)
-            _log.Warn("Область расчёта: список уровней пуст. Помещений в АР: " + ctx.Rooms.Count
-                      + "; пар room↔space: " + ctx.RoomToSpace.Count
-                      + "; пространств в хосте: " + SpatialCollector.Spaces(ctx.HostDoc).Count);
+            _log.Warn(Loc.Get("Heat_EmptyLevelScope") + ctx.Rooms.Count
+                      + Loc.Get("Heat_RoomSpacePairsSuffix") + ctx.RoomToSpace.Count
+                      + Loc.Get("Heat_SpacesInHostSuffix") + SpatialCollector.Spaces(ctx.HostDoc).Count);
 
         vm.SetScopeOptions(levels, spaces);
     }
@@ -653,11 +655,11 @@ public class ResultsService
                 {
                     var sb = new StringBuilder();
                     sb.AppendLine();
-                    sb.AppendLine("ТЕПЛОПОТЕРИ ПОМЕЩЕНИЙ (СП 50, tн = " + (_profile.DesignTOut ?? -29) + " °C"
-                                  + (_lossesUsedDefaults ? ", R по умолчанию — задать в профиле heatloss.json (TypeThermal)" : "") + ")");
+                    sb.AppendLine(Loc.Get("Excel_HeatLossTitle") + (_profile.DesignTOut ?? -29) + " °C"
+                                  + (_lossesUsedDefaults ? Loc.Get("Heat_DefaultRProfileHint") : "") + ")");
                     foreach (var kv in _lastLosses.LossesByRoom.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
-                        sb.AppendLine("  помещение " + (string.IsNullOrEmpty(kv.Key) ? "?" : kv.Key) + ": " + Math.Round(kv.Value) + " Вт");
-                    sb.AppendLine("  ИТОГО: " + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 3) + " кВт");
+                        sb.AppendLine(Loc.Get("Heat_RoomWord") + (string.IsNullOrEmpty(kv.Key) ? "?" : kv.Key) + ": " + Math.Round(kv.Value) + Loc.Get("Unit_WattSpaced"));
+                    sb.AppendLine(Loc.Get("Calc_Smoke_Total") + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 3) + Loc.Get("Unit_KilowattSpaced"));
                     File.AppendAllText(path, sb.ToString(), Encoding.UTF8);
                 }
                 catch
@@ -669,16 +671,16 @@ public class ResultsService
             if (_profile.Journal.AutoOpen)
                 JournalWriter.TryOpen(path);
 
-            _vm?.SetJournalNote("Журнал: " + path
+            _vm?.SetJournalNote(Loc.Get("Heat_JournalPrefix") + path
                 + (_lastLosses != null && _lastLosses.HasCalculation
-                    ? " | Σ теплопотери " + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 2) + " кВт"
-                      + (_lossesUsedDefaults ? " (R по умолчанию)" : string.Empty)
+                    ? Loc.Get("Heat_SumLossesSuffix") + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 2) + Loc.Get("Unit_KilowattSpaced")
+                      + (_lossesUsedDefaults ? Loc.Get("Heat_DefaultRSuffix") : string.Empty)
                     : string.Empty));
         }
         catch (Exception ex)
         {
-            _log.Warn("Не удалось записать журнал: " + ex.Message);
-            _vm?.SetJournalNote("Журнал не записан: " + ex.Message);
+            _log.Warn(Loc.Get("Heat_CannotWriteJournal") + ex.Message);
+            _vm?.SetJournalNote(Loc.Get("Heat_JournalNotWritten") + ex.Message);
         }
     }
 }

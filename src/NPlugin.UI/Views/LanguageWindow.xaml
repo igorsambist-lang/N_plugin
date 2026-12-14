@@ -1,0 +1,63 @@
+<infra:NPluginWindow x:Class="NPlugin.UI.Views.LanguageWindow"
+                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+                     Title="{infra:Tr Language_Title}" Width="420" Height="470"
+                     WindowStartupLocation="CenterScreen" ResizeMode="NoResize">
+    <infra:NPluginWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </infra:NPluginWindow.Resources>
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="{infra:Tr Language_Subtitle}" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10" />
+
+        <ListBox Grid.Row="1" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption}" Margin="0,0,0,10">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <RadioButton GroupName="UiLanguage" IsChecked="{Binding IsSelected, Mode=OneWay}" Margin="2">
+                        <RadioButton.Template>
+                            <ControlTemplate TargetType="RadioButton">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="Circle" Width="17" Height="17" CornerRadius="8.5"
+                                            BorderBrush="#B4C2D4" BorderThickness="1.5"
+                                            Background="{StaticResource NPluginCardBgBrush}" VerticalAlignment="Top" Margin="0,2,0,0">
+                                        <Ellipse x:Name="Dot" Width="9" Height="9" Fill="{StaticResource NPluginAccentGradient}"
+                                                 Visibility="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BoolToVis}}" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Subtitle}" Style="{StaticResource NPluginMutedText}" FontSize="11.5" Margin="0,1,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="Circle" Property="BorderBrush" Value="{StaticResource NPluginAccentBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </RadioButton.Template>
+                    </RadioButton>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <Border Grid.Row="2" Style="{StaticResource NPluginCard}" Background="{StaticResource NPluginWindowBgBrush}" Padding="10,8" Margin="0,0,0,12">
+            <TextBlock Text="{Binding RestartNote}" Style="{StaticResource NPluginMutedText}" FontSize="11.5" />
+        </Border>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="{infra:Tr Common_Cancel}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Common_Apply}" Click="OkClick" Padding="18,5" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</infra:NPluginWindow>

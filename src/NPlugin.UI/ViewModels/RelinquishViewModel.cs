@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 public class RelinquishViewModel : ViewModelBase
@@ -17,7 +19,7 @@ public class RelinquishViewModel : ViewModelBase
         set => SetProperty(ref _selectedModel, value);
     }
 
-    private string _status = "Добавьте центральные модели, рабочие наборы которых нужно освободить.";
+    private string _status = Loc.Get("Relinquish_EmptyHint");
     public string Status
     {
         get => _status;
@@ -53,9 +55,9 @@ public class RelinquishViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "Модели Revit (*.rvt)|*.rvt",
+            Filter = Loc.Get("Dialog_FilterRvt"),
             Multiselect = true,
-            Title = "Выберите центральные модели"
+            Title = Loc.Get("Relinquish_PickModelsTitle")
         };
         if (dialog.ShowDialog() != true)
             return;
@@ -67,7 +69,7 @@ public class RelinquishViewModel : ViewModelBase
             Models.Add(new ModelRow { Path = file });
         }
 
-        Status = $"Моделей: {Models.Count}.";
+        Status = Loc.Format("Export_ModelsCount", Models.Count);
     }
 
     public ModelRow FindRow(string path)

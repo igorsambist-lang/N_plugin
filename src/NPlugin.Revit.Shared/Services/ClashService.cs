@@ -9,6 +9,8 @@ using NPlugin.Core;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public class ClashService
@@ -35,15 +37,15 @@ public class ClashService
     {
         return new[]
         {
-            new CategoryItem { Id = (int)BuiltInCategory.OST_DuctCurves, Name = "Воздуховоды" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_PipeCurves, Name = "Трубы" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_CableTray, Name = "Кабельные лотки" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_Conduit, Name = "Кабельные трубы (conduit)" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_StructuralFraming, Name = "Несущий каркас" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_StructuralColumns, Name = "Несущие колонки" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_Floors, Name = "Перекрытия" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_Walls, Name = "Стены" },
-            new CategoryItem { Id = (int)BuiltInCategory.OST_Ceilings, Name = "Потолки" }
+            new CategoryItem { Id = (int)BuiltInCategory.OST_DuctCurves, Name = Loc.Get("Category_Ducts") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_PipeCurves, Name = Loc.Get("Category_Pipes") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_CableTray, Name = Loc.Get("Category_CableTrays") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_Conduit, Name = Loc.Get("Category_Conduits") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_StructuralFraming, Name = Loc.Get("Category_StructuralFraming") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_StructuralColumns, Name = Loc.Get("Category_StructuralColumns") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_Floors, Name = Loc.Get("Category_Floors") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_Walls, Name = Loc.Get("Category_Walls") },
+            new CategoryItem { Id = (int)BuiltInCategory.OST_Ceilings, Name = Loc.Get("Category_Ceilings") }
         };
     }
 
@@ -52,7 +54,7 @@ public class ClashService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
@@ -62,7 +64,7 @@ public class ClashService
         var elementsB = Collect(doc, categoryB);
         if (elementsA.Count == 0 || elementsB.Count == 0)
         {
-            vm.Status = "Элементы выбранных категорий не найдены.";
+            vm.Status = Loc.Get("Clash_NoElementsInCategories");
             return;
         }
 
@@ -76,7 +78,7 @@ public class ClashService
                 done++;
                 if (done % 5 == 0)
                 {
-                    vm.ReportProgress(done, elementsA.Count, $"Проверка {done} из {elementsA.Count}...");
+                    vm.ReportProgress(done, elementsA.Count, Loc.Format("Clash_CheckProgress", done, elementsA.Count));
                     if (vm.CancelRequested)
                         break;
                 }
@@ -110,8 +112,8 @@ public class ClashService
 
                     rows.Add(new ClashRow
                     {
-                        TestName = "Расчёт в Revit",
-                        ClashName = "Пересечение " + (rows.Count + 1),
+                        TestName = Loc.Get("Clash_TabRevit"),
+                        ClashName = Loc.Get("Clash_SectionBoxPrefix") + (rows.Count + 1),
                         ClashStatus = "new",
                         AId = Ids.GetValue(elementA.Id),
                         BId = Ids.GetValue(elementB.Id),
@@ -128,7 +130,7 @@ public class ClashService
 
             vm.SetClashes(rows);
             if (vm.CancelRequested)
-                vm.Status = $"Отменено. Найдено пересечений: {rows.Count}.";
+                vm.Status = Loc.Format("Clash_CancelledCount", rows.Count);
         }
         finally
         {
@@ -164,8 +166,8 @@ public class ClashService
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show("Не удалось выбрать элементы: " + ex.Message,
-                "N Plugin — Пересечения", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(Loc.Get("Error_CannotSelectElements") + ex.Message,
+                Loc.Get("Tx_Clash"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
         }
     }
 
@@ -187,10 +189,10 @@ public class ClashService
 
             var familyType = ViewUtils.Get3dViewFamilyType(doc);
             if (familyType == null)
-                throw new InvalidOperationException("В модели нет типа 3D-вида.");
+                throw new InvalidOperationException(Loc.Get("Systems3d_No3dViewType"));
 
             View3D view;
-            using (var tx = new Transaction(doc, "N Plugin: рамка пересечения"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_ClashSectionBox")))
             {
                 tx.Start();
                 view = new FilteredElementCollector(doc)
@@ -204,7 +206,7 @@ public class ClashService
 
                 var box = UnionHostBoundingBox(resolved) ?? PointBoundingBox(row);
                 if (box == null)
-                    throw new InvalidOperationException("Не удалось получить геометрию элементов или точку пересечения.");
+                    throw new InvalidOperationException(Loc.Get("Clash_CannotGetGeometry"));
                 view.SetSectionBox(box);
                 tx.Commit();
             }
@@ -220,8 +222,8 @@ public class ClashService
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show("Не удалось построить вид пересечения: " + ex.Message,
-                "N Plugin — Пересечения", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(Loc.Get("Clash_CannotBuildView") + ex.Message,
+                Loc.Get("Tx_Clash"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
         }
     }
 
@@ -393,8 +395,8 @@ public class ClashService
 
     private static string UnresolvedMessage(ClashRow row)
     {
-        return $"Элементы {row.AId} ({row.AModel}) и {row.BId} ({row.BModel}) не найдены. " +
-               "Откройте модель и загрузите связи, из которых был создан NWC.";
+        return Loc.Format("Clash_ElementsNotFound", row.AId, row.AModel, row.BId, row.BModel) +
+               Loc.Get("Export_OpenLinksHint");
     }
 
     private static void ExportExcel(ClashViewModel vm, IEnumerable<ClashRow> rows)
@@ -407,7 +409,7 @@ public class ClashService
         {
             Filter = "Excel (*.xlsx)|*.xlsx",
             FileName = "Clashes_" + DateTime.Now.ToString("yyyy-MM-dd") + ".xlsx",
-            Title = "Сохранить отчёт"
+            Title = Loc.Get("Common_SaveReport")
         };
         if (dialog.ShowDialog() != true)
             return;
@@ -415,12 +417,12 @@ public class ClashService
         try
         {
             using var workbook = new XLWorkbook();
-            var worksheet = workbook.Worksheets.Add("Пересечения");
+            var worksheet = workbook.Worksheets.Add(Loc.Get("Common_Clashes"));
             var headers = new[]
             {
-                "Проверка", "Конфликт", "Статус", "Группа", "Описание",
-                "ID A", "Элемент A", "Модель A", "Система A",
-                "ID B", "Элемент B", "Модель B", "Система B", "Уровень"
+                Loc.Get("Clash_Test"), Loc.Get("Clash_Conflict"), Loc.Get("Common_Status"), Loc.Get("Common_Group"), Loc.Get("Common_Description"),
+                "ID A", Loc.Get("Clash_ElementA"), Loc.Get("Clash_ModelA"), Loc.Get("Aero_SystemA"),
+                "ID B", Loc.Get("Clash_ElementB"), Loc.Get("Clash_ModelB"), Loc.Get("Aero_SystemB"), Loc.Get("Common_LevelSingular")
             };
             for (var i = 0; i < headers.Length; i++)
                 worksheet.Cell(1, i + 1).Value = headers[i];
@@ -441,11 +443,11 @@ public class ClashService
 
             worksheet.Columns().AdjustToContents();
             workbook.SaveAs(dialog.FileName);
-            vm.Status = "Отчёт сохранён: " + dialog.FileName;
+            vm.Status = Loc.Get("Common_ReportSaved") + dialog.FileName;
         }
         catch (Exception ex)
         {
-            vm.Status = "Ошибка экспорта Excel: " + ex.Message;
+            vm.Status = Loc.Get("Error_ExcelExport") + ex.Message;
         }
     }
 }

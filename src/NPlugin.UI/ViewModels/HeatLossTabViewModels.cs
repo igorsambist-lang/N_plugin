@@ -9,6 +9,8 @@ using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.UI.Infrastructure;
 using NPlugin.UI.Views.HeatLoss;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 /// <summary>Строка экспликации: обёртка над доменной моделью; правки сразу уходят в модель через событие.</summary>
@@ -78,7 +80,7 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
 {
     private readonly HeatLossProfile _profile;
 
-    public string Title => "Экспликация помещений";
+    public string Title => Loc.Get("Heat_TabExplication");
 
     /// <summary>Родительский оркестратор (обновляет доступность вкладок после синхронизации).</summary>
     public HeatLossViewModel Owner { get; set; }
@@ -107,7 +109,7 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
     /// <summary>Уровни для выпадающего фильтра (без повторов).</summary>
     public ObservableCollection<string> LevelFilterOptions { get; } = new ObservableCollection<string>();
 
-    private string _rowsCounter = "Строк: 0";
+    private string _rowsCounter = Loc.Get("Common_RowsZero");
     public string RowsCounter
     {
         get => _rowsCounter;
@@ -119,7 +121,7 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
     /// <summary>Маппинг колонок на параметры категории «Пространство» (ТЗ п. 3.4.2).</summary>
     public ParameterMapping Mapping => _profile.Mapping;
 
-    private string _modelLabel = "модель не выбрана";
+    private string _modelLabel = Loc.Get("Heat_ModelNotSelected");
     public string ModelLabel
     {
         get => _modelLabel;
@@ -171,8 +173,8 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
     }
 
     public string SetupText => HasSpaces
-        ? "Помещений без пространства: " + RoomsWithoutSpaces + " — разместите недостающие автоматически."
-        : "В модели нет пространств (Spaces).";
+        ? Loc.Get("Heat_RoomsWithoutSpacePrefix") + RoomsWithoutSpaces + Loc.Get("Heat_PlaceMissingHint")
+        : Loc.Get("Heat_NoSpacesInModel");
 
     private bool _busy;
     public bool Busy
@@ -386,7 +388,7 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
         var visible = 0;
         foreach (var _ in RoomsView)
             visible++;
-        RowsCounter = "Строк: " + visible + " из " + Rooms.Count;
+        RowsCounter = Loc.Get("Common_RowsPrefix") + visible + Loc.Get("Common_Of") + Rooms.Count;
     }
 
     private bool FilterRoom(object item)
@@ -425,7 +427,7 @@ public class ConstructionsViewModel : ViewModelBase, IHeatLossTab
 {
     private readonly HeatLossProfile _profile;
 
-    public string Title => "Конструкции";
+    public string Title => Loc.Get("Heat_TabConstructions");
 
     /// <summary>Родительский оркестратор.</summary>
     public HeatLossViewModel Owner { get; set; }
@@ -511,7 +513,7 @@ public class ConstructionsViewModel : ViewModelBase, IHeatLossTab
         }, _ => !Busy);
         AddTypeCommand = new RelayCommand(_ =>
         {
-            var def = new ConstructionTypeDef { Code = SuggestCode(), Name = "Новый тип", Approved = true };
+            var def = new ConstructionTypeDef { Code = SuggestCode(), Name = Loc.Get("Constructions_NewType"), Approved = true };
             _profile.ConstructionTypes.Add(def);
             Types.Add(def);
         }, _ => !Busy);
@@ -552,10 +554,10 @@ public class ConstructionsViewModel : ViewModelBase, IHeatLossTab
     /// <summary>Результат предпросмотра сбора.</summary>
     public void SetPreview(int segmentCount, IReadOnlyDictionary<string, int> unapproved)
     {
-        var text = "Собрано конструкций (утверждённые типы): " + segmentCount;
+        var text = Loc.Get("Heat_CollectedApprovedTypes") + segmentCount;
         if (unapproved.Count > 0)
         {
-            text += "; неутверждённые типы не участвуют в расчёте: "
+            text += Loc.Get("Heat_UnapprovedExcludedSuffix")
                     + string.Join(", ", unapproved.Select(u => u.Key + " (" + u.Value + ")"));
         }
 
@@ -640,7 +642,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
 {
     private readonly HeatLossProfile _profile;
 
-    public string Title => "Теплопотери";
+    public string Title => Loc.Get("Title_HeatLoss_2");
 
     public HeatLossViewModel Owner { get; set; }
 
@@ -810,7 +812,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     /// <summary>Уровни для выпадающего фильтра (без повторов).</summary>
     public ObservableCollection<string> LevelFilterOptions { get; } = new ObservableCollection<string>();
 
-    private string _rowsCounter = "Строк: 0";
+    private string _rowsCounter = Loc.Get("Common_RowsZero");
     public string RowsCounter
     {
         get => _rowsCounter;
@@ -979,13 +981,13 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         switch (ScopeKind)
         {
             case AnalysisScopeKind.WholeModel:
-                ScopePreview = "Пространств в области: " + Spaces.Count;
+                ScopePreview = Loc.Get("Heat_SpacesInScopePrefix") + Spaces.Count;
                 break;
             case AnalysisScopeKind.Level:
-                ScopePreview = SelectedLevel == null ? "Уровень не выбран" : "Пространств на уровне: " + SelectedLevel.SpaceCount;
+                ScopePreview = SelectedLevel == null ? Loc.Get("Heat_LevelNotSelected") : Loc.Get("Heat_SpacesOnLevelPrefix") + SelectedLevel.SpaceCount;
                 break;
             default:
-                ScopePreview = SelectedSpace == null ? "Пространство не выбрано" : "Выбрано: " + SelectedSpace.Label;
+                ScopePreview = SelectedSpace == null ? Loc.Get("Heat_SpaceNotSelected") : Loc.Get("Common_SelectedPrefix") + SelectedSpace.Label;
                 break;
         }
     }
@@ -995,19 +997,19 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         CancelRequested = false;
         ShowProgress = true;
         GlobalProgress = 0;
-        GlobalText = "0 из " + total + " — " + stage;
+        GlobalText = Loc.Get("Common_ZeroOf") + total + " — " + stage;
         LocalProgress = 0;
         LocalText = "—";
-        StatusNote = "Выполняется расчёт…";
+        StatusNote = Loc.Get("Status_Calculating");
     }
 
     public void ReportProgress(int done, int total, string roomNumber, string roomName, int constructions, double avgMinutes, string stage)
     {
         GlobalProgress = total == 0 ? 0 : done * 100 / total;
-        GlobalText = done + " из " + total + " — " + stage;
+        GlobalText = done + Loc.Get("Common_Of") + total + " — " + stage;
         LocalProgress = 100;
-        LocalText = "Помещение №" + roomNumber + " «" + roomName + "»: конструкций " + constructions
-                    + "; ср. " + avgMinutes.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " мин/помещение";
+        LocalText = Loc.Get("Common_RoomNumPrefix") + roomNumber + " «" + roomName + Loc.Get("Heat_ConstructionsOpenParen") + constructions
+                    + Loc.Get("Common_AvgSuffix") + avgMinutes.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + Loc.Get("Unit_MinPerRoom");
     }
 
     public void ApplySnapshot(AnalysisSnapshot snapshot)
@@ -1029,7 +1031,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
 
         UnapprovedItems.Clear();
         foreach (var item in snapshot.UnapprovedTypes)
-            UnapprovedItems.Add(item.Key + " (" + item.Value + ") — не участвует в расчёте и анализе");
+            UnapprovedItems.Add(item.Key + " (" + item.Value + Loc.Get("Heat_NotInAnalysisSuffix"));
         OnPropertyChanged(nameof(ShowUnapproved));
 
         Problems.Clear();
@@ -1038,9 +1040,9 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
 
         ShowProgress = false;
         SummarySeverity = snapshot.Summary.Severity;
-        SummaryText = "Пространств " + snapshot.Summary.SpacesDone + "/" + snapshot.Summary.SpacesTotal
-                      + "; конструкций " + snapshot.Summary.ConstructionsDone + "; проблем " + snapshot.Summary.ProblemsCount;
-        StatusNote = snapshot.Summary.Cancelled ? "Расчёт отменён." : "Расчёт завершён.";
+        SummaryText = Loc.Get("Common_SpacesPrefix") + snapshot.Summary.SpacesDone + "/" + snapshot.Summary.SpacesTotal
+                      + Loc.Get("Heat_ConstructionsCountSuffix") + snapshot.Summary.ConstructionsDone + Loc.Get("Heat_ProblemsSuffix") + snapshot.Summary.ProblemsCount;
+        StatusNote = snapshot.Summary.Cancelled ? Loc.Get("Heat_CalcCancelled") : Loc.Get("Heat_CalcFinished");
         UpdateCounter();
         RefreshSummary();
         Owner?.MarkRecalculated();
@@ -1050,14 +1052,14 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     {
         ShowProgress = false;
         SummarySeverity = 2;
-        SummaryText = "Расчёт заблокирован";
+        SummaryText = Loc.Get("Heat_CalcBlocked");
         StatusNote = reason;
     }
 
     public void ApplyCancelled()
     {
         ShowProgress = false;
-        StatusNote = "Расчёт отменён пользователем — частичные результаты отброшены.";
+        StatusNote = Loc.Get("Heat_CalcCancelledPartial");
     }
 
     public void RefreshSummary()
@@ -1068,8 +1070,8 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
 
         var unresolved = Problems.Count(p => !p.Resolved);
         SummarySeverity = _snapshot.Summary.HasErrors ? 2 : unresolved > 0 ? 1 : 0;
-        SummaryText = "Пространств " + _snapshot.Summary.SpacesDone + "/" + _snapshot.Summary.SpacesTotal
-                      + "; конструкций " + _snapshot.Summary.ConstructionsDone + "; проблем " + unresolved;
+        SummaryText = Loc.Get("Common_SpacesPrefix") + _snapshot.Summary.SpacesDone + "/" + _snapshot.Summary.SpacesTotal
+                      + Loc.Get("Heat_ConstructionsCountSuffix") + _snapshot.Summary.ConstructionsDone + Loc.Get("Heat_ProblemsSuffix") + unresolved;
     }
 
     public void SetJournalNote(string note)
@@ -1111,7 +1113,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     {
         return string.IsNullOrWhiteSpace(filter)
                || value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture).IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0
-               || value.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture).IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+               || value.ToString("0.###", Loc.Culture).IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private static bool Matches(int value, string filter)
@@ -1124,6 +1126,6 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         var visible = 0;
         foreach (var _ in RowsView)
             visible++;
-        RowsCounter = "Строк: " + visible + " из " + Rows.Count;
+        RowsCounter = Loc.Get("Common_RowsPrefix") + visible + Loc.Get("Common_Of") + Rows.Count;
     }
 }

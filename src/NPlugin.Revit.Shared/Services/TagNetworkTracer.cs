@@ -8,6 +8,8 @@ using Autodesk.Revit.DB.Plumbing;
 using NPlugin.Core;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -56,7 +58,7 @@ public static class TagNetworkTracer
                 var symbolId = group.ResolveSymbol(group.SelectedTagTypeId);
                 if (symbolId == null)
                 {
-                    Log.Error("TagSolver: воздуховоды «" + group.Name + "»: нет типа марки");
+                    Log.Error("TagSolver: воздуховоды «" + group.Name + Loc.Get("Tag_NoTagTypeSuffix"));
                     continue;
                 }
                 // Не объединяем сегменты через фитинги: маркировка ведётся

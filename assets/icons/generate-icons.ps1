@@ -149,6 +149,38 @@ $glyphs = @{
         $w3.AddLine(3, 17, 9, 17); $w3.AddArc(6.5, 17, 5, 5, 270, 270)
         $g.DrawPath($pen, $w3); $w3.Dispose()
     }
+    'general' = {
+        param($g, $pen, $brush)
+        $paper = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(0xFF, 0xEA, 0xF5, 0xFF))
+        foreach ($y in @(6.5, 12, 17.5)) { $g.DrawLine($pen, 3.5, $y, 20.5, $y) }
+        foreach ($k in @(@(9, 6.5), @(15.5, 12), @(7.5, 17.5))) {
+            $g.FillEllipse($paper, $k[0] - 2.1, $k[1] - 2.1, 4.2, 4.2)
+            $g.DrawEllipse($pen, $k[0] - 2.1, $k[1] - 2.1, 4.2, 4.2)
+        }
+        $paper.Dispose()
+    }
+    'model' = {
+        param($g, $pen, $brush)
+        $cube = New-Object System.Drawing.Drawing2D.GraphicsPath
+        Add-Poly $cube @(12,2, 20.5,6.5, 20.5,15.5, 12,20, 3.5,15.5, 3.5,6.5) $true
+        $g.DrawPath($pen, $cube); $cube.Dispose()
+        $g.DrawLines($pen, @((New-Object System.Drawing.PointF(3.5,6.5)), (New-Object System.Drawing.PointF(12,11)), (New-Object System.Drawing.PointF(20.5,6.5))))
+        $g.DrawLine($pen, 12, 11, 12, 20)
+        $g.DrawLine($pen, 7.75, 8.75, 7.75, 17.75)
+        $g.DrawLine($pen, 16.25, 8.75, 16.25, 17.75)
+    }
+    'language' = {
+        param($g, $pen, $brush)
+        $g.DrawEllipse($pen, 3, 3, 18, 18)
+        $g.DrawEllipse($pen, 7.5, 3, 9, 18)
+        $g.DrawLine($pen, 3.5, 12, 20.5, 12)
+        $arcN = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $arcN.AddArc(4.6, 5.2, 14.8, 5.6, 200, 140)
+        $g.DrawPath($pen, $arcN); $arcN.Dispose()
+        $arcS = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $arcS.AddArc(4.6, 13.2, 14.8, 5.6, 20, 140)
+        $g.DrawPath($pen, $arcS); $arcS.Dispose()
+    }
 }
 
 function Render-Icon([string]$name, [int]$size, [string]$outPath) {

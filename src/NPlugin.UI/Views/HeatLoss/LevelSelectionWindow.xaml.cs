@@ -2,6 +2,8 @@ using System.Linq;
 using System.Windows;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.Views.HeatLoss;
 
 public partial class LevelSelectionWindow : NPluginWindow
@@ -17,7 +19,7 @@ public partial class LevelSelectionWindow : NPluginWindow
         var vm = (ViewModels.LevelSelectionViewModel)DataContext;
         if (!vm.Levels.Any(l => l.IsSelected))
         {
-            MessageBox.Show(this, "Выберите хотя бы один уровень.", "N Plugin", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, Loc.Get("Heat_SelectAtLeastOneLevel"), "N Plugin", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 

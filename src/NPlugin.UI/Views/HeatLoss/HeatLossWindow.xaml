@@ -4,7 +4,7 @@
         xmlns:vm="clr-namespace:NPlugin.UI.ViewModels"
         xmlns:heat="clr-namespace:NPlugin.UI.Views.HeatLoss"
         xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-        Title="N Plugin — Теплопотери" Width="1200" Height="820" MinWidth="980" MinHeight="680"
+        Title="{infra:Tr Title_HeatLoss}" Width="1200" Height="820" MinWidth="980" MinHeight="680"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
     <infra:NPluginWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -87,11 +87,11 @@
                     Background="#1AFF9F0A" CornerRadius="8" Padding="10,5"
                     Visibility="{Binding ShowRecalcIndicator, Converter={StaticResource BoolToVis}}">
                 <TextBlock Foreground="#FFC47D00" FontWeight="SemiBold" FontSize="12"
-                           Text="Данные изменены — требуется пересчёт" />
+                           Text="{infra:Tr HeatLoss_RecalcRequired}" />
             </Border>
 
-            <Button Grid.Column="1" Content="Назад" Command="{Binding GoBackCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
-            <Button Grid.Column="2" Content="Далее" Command="{Binding GoNextCommand}" Padding="20,5" IsDefault="True"
+            <Button Grid.Column="1" Content="{infra:Tr Common_Back}" Command="{Binding GoBackCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
+            <Button Grid.Column="2" Content="{infra:Tr Common_Next}" Command="{Binding GoNextCommand}" Padding="20,5" IsDefault="True"
                     Visibility="{Binding ShowNextButton, Converter={StaticResource BoolToVis}}" />
         </Grid>
     </Grid>

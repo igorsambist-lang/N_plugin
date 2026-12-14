@@ -15,6 +15,7 @@ public static class Paths
     public static string PluginDir => Path.Combine(BaseDir, "plugin");
     public static string LogsDir => Path.Combine(BaseDir, "logs");
     public static string ConfigPath => Path.Combine(BaseDir, "updater.config.json");
+    public static string LanguageConfigPath => Path.Combine(BaseDir, "language.json");
     public static string VersionPath => Path.Combine(BaseDir, "version.json");
     public static string ModelExportJobsPath => Path.Combine(BaseDir, "model-export-jobs.json");
     public static string ModelExportSchedulerScriptPath => Path.Combine(BaseDir, "schedule-model-export.ps1");

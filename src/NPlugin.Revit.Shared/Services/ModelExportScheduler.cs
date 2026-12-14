@@ -7,6 +7,8 @@ using Autodesk.Revit.UI;
 using NPlugin.Core;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public static class ModelExportScheduler
@@ -16,12 +18,12 @@ public static class ModelExportScheduler
     public static void Schedule(UIApplication ui, ModelExportProjectSettings project)
     {
         if (project.ScheduledAt <= DateTime.Now)
-            throw new InvalidOperationException("Выберите дату и время в будущем для проекта «" + project.Name + "».");
+            throw new InvalidOperationException(Loc.Get("Export_PickFutureDate") + project.Name + "».");
         if (string.IsNullOrWhiteSpace(project.Id))
             project.Id = Guid.NewGuid().ToString("N");
         project.RevitVersion = ui.Application.VersionNumber;
         project.LastStartedAt = null;
-        project.LastStatus = "Запланировано на " + project.ScheduledAt.ToString("dd.MM.yyyy HH:mm");
+        project.LastStatus = Loc.Get("Export_ScheduledOnPrefix") + project.ScheduledAt.ToString("dd.MM.yyyy HH:mm");
 
         lock (Gate)
         {
@@ -53,7 +55,7 @@ public static class ModelExportScheduler
         }
         catch (Exception ex)
         {
-            Log.Warn("Не удалось прочитать задания экспорта: " + ex.Message);
+            Log.Warn(Loc.Get("Export_CannotReadJobs") + ex.Message);
             return new List<ModelExportProjectSettings>();
         }
     }
@@ -91,7 +93,7 @@ public static class ModelExportScheduler
         }
         catch (Exception ex)
         {
-            Log.Warn("Не удалось удалить задание планировщика: " + ex.Message);
+            Log.Warn(Loc.Get("Export_CannotDeleteScheduledTask") + ex.Message);
         }
     }
 
@@ -120,14 +122,14 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Fo
         using (var process = Process.Start(start))
         {
             if (process == null)
-                throw new InvalidOperationException("Не удалось запустить Планировщик заданий Windows.");
+                throw new InvalidOperationException(Loc.Get("Error_CannotStartScheduler"));
             if (!process.WaitForExit(30000))
             {
                 process.Kill();
-                throw new TimeoutException("Планировщик заданий Windows не ответил за 30 секунд.");
+                throw new TimeoutException(Loc.Get("Error_SchedulerTimeout"));
             }
             if (process.ExitCode != 0)
-                throw new InvalidOperationException("Планировщик заданий Windows: " + process.StandardError.ReadToEnd());
+                throw new InvalidOperationException(Loc.Get("Common_SchedulerPrefix") + process.StandardError.ReadToEnd());
         }
     }
 

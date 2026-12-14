@@ -2,7 +2,7 @@
                      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-                     Title="Перенос имён и номеров в пространства" Width="540" Height="580"
+                     Title="{infra:Tr SpaceTransfer_Title}" Width="540" Height="580"
                      WindowStartupLocation="CenterScreen" ResizeMode="CanResize" MinWidth="480" MinHeight="500">
     <infra:NPluginWindow.Resources>
         <infra:EnumToBoolConverter x:Key="EnumToBool" />
@@ -18,22 +18,22 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
-                   Text="Переносит имя и номер из помещений в соответствующие пространства (аналог системного «Именование пространств»). Пространства без соответствующего помещения и пространства с избыточной площадью удаляются автоматически." />
+                   Text="{infra:Tr SpaceTransfer_Description}" />
 
-        <GroupBox Grid.Row="1" Header="Параметры переноса" Margin="0,0,0,10">
+        <GroupBox Grid.Row="1" Header="{infra:Tr SpaceTransfer_ParamsGroup}" Margin="0,0,0,10">
             <StackPanel>
-                <RadioButton GroupName="TransferMode" Content="Имена и номера"
+                <RadioButton GroupName="TransferMode" Content="{infra:Tr SpaceTransfer_NamesAndNumbers}"
                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=NamesAndNumbers}" Margin="0,2" />
-                <RadioButton GroupName="TransferMode" Content="Только имена"
+                <RadioButton GroupName="TransferMode" Content="{infra:Tr SpaceTransfer_NamesOnly}"
                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=NamesOnly}" Margin="0,2" />
-                <RadioButton GroupName="TransferMode" Content="Только номера"
+                <RadioButton GroupName="TransferMode" Content="{infra:Tr SpaceTransfer_NumbersOnly}"
                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=NumbersOnly}" Margin="0,2" />
             </StackPanel>
         </GroupBox>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
-            <RadioButton GroupName="TransferLevels" Content="Все уровни" IsChecked="{Binding UseAllLevels}" Margin="0,0,16,0" />
-            <RadioButton GroupName="TransferLevels" Content="Определённые уровни" IsChecked="{Binding UseAllLevels, Converter={StaticResource BoolInvert}}" />
+            <RadioButton GroupName="TransferLevels" Content="{infra:Tr SpaceTransfer_AllLevels}" IsChecked="{Binding UseAllLevels}" Margin="0,0,16,0" />
+            <RadioButton GroupName="TransferLevels" Content="{infra:Tr SpaceTransfer_SelectedLevels}" IsChecked="{Binding UseAllLevels, Converter={StaticResource BoolInvert}}" />
         </StackPanel>
 
         <Border Grid.Row="3" Style="{StaticResource NPluginCard}" Padding="6"
@@ -51,15 +51,15 @@
                     </ListView.ItemTemplate>
                 </ListView>
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="4,6,4,4">
-                    <Button Content="Выделить всё" Command="{Binding SelectAllCommand}" Margin="0,0,8,0" />
-                    <Button Content="Снять выделение" Command="{Binding SelectNoneCommand}" />
+                    <Button Content="{infra:Tr Common_SelectAll}" Command="{Binding SelectAllCommand}" Margin="0,0,8,0" />
+                    <Button Content="{infra:Tr Common_SelectNone}" Command="{Binding SelectNoneCommand}" />
                 </StackPanel>
             </Grid>
         </Border>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button Content="Отмена" IsCancel="True" Margin="0,0,8,0" />
-            <Button Content="Выполнить" Click="OkClick" Padding="18,5" IsDefault="True" />
+            <Button Content="{infra:Tr Common_Cancel}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Common_Execute}" Click="OkClick" Padding="18,5" IsDefault="True" />
         </StackPanel>
     </Grid>
 </infra:NPluginWindow>

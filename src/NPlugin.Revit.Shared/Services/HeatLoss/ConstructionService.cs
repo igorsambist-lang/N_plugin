@@ -8,6 +8,8 @@ using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>
@@ -42,12 +44,12 @@ public class ConstructionService
             var assigned = RefreshTypes(ui);
             if (assigned == null)
             {
-                System.Windows.MessageBox.Show("Модель АР не найдена. Откройте документ и выберите модель.", "N Plugin — Теплопотери");
+                System.Windows.MessageBox.Show(Loc.Get("Heat_ArModelNotFoundOpen"), Loc.Get("Title_HeatLoss"));
                 return;
             }
 
             vm.ReplaceTypes(assigned);
-            _log.Warn("Автоанализ конструкций: типов найдено " + assigned.Count + ", назначено кодов " + assigned.Count + ".");
+            _log.Warn(Loc.Get("Heat_AutoAnalysisFound") + assigned.Count + Loc.Get("Heat_CodesAssignedSuffix") + assigned.Count + ".");
         }
         finally
         {

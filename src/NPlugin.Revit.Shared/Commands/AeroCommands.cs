@@ -13,6 +13,8 @@ using NPlugin.Services.Aerodynamics;
 using NPlugin.UI.ViewModels;
 using NPlugin.UI.Views;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Commands;
 
 /// <summary>
@@ -55,7 +57,7 @@ public static class AeroParameterService
             app.SharedParametersFilename = tempFile;
             var definitionFile = app.OpenSharedParameterFile();
             if (definitionFile == null)
-                throw new InvalidOperationException("Не удалось открыть временный файл общих параметров.");
+                throw new InvalidOperationException(Loc.Get("Error_CannotOpenSharedParamFile"));
 
             var group = definitionFile.Groups.get_Item(GroupName)
                 ?? definitionFile.Groups.Create(GroupName);
@@ -127,7 +129,7 @@ public class AeroAddParametersCommand : IExternalCommand
 
         try
         {
-            using (var tx = new Transaction(doc, "N Plugin: аэродинамика — параметры"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_AeroParams")))
             {
                 tx.Start();
                 AeroParameterService.EnsureParameters(uiApp);
@@ -140,7 +142,7 @@ public class AeroAddParametersCommand : IExternalCommand
         catch (Exception ex)
         {
             Log.Error("AeroAddParameters: " + ex);
-            TaskDialog.Show("N Plugin", "Ошибка создания параметров:\n" + ex.Message);
+            TaskDialog.Show("N Plugin", Loc.Get("Aero_ErrorCreatingParams") + ex.Message);
             return Result.Failed;
         }
     }
@@ -214,7 +216,7 @@ public class AeroCheckParametersCommand : IExternalCommand
         var doc = commandData.Application.ActiveUIDocument.Document;
         try
         {
-            using (var tx = new Transaction(doc, "N Plugin: аэродинамика — проверка параметров"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_AeroCheck")))
             {
                 tx.Start();
                 AeroParameterService.EnsureParameters(commandData.Application);
@@ -226,7 +228,7 @@ public class AeroCheckParametersCommand : IExternalCommand
         catch (Exception ex)
         {
             Log.Error("AeroCheckParameters: " + ex);
-            TaskDialog.Show("N Plugin", "Ошибка:\n" + ex.Message);
+            TaskDialog.Show("N Plugin", Loc.Get("Common_ErrorPrefixNl") + ex.Message);
             return Result.Failed;
         }
     }
@@ -277,7 +279,7 @@ public class AeroCalculateCommand : IExternalCommand
 
         try
         {
-            using (var tx = new Transaction(doc, "N Plugin: аэродинамика — результаты"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_AeroResults")))
             {
                 tx.Start();
                 AeroParameterService.EnsureParameters(uiApp);
@@ -303,12 +305,12 @@ public class AeroCleanViewCommand : IExternalCommand
         var doc = commandData.Application.ActiveUIDocument.Document;
         try
         {
-            using (var tx = new Transaction(doc, "N Plugin: аэродинамика — очистка вида"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_AeroClean")))
             {
                 tx.Start();
                 var viewId = doc.ActiveView.Id;
                 var notes = new FilteredElementCollector(doc).OfClass(typeof(TextNote)).Cast<TextNote>()
-                    .Where(n => (n.TextNoteType?.Name ?? "").ToLowerInvariant().Contains("аэродинамика") &&
+                    .Where(n => (n.TextNoteType?.Name ?? "").ToLowerInvariant().Contains(Loc.Get("Common_Aerodynamics")) &&
                                 Ids.GetValue(n.OwnerViewId) == Ids.GetValue(viewId))
                     .Select(n => n.Id)
                     .ToList();
@@ -321,7 +323,7 @@ public class AeroCleanViewCommand : IExternalCommand
         catch (Exception ex)
         {
             Log.Error("AeroCleanView: " + ex);
-            TaskDialog.Show("N Plugin", "Ошибка:\n" + ex.Message);
+            TaskDialog.Show("N Plugin", Loc.Get("Common_ErrorPrefixNl") + ex.Message);
             return Result.Failed;
         }
     }

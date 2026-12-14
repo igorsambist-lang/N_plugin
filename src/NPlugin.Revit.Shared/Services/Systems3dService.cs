@@ -7,6 +7,8 @@ using NPlugin.Core;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public class Systems3dService
@@ -29,7 +31,7 @@ public class Systems3dService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
@@ -37,7 +39,7 @@ public class Systems3dService
             .OfClass(typeof(MEPSystem))
             .Cast<MEPSystem>()
             .Where(s => !string.IsNullOrEmpty(s.Name) && s.Elements != null && s.Elements.Size > 0)
-            .Where(s => MepUtils.Discipline(s) != "Прочее")
+            .Where(s => MepUtils.Discipline(s) != Loc.Get("Common_Other"))
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .Select(s => new SystemRow
             {
@@ -55,14 +57,14 @@ public class Systems3dService
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
-            vm.Status = "Нет активного документа.";
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
         var familyType = ViewUtils.Get3dViewFamilyType(doc);
         if (familyType == null)
         {
-            vm.Status = "В модели нет типа 3D-вида.";
+            vm.Status = Loc.Get("Systems3d_No3dViewType");
             return;
         }
 
@@ -72,7 +74,7 @@ public class Systems3dService
             var created = 0;
             var existingNames = ViewUtils.GetViewNames(doc);
 
-            using (var tx = new Transaction(doc, "N Plugin: 3D виды по системам"))
+            using (var tx = new Transaction(doc, Loc.Get("Tx_Systems3d")))
             {
                 tx.Start();
                 foreach (var systemId in settings.SystemIds)
@@ -99,17 +101,17 @@ public class Systems3dService
 
                     view.DetailLevel = ViewDetailLevel.Fine;
                     created++;
-                    vm.AddResult($"Создан вид «{view.Name}» ({elements.Count} элементов)");
+                    vm.AddResult(Loc.Format("Navis_ViewCreatedWithElements", view.Name, elements.Count));
                 }
 
                 tx.Commit();
             }
 
-            vm.Status = $"Создано видов: {created}.";
+            vm.Status = Loc.Format("Systems3d_ViewsCreated", created);
         }
         catch (Exception ex)
         {
-            vm.Status = "Ошибка: " + ex.Message;
+            vm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
         }
         finally
         {

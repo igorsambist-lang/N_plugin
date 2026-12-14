@@ -1,6 +1,8 @@
 using System.Windows;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.Views;
 
 public partial class ModelExportWindow : NPluginWindow
@@ -18,7 +20,7 @@ public partial class ModelExportWindow : NPluginWindow
     {
         using var dialog = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Выберите папку назначения"
+            Description = Loc.Get("Export_PickOutputFolder")
         };
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK && VM.SelectedProject != null)
             VM.SelectedProject.OutputDir = dialog.SelectedPath;

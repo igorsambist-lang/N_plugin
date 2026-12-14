@@ -22,29 +22,29 @@
 
         <!-- Настройки грунта и расчёта -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-            <TextBlock Text="Пол/стена по грунту (СП 50):" Margin="0,0,8,0" VerticalAlignment="Center" />
-            <RadioButton GroupName="GroundEdition" Content="Новая редакция (ПЛ / НСГ общей площадью)"
+            <TextBlock Text="{infra:Tr Results_GroundEdition}" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <RadioButton GroupName="GroundEdition" Content="{infra:Tr Results_GroundNew}"
                          IsChecked="{Binding GroundEdition, Converter={StaticResource EnumToBool}, ConverterParameter=New}" Margin="0,0,12,0" />
-            <RadioButton GroupName="GroundEdition" Content="Старая редакция (зоны I–IV)"
+            <RadioButton GroupName="GroundEdition" Content="{infra:Tr Results_GroundOld}"
                          IsChecked="{Binding GroundEdition, Converter={StaticResource EnumToBool}, ConverterParameter=Old}" Margin="0,0,16,0" />
-            <TextBlock Text="Отметка земли, м (пусто — топотело/0,000):" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Text="{infra:Tr Results_GroundLevel}" Margin="0,0,8,0" VerticalAlignment="Center" />
             <TextBox Text="{Binding GroundLevelText, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,12,0" />
-            <Button Content="Сектора ориентации…" Command="{Binding SectorSettingsCommand}" Margin="0,0,8,0" />
-            <Button Content="Журнал…" Command="{Binding JournalSettingsCommand}" />
+            <Button Content="{infra:Tr Results_SectorSettings}" Command="{Binding SectorSettingsCommand}" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr Results_Journal}" Command="{Binding JournalSettingsCommand}" />
         </StackPanel>
 
         <!-- Область анализа (ТЗ п. 3.10.1–3.10.2) -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
-            <RadioButton GroupName="ScopeKind" Content="Вся модель"
+            <RadioButton GroupName="ScopeKind" Content="{infra:Tr Results_WholeModel}"
                          IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=WholeModel}" Margin="0,0,12,0" />
-            <RadioButton GroupName="ScopeKind" Content="Этаж"
+            <RadioButton GroupName="ScopeKind" Content="{infra:Tr Common_Level}"
                          IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=Level}" Margin="0,0,6,0" />
             <ComboBox ItemsSource="{Binding Levels}" SelectedItem="{Binding SelectedLevel}"
                       Visibility="{Binding ShowLevelSelector, Converter={StaticResource BoolToVis}}"
                       Width="220" Margin="0,0,12,0" />
-            <RadioButton GroupName="ScopeKind" Content="Пространство"
+            <RadioButton GroupName="ScopeKind" Content="{infra:Tr Common_Space}"
                          IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=SingleSpace}" Margin="0,0,6,0" />
-            <TextBlock Text="будут рассчитаны пространства, выделенные в модели"
+            <TextBlock Text="{infra:Tr Results_ScopeSpaceHint}"
                        Visibility="{Binding ShowSpaceSelector, Converter={StaticResource BoolToVis}}"
                        VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" Margin="0,0,12,0" />
             <TextBlock Text="{Binding ScopePreview}" VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" />
@@ -59,10 +59,10 @@
 
             <StackPanel Grid.Column="0">
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                    <Button Content="Рассчитать" Command="{Binding CalculateCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="18,5" Margin="0,0,8,0" />
-                    <Button Content="Отмена" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
-                    <Button Content="Экспорт в Excel" Command="{Binding ExportCommand}" Margin="0,0,8,0" />
-                    <Button Content="Сохранить и закрыть" Command="{Binding SaveAndCloseCommand}" Margin="0,0,12,0" />
+                    <Button Content="{infra:Tr Common_Calculate}" Command="{Binding CalculateCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="18,5" Margin="0,0,8,0" />
+                    <Button Content="{infra:Tr Common_Cancel}" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
+                    <Button Content="{infra:Tr Common_ExportExcel}" Command="{Binding ExportCommand}" Margin="0,0,8,0" />
+                    <Button Content="{infra:Tr Common_SaveClose}" Command="{Binding SaveAndCloseCommand}" Margin="0,0,12,0" />
                     <TextBlock Text="{Binding StatusNote}" VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" />
                 </StackPanel>
                 <StackPanel Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}">
@@ -78,7 +78,7 @@
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Ellipse Width="14" Height="14" Fill="{Binding SummarySeverity, Converter={StaticResource SeverityBrush}}" Margin="0,0,8,0" />
-                        <Button Content="Проблемные элементы" Command="{Binding ToggleProblemsCommand}" FontWeight="SemiBold" Padding="10,3" />
+                        <Button Content="{infra:Tr Results_Problems}" Command="{Binding ToggleProblemsCommand}" FontWeight="SemiBold" Padding="10,3" />
                     </StackPanel>
                     <TextBlock Text="{Binding SummaryText}" Margin="0,6,0,0" Style="{StaticResource NPluginHintText}" FontSize="11" />
                 </StackPanel>
@@ -87,23 +87,23 @@
 
         <!-- Блок поиска: скрыт, открывается кнопкой -->
         <StackPanel Grid.Row="3" Margin="0,0,0,6">
-            <Button Content="Поиск и фильтры" Command="{Binding ToggleFiltersCommand}"
+            <Button Content="{infra:Tr Common_SearchFilters}" Command="{Binding ToggleFiltersCommand}"
                     HorizontalAlignment="Left" Margin="0,0,0,6" />
             <Border Style="{StaticResource NPluginCard}" Background="{StaticResource NPluginWindowBgBrush}" Padding="10,8"
                     Visibility="{Binding ShowFilters, Converter={StaticResource BoolToVis}}">
                 <WrapPanel>
-                    <TextBlock Text="Поиск по этажу:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Results_FilterFloor}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <ComboBox ItemsSource="{Binding LevelFilterOptions}" Text="{Binding FilterLevel, UpdateSourceTrigger=PropertyChanged}"
                               IsEditable="True" Width="150" Margin="0,0,12,4" />
-                    <TextBlock Text="Помещение:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Results_FilterRoom}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterRoom, UpdateSourceTrigger=PropertyChanged}" Width="65" Margin="0,0,12,4" />
-                    <TextBlock Text="Наимен.:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Results_FilterName}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterName, UpdateSourceTrigger=PropertyChanged}" Width="90" Margin="0,0,12,4" />
-                    <TextBlock Text="Тип:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Common_TypeColon}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterType, UpdateSourceTrigger=PropertyChanged}" Width="65" Margin="0,0,12,4" />
-                    <TextBlock Text="Ориент.:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Results_FilterOrientation}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterRumb, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="0,0,12,4" />
-                    <TextBlock Text="Кол-во:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                    <TextBlock Text="{infra:Tr Common_CountColon}" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterCount, UpdateSourceTrigger=PropertyChanged}" Width="50" Margin="0,0,12,4" />
                     <TextBlock Text="A:" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterA, UpdateSourceTrigger=PropertyChanged}" Width="55" Margin="0,0,12,4" />
@@ -111,7 +111,7 @@
                     <TextBox Text="{Binding FilterB, UpdateSourceTrigger=PropertyChanged}" Width="55" Margin="0,0,12,4" />
                     <TextBlock Text="F:" VerticalAlignment="Center" Margin="0,0,6,4" />
                     <TextBox Text="{Binding FilterF, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,12,4" />
-                    <Button Content="Сброс" Command="{Binding ResetFiltersCommand}" Margin="0,0,12,4" />
+                    <Button Content="{infra:Tr Common_Reset}" Command="{Binding ResetFiltersCommand}" Margin="0,0,12,4" />
                     <TextBlock Text="{Binding RowsCounter}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,0,4" />
                 </WrapPanel>
             </Border>
@@ -127,26 +127,27 @@
                 <GroupStyle>
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Name, StringFormat=Этаж: {0}}" FontWeight="SemiBold"
-                                       Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3" />
+                            <TextBlock FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3">
+                                <Run Text="{infra:Tr Group_Floor}" /><Run Text=" " /><Run Text="{Binding Name}" />
+                            </TextBlock>
                         </DataTemplate>
                     </GroupStyle.HeaderTemplate>
                 </GroupStyle>
             </DataGrid.GroupStyle>
             <DataGrid.Columns>
                 <DataGridTextColumn Header="№" Binding="{Binding RowIndex}" SortMemberPath="RowIndex" IsReadOnly="True" Width="Auto" MinWidth="40" />
-                <DataGridTextColumn Header="Этаж" Binding="{Binding LevelName}" SortMemberPath="LevelName" Width="Auto" MinWidth="100" />
-                <DataGridTextColumn Header="Помещение" Binding="{Binding RoomNumber}" SortMemberPath="RoomNumber" Width="Auto" MinWidth="80" />
-                <DataGridTextColumn Header="Наименование помещения" Binding="{Binding RoomName}" SortMemberPath="RoomName" Width="*" MinWidth="140" />
-                <DataGridTextColumn Header="Конструкция" Binding="{Binding ConstructionName}" SortMemberPath="ConstructionName" Width="Auto" MinWidth="110" />
-                <DataGridTextColumn Header="Тип" Binding="{Binding TypeCode}" SortMemberPath="TypeCode" Width="Auto" MinWidth="55" />
-                <DataGridTextColumn Header="Тип АР" Binding="{Binding FamilyType}" SortMemberPath="FamilyType" Width="Auto" MinWidth="120" />
-                <DataGridTextColumn Header="Класс" Binding="{Binding ClassName}" SortMemberPath="ClassName" Width="Auto" MinWidth="80" />
-                <DataGridTextColumn Header="Ориент." Binding="{Binding Orientation, Converter={x:Static vm:RumbToTextConverter.Instance}}" SortMemberPath="Orientation" Width="Auto" MinWidth="55" />
-                <DataGridTextColumn Header="Кол-во" Binding="{Binding Count}" SortMemberPath="Count" Width="Auto" MinWidth="55" />
-                <DataGridTextColumn Header="A, м" Binding="{Binding A, StringFormat=0.###}" SortMemberPath="A" Width="Auto" MinWidth="60" />
-                <DataGridTextColumn Header="B, м" Binding="{Binding B, StringFormat=0.###}" SortMemberPath="B" Width="Auto" MinWidth="60" />
-                <DataGridTextColumn Header="F, м²" Binding="{Binding F, StringFormat=0.###}" SortMemberPath="F" Width="Auto" MinWidth="65" />
+                <DataGridTextColumn Header="{infra:Tr Common_Level}" Binding="{Binding LevelName}" SortMemberPath="LevelName" Width="Auto" MinWidth="100" />
+                <DataGridTextColumn Header="{infra:Tr Common_Room}" Binding="{Binding RoomNumber}" SortMemberPath="RoomNumber" Width="Auto" MinWidth="80" />
+                <DataGridTextColumn Header="{infra:Tr Results_RoomName}" Binding="{Binding RoomName}" SortMemberPath="RoomName" Width="*" MinWidth="140" />
+                <DataGridTextColumn Header="{infra:Tr Results_Construction}" Binding="{Binding ConstructionName}" SortMemberPath="ConstructionName" Width="Auto" MinWidth="110" />
+                <DataGridTextColumn Header="{infra:Tr Common_Type}" Binding="{Binding TypeCode}" SortMemberPath="TypeCode" Width="Auto" MinWidth="55" />
+                <DataGridTextColumn Header="{infra:Tr Results_FamilyTypeAr}" Binding="{Binding FamilyType}" SortMemberPath="FamilyType" Width="Auto" MinWidth="120" />
+                <DataGridTextColumn Header="{infra:Tr Common_Class}" Binding="{Binding ClassName}" SortMemberPath="ClassName" Width="Auto" MinWidth="80" />
+                <DataGridTextColumn Header="{infra:Tr Results_Orientation}" Binding="{Binding Orientation, Converter={x:Static vm:RumbToTextConverter.Instance}}" SortMemberPath="Orientation" Width="Auto" MinWidth="55" />
+                <DataGridTextColumn Header="{infra:Tr Common_Count}" Binding="{Binding Count}" SortMemberPath="Count" Width="Auto" MinWidth="55" />
+                <DataGridTextColumn Header="{infra:Tr Unit_A_M}" Binding="{Binding A, StringFormat=0.###}" SortMemberPath="A" Width="Auto" MinWidth="60" />
+                <DataGridTextColumn Header="{infra:Tr Unit_B_M}" Binding="{Binding B, StringFormat=0.###}" SortMemberPath="B" Width="Auto" MinWidth="60" />
+                <DataGridTextColumn Header="{infra:Tr Unit_F_M2}" Binding="{Binding F, StringFormat=0.###}" SortMemberPath="F" Width="Auto" MinWidth="65" />
                 <DataGridTextColumn Header="Id" Binding="{Binding SourceElementId}" SortMemberPath="SourceElementId" IsReadOnly="True" Width="Auto" MinWidth="70" />
             </DataGrid.Columns>
         </DataGrid>
@@ -154,7 +155,7 @@
         <!-- Неутверждённые типы (логика B, ТЗ п. 3.5.6) -->
         <StackPanel Grid.Row="5" Margin="0,8,0,0"
                     Visibility="{Binding ShowUnapproved, Converter={StaticResource BoolToVis}}">
-            <TextBlock Text="Неутверждённые типы — не участвует в расчёте и анализе" FontWeight="SemiBold" Foreground="#FFC47D00" />
+            <TextBlock Text="{infra:Tr Results_Unapproved}" FontWeight="SemiBold" Foreground="#FFC47D00" />
             <ItemsControl ItemsSource="{Binding UnapprovedItems}" Margin="8,2,0,0" />
         </StackPanel>
 
@@ -166,18 +167,18 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                <TextBlock Text="Проблемные элементы" FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center" />
-                <Button Content="Показать в Revit" Command="{Binding ShowElementCommand}" Margin="0,0,8,0" />
-                <Button Content="Обновить" Command="{Binding RefreshProblemsCommand}" />
+                <TextBlock Text="{infra:Tr Results_Problems}" FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <Button Content="{infra:Tr Results_ShowInRevit}" Command="{Binding ShowElementCommand}" Margin="0,0,8,0" />
+                <Button Content="{infra:Tr Common_Refresh}" Command="{Binding RefreshProblemsCommand}" />
             </StackPanel>
             <DataGrid Grid.Row="1" ItemsSource="{Binding Problems}" SelectedItem="{Binding SelectedProblem}"
                       AutoGenerateColumns="False" CanUserAddRows="False"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Тип" Binding="{Binding Kind}" IsReadOnly="True" Width="130" />
-                    <DataGridTextColumn Header="Описание" Binding="{Binding Message}" IsReadOnly="True" Width="*" />
-                    <DataGridTextColumn Header="Помещение" Binding="{Binding RoomNumber}" IsReadOnly="True" Width="90" />
-                    <DataGridCheckBoxColumn Header="Решено" Binding="{Binding Resolved, UpdateSourceTrigger=PropertyChanged}" Width="60" />
+                    <DataGridTextColumn Header="{infra:Tr Common_Type}" Binding="{Binding Kind}" IsReadOnly="True" Width="130" />
+                    <DataGridTextColumn Header="{infra:Tr Common_Description}" Binding="{Binding Message}" IsReadOnly="True" Width="*" />
+                    <DataGridTextColumn Header="{infra:Tr Common_Room}" Binding="{Binding RoomNumber}" IsReadOnly="True" Width="90" />
+                    <DataGridCheckBoxColumn Header="{infra:Tr Results_Resolved}" Binding="{Binding Resolved, UpdateSourceTrigger=PropertyChanged}" Width="60" />
                 </DataGrid.Columns>
             </DataGrid>
         </Grid>

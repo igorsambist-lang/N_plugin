@@ -8,6 +8,8 @@ using System.Windows.Input;
 using NPlugin.UI.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.Views.HeatLoss;
 
 public partial class ExplicationView : NPluginUserControl
@@ -71,7 +73,7 @@ public partial class ExplicationView : NPluginUserControl
             }
         }
 
-        vm.SetStatusNote("Вставлено значений: " + pasted + " (Ctrl+C/Ctrl+V — копирование/вставка столбцов).");
+        vm.SetStatusNote(Loc.Get("Explication_PastedValues") + pasted + Loc.Get("Heat_CopyPasteHint"));
     }
 
     private static string ColumnPropertyName(DataGridColumn column)

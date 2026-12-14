@@ -6,6 +6,8 @@ using Autodesk.Revit.DB.Mechanical;
 using NPlugin.Core;
 using NPlugin.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services.Aerodynamics;
 
 /// <summary>Имена параметров и строковые константы аэродинамического расчёта.</summary>
@@ -15,20 +17,20 @@ public static class AeroConst
     public const string ParamFinish = "Аэродинамика_Конец_Расчёта";
     public const string ParamExclude = "Аэродинамика_Исключить_Элемент";
     public const string ParamKms = "Аэродинамика_КМС";
-    public const string TextStart = "Начало расчёта";
-    public const string TextFinish = "Конец расчёта";
-    public const string TextExclude = "Элемент исключён";
+    public static string TextStart => Loc.Get("Aero_StartOfCalculation");
+    public static string TextFinish => Loc.Get("Aero_EndOfCalculation");
+    public static string TextExclude => Loc.Get("Aero_ElementExcluded");
     public const string Outside = "наружн";
     public const string Inside = "внутр";
     public const string FireProtection = "огнезащита";
     public const string BlowerName = "вент";
 
-    public const string ErrorNoElements = "Система не содержит элементов";
-    public const string ErrorNoOutElement = "Не найден элемент с отметкой в параметре \"Аэродинамика_Конец_Расчёта\". Для проверки возпользуйтесь командой \"Проверить параметры запуска\", запустив её на 3D виде системы ";
-    public const string ErrorMoreThanOneOutElement = "Несколько элементов имеют отметку в параметре \"Аэродинамика_Конец_Расчёта\", отметьте только один элемент. Для проверки возпользуйтесь командой \"Проверить параметры запуска\", запустив её на 3D виде системы ";
-    public const string ErrorNoInElements = "Не найдены элементы с отметкой в параметре \"Аэродинамика_Начало_Расчёта\", отметьте только один или несколько элементов. Для проверки возпользуйтесь командой \"Проверить параметры запуска\", запустив её на 3D виде системы ";
-    public const string ErrorRecursionWay = "Ошибка при обходе системы id =";
-    public const string ErrorFirstElement = "Ошибка при взятии первого элемента системы id = ";
+    public static string ErrorNoElements => Loc.Get("Systems3d_EmptySystem");
+    public static string ErrorNoOutElement => Loc.Get("Aero_EndMarkNotFound");
+    public static string ErrorMoreThanOneOutElement => Loc.Get("Aero_MultipleEndMarks");
+    public static string ErrorNoInElements => Loc.Get("Aero_StartMarkNotFound");
+    public static string ErrorRecursionWay => Loc.Get("Aero_ErrorTraversing");
+    public static string ErrorFirstElement => Loc.Get("Aero_ErrorFirstElement");
 }
 
 public enum AeroSystemType { Supply, Exhaust, Fire, Recycle, Invalid }
@@ -43,13 +45,13 @@ public enum DistributorDirection { Horizontal, Vertical, Invalid }
 /// <summary>Базовый элемент расчётного пути.</summary>
 public abstract class AeroSection
 {
-    public const string ExpenseParam = "Расход";
-    public const string LengthParam = "Длина";
-    public const string WidthParam = "Ширина";
-    public const string HeightParam = "Высота";
-    public const string DiameterParam = "Диаметр";
-    public const string SpeedParam = "Скорость";
-    public const string FrictionParam = "Шероховатость";
+    public static string ExpenseParam => Loc.Get("Common_Flow");
+    public static string LengthParam => Loc.Get("Common_LengthLower");
+    public static string WidthParam => Loc.Get("Common_Width");
+    public static string HeightParam => Loc.Get("Common_Height");
+    public static string DiameterParam => Loc.Get("Common_Diameter");
+    public static string SpeedParam => Loc.Get("Common_Velocity");
+    public static string FrictionParam => Loc.Get("Aero_Roughness");
 
     public Element Element { get; set; }
     public string Name { get; set; }
@@ -97,8 +99,8 @@ public abstract class AeroSection
 /// <summary>Участок с потерями на трение (воздуховод).</summary>
 public abstract class FrictionLoss : AeroSection
 {
-    public const string NanFrictionLossWarning =
-        "\nНе удалось определить потери на трение, заполните расход воздуховода вручную, если это необходимо; ";
+    public static string NanFrictionLossWarning =>
+        Loc.Get("Aero_CannotDetermineFriction");
 
     public XYZ MiddlePoint { get; set; }
 
@@ -125,17 +127,17 @@ public abstract class FrictionLoss : AeroSection
 /// <summary>Местное сопротивление (фитинг).</summary>
 public abstract class LocalLoss : AeroSection
 {
-    public const string InjectionFlow = "На нагнетании";
-    public const string SuctionFlow = "На всасывании";
-    public const string PassagePassage = "На проход";
-    public const string BranchPassage = "На ответвление";
-    public const string BlendPassage = "На смешение";
-    public const string BendPassage = "Колено";
+    public static string InjectionFlow => Loc.Get("Aero_OnDischarge");
+    public static string SuctionFlow => Loc.Get("Aero_OnSuction");
+    public static string PassagePassage => Loc.Get("Aero_ToPass");
+    public static string BranchPassage => Loc.Get("Aero_ToBranch");
+    public static string BlendPassage => Loc.Get("Aero_ToMixing");
+    public static string BendPassage => Loc.Get("Aero_Elbow");
 
-    private const string KmsWarning = "\nНе удалось определить КМС элемента id=";
-    private const string KmsWarningTail = ", для расчёта введите коэффициент вручную; ";
-    public const string ProcessingWarning1 = "Не удалось обработать элемент id=";
-    public const string ProcessingWarning2 = ", для расчёта введите КМС вручную";
+    private static string KmsWarning => Loc.Get("Aero_CannotDetermineZeta");
+    private static string KmsWarningTail => Loc.Get("Aero_EnterCoefManually");
+    public static string ProcessingWarning1 => Loc.Get("Error_CannotProcessElement");
+    public static string ProcessingWarning2 => Loc.Get("Aero_EnterZetaManually");
 
     public bool BlowerFlag { get; set; }
     public Element Parent { get; set; }

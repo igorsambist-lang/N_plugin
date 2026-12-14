@@ -4,6 +4,8 @@ using Autodesk.Revit.DB.Electrical;
 using Autodesk.Revit.DB.Mechanical;
 using Autodesk.Revit.DB.Plumbing;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Infrastructure;
 
 public static class MepUtils
@@ -17,7 +19,7 @@ public static class MepUtils
             return "ВК";
         if (system is MechanicalSystem)
             return "ОВ";
-        return "Прочее";
+        return Loc.Get("Common_Other");
     }
 
     public static List<Element> GetSystemElements(MEPSystem system)
@@ -74,7 +76,7 @@ public static class MepUtils
     {
         if (!string.IsNullOrEmpty(element.Name))
             return element.Name;
-        return (element.Category?.Name ?? "Элемент") + " " + element.Id;
+        return (element.Category?.Name ?? Loc.Get("Common_Element")) + " " + element.Id;
     }
 
     /// <summary>Пересекаются ли огибающие двух элементов (быстрая предпроверка).</summary>

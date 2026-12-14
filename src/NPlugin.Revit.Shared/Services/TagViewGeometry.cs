@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 /// <summary>Прямоугольный контур в UV-координатах плоскости вида.</summary>
@@ -32,7 +34,7 @@ public static class TagViewGeometry
     public static Plane GetViewPlane(this View3D view)
     {
         if (view.IsPerspective)
-            throw new ArgumentException("Вид не может быть перспективным");
+            throw new ArgumentException(Loc.Get("Navis_ViewNotPerspective"));
         return Plane.CreateByOriginAndBasis(
             XYZ.Zero,
             view.RightDirection.Normalize(),

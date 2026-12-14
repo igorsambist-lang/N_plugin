@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Linq;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 /// <summary>Тип марки (id семейства + имя).</summary>
@@ -96,7 +98,7 @@ public class TagSolverViewModel : ViewModelBase
     public ObservableCollection<TagTypeItem> ElevationMarkTypes { get; } = new ObservableCollection<TagTypeItem>();
     public ObservableCollection<TagViewRow> AvailableViews { get; } = new ObservableCollection<TagViewRow>();
 
-    private string _status = "Загрузка списка категорий...";
+    private string _status = Loc.Get("Tag_LoadingCategories");
     public string Status
     {
         get => _status;
@@ -263,8 +265,8 @@ public class TagSolverViewModel : ViewModelBase
 
     public double MinPipeLengthMmValue
     {
-        get => double.TryParse(MinPipeLengthMm, NumberStyles.Any, CultureInfo.CurrentCulture, out var v) ? Math.Max(0, v) : 0;
-        set => MinPipeLengthMm = Math.Max(0, value).ToString("0.##", CultureInfo.CurrentCulture);
+        get => double.TryParse(MinPipeLengthMm, NumberStyles.Any, Loc.Culture, out var v) ? Math.Max(0, v) : 0;
+        set => MinPipeLengthMm = Math.Max(0, value).ToString("0.##", Loc.Culture);
     }
 
     private bool _placeElevationMarks;
@@ -313,7 +315,7 @@ public class TagSolverViewModel : ViewModelBase
     public void SelectDefaultElevationType()
     {
         SelectedElevationMarkType = ElevationMarkTypes.FirstOrDefault(t =>
-            t.Name.IndexOf("высот", StringComparison.OrdinalIgnoreCase) >= 0)
+            t.Name.IndexOf(Loc.Get("Common_FloorsGen"), StringComparison.OrdinalIgnoreCase) >= 0)
             ?? ElevationMarkTypes.FirstOrDefault();
     }
 
@@ -352,8 +354,8 @@ public class TagSolverViewModel : ViewModelBase
 
         var total = Categories.Sum(r => r.IsSelected ? r.Count : 0);
         Status = Categories.Count == 0
-            ? "На активном виде нет элементов для маркировки."
-            : $"Групп: {Categories.Count}. Выбрано элементов: {total}.";
+            ? Loc.Get("Tag_NoElementsOnView")
+            : Loc.Format("Tag_GroupsSummary", Categories.Count, total);
     }
 
     public void ShowError(string message)
@@ -371,9 +373,9 @@ public class TagSolverViewModel : ViewModelBase
     {
         Busy = false;
         _lastSettings = CaptureSettings();
-        Status = $"Готово. Создано марок: {created}; уже маркированы: {alreadyTagged}; " +
-                 $"ошибок маркировки: {failedMarks}; высотных отметок: {elevationCreated}; " +
-                 $"перемещено: {moved}; откатано видов: {failedViews}.";
+        Status = Loc.Format("Tag_CompletedSummary", created, alreadyTagged) +
+                 Loc.Format("Tag_FailedMarksSuffix", failedMarks, elevationCreated) +
+                 Loc.Format("Tag_MovedRolledBackSuffix", moved, failedViews);
         CloseRequested?.Invoke();
     }
 

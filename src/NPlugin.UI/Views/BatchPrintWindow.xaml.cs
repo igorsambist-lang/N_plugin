@@ -1,6 +1,8 @@
 using System.Windows;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.Views;
 
 public partial class BatchPrintWindow : NPluginWindow
@@ -12,10 +14,6 @@ public partial class BatchPrintWindow : NPluginWindow
         InitializeComponent();
         VM = new ViewModels.BatchPrintViewModel();
         DataContext = VM;
-
-        var v = typeof(BatchPrintWindow).Assembly.GetName().Version;
-        if (v != null)
-            Title = $"N Plugin — Пакетная печать (сборка {v})";
     }
 
     private void WindowLoaded(object sender, RoutedEventArgs e)
@@ -29,7 +27,7 @@ public partial class BatchPrintWindow : NPluginWindow
     {
         using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
         {
-            dialog.Description = "Выберите папку для файлов";
+            dialog.Description = Loc.Get("Print_PickOutputFolder");
             if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 VM.OutputDir = dialog.SelectedPath;
         }

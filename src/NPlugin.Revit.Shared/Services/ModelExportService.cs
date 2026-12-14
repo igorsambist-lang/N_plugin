@@ -8,6 +8,8 @@ using NPlugin.Core;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.Services;
 
 public class ModelExportService
@@ -41,14 +43,14 @@ public class ModelExportService
                     {
                         ModelExportScheduler.Schedule(ui, project);
                         if (projectVm != null)
-                            projectVm.Status = "Запланировано: " + project.ScheduledAt.ToString("dd.MM.yyyy HH:mm");
+                            projectVm.Status = Loc.Get("Export_ScheduledPrefix2") + project.ScheduledAt.ToString("dd.MM.yyyy HH:mm");
                         scheduled++;
                     }
                     catch (Exception ex)
                     {
                         failed++;
                         if (projectVm != null)
-                            projectVm.Status = "Ошибка: " + ex.Message;
+                            projectVm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
                     }
                     continue;
                 }
@@ -56,7 +58,7 @@ public class ModelExportService
                 failed += ExportProject(ui, project, vm.UpdateModelStatus);
             }
 
-            vm.Status = $"Готово. Запланировано проектов: {scheduled}; ошибок: {failed}.";
+            vm.Status = Loc.Format("Export_ScheduledDone", scheduled, failed);
         }
         finally
         {
@@ -68,14 +70,14 @@ public class ModelExportService
         Action<string, string, string> statusChanged = null)
     {
         if (string.IsNullOrWhiteSpace(project.OutputDir))
-            throw new InvalidOperationException("Не указана папка назначения.");
+            throw new InvalidOperationException(Loc.Get("Export_OutputDirMissing"));
         if (!IsServerPath(project.OutputDir))
             Directory.CreateDirectory(project.OutputDir);
 
         var failed = 0;
         foreach (var model in project.Models)
         {
-            statusChanged?.Invoke(project.Id, model.Path, "Обработка...");
+            statusChanged?.Invoke(project.Id, model.Path, Loc.Get("Status_Processing"));
             try
             {
                 var result = ExportModel(ui, model, project.OutputDir);
@@ -84,8 +86,8 @@ public class ModelExportService
             catch (Exception ex)
             {
                 failed++;
-                statusChanged?.Invoke(project.Id, model.Path, "Ошибка: " + ex.Message);
-                Log.Error("Экспорт модели " + model.Path + ": " + ex);
+                statusChanged?.Invoke(project.Id, model.Path, Loc.Get("Common_ErrorPrefix") + ex.Message);
+                Log.Error(Loc.Get("Export_ModelPrefix") + model.Path + ": " + ex);
             }
         }
         return failed;
@@ -94,24 +96,24 @@ public class ModelExportService
     private static string ExportModel(UIApplication ui, ModelExportModelSettings model, string outputDir)
     {
         if (string.IsNullOrWhiteSpace(model.Path))
-            throw new InvalidOperationException("Не указан путь к модели.");
+            throw new InvalidOperationException(Loc.Get("Export_ModelPathMissing"));
         if (model.Path.IndexOf("://", StringComparison.Ordinal) < 0 && !File.Exists(model.Path))
-            throw new FileNotFoundException("Файл не найден.", model.Path);
+            throw new FileNotFoundException(Loc.Get("Error_FileNotFound"), model.Path);
 
         var format = string.IsNullOrWhiteSpace(model.Format) ? ModelExportFormats.RvtDetached : model.Format;
         var outputName = FileNameTemplate.Sanitize(string.IsNullOrWhiteSpace(model.OutputName)
             ? Path.GetFileNameWithoutExtension(model.Path)
             : model.OutputName);
         if (IsServerPath(outputDir) && format != ModelExportFormats.RvtCentral)
-            throw new InvalidOperationException("На Revit Server сохраняется режим «RVT — сохранить как центральную». Для остальных форматов выберите локальную папку.");
+            throw new InvalidOperationException(Loc.Get("Export_RevitServerHint"));
         if (format == ModelExportFormats.RvtPackage)
         {
             var summary = ModelExportPackage.Export(model.Path, outputDir, outputName);
-            return $"Готово: RVT-пакет, связей {summary.Links}, пропущено {summary.Missing}";
+            return Loc.Format("Export_DoneRvtPackage", summary.Links, summary.Missing);
         }
 
         if (IsRvt(format) && FindOpenDocument(ui, model.Path) != null)
-            throw new InvalidOperationException("Закройте исходную модель перед экспортом RVT, чтобы не изменить текущий документ.");
+            throw new InvalidOperationException(Loc.Get("Export_CloseSourceBeforeRvt"));
 
         using (var opened = OpenDocument(ui, model.Path, format == ModelExportFormats.RvtAudit))
         {
@@ -130,17 +132,17 @@ public class ModelExportService
                     {
                         var report = Path.Combine(outputDir, outputName + "_проверка.xlsx");
                         ModelExportReport.Write(doc, model.Path, report);
-                        return "Готово: RVT и отчёт Excel";
+                        return Loc.Get("Export_DoneRvtAudit");
                     }
-                    return format == ModelExportFormats.RvtCleanup ? "Готово: очищенный RVT" : "Готово: RVT";
+                    return format == ModelExportFormats.RvtCleanup ? Loc.Get("Export_DoneRvtCleanup") : Loc.Get("Export_DoneRvt");
                 case ModelExportFormats.Nwc:
                     var nwcCount = ExportNwc(doc, model, outputDir, outputName);
-                    return $"Готово: NWC × {nwcCount}";
+                    return Loc.Format("Export_DoneNwc", nwcCount);
                 case ModelExportFormats.Ifc:
                     var ifcCount = ExportIfc(doc, model, outputDir, outputName);
-                    return $"Готово: IFC × {ifcCount}";
+                    return Loc.Format("Export_DoneIfc", ifcCount);
                 default:
-                    throw new InvalidOperationException("Неизвестный формат экспорта: " + format);
+                    throw new InvalidOperationException(Loc.Get("Export_UnknownFormat") + format);
             }
         }
     }
@@ -233,7 +235,7 @@ public class ModelExportService
             };
             doc.Export(outputDir, export.OutputName, options);
             if (!File.Exists(target))
-                throw new InvalidOperationException("Revit не создал NWC. Проверьте установку Autodesk Navisworks Exporters.");
+                throw new InvalidOperationException(Loc.Get("Error_NwcNotCreated"));
         }
         return exports.Count;
     }
@@ -255,7 +257,7 @@ public class ModelExportService
             if (export.View != null)
                 options.FilterViewId = export.View.Id;
             if (!doc.Export(outputDir, export.OutputName, options))
-                throw new InvalidOperationException("Revit не создал IFC. Проверьте установку IFC Exporter.");
+                throw new InvalidOperationException(Loc.Get("Error_IfcNotCreated"));
         }
         return exports.Count;
     }
@@ -276,7 +278,7 @@ public class ModelExportService
         {
             var view = views.FirstOrDefault(v => string.Equals(v.Name, configured.ViewName, StringComparison.OrdinalIgnoreCase));
             if (view == null)
-                throw new InvalidOperationException("3D-вид не найден: " + configured.ViewName);
+                throw new InvalidOperationException(Loc.Get("Navis_3dViewNotFound") + configured.ViewName);
             var name = string.IsNullOrWhiteSpace(configured.OutputName) ? outputName + "_" + view.Name : configured.OutputName;
             result.Add(new ViewExport { View = view, OutputName = FileNameTemplate.Sanitize(name) });
         }
@@ -291,7 +293,7 @@ public class ModelExportService
 
         var defaultView = views.FirstOrDefault(v => v.Name == "{3D}") ?? views.FirstOrDefault();
         if (defaultView == null)
-            throw new InvalidOperationException("В модели нет 3D-вида для экспорта NWC.");
+            throw new InvalidOperationException(Loc.Get("Navis_No3dViewForNwc"));
         result.Add(new ViewExport { View = defaultView, OutputName = outputName });
         return result;
     }
@@ -312,7 +314,7 @@ public class ModelExportService
         var unusedSymbols = new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>()
             .Where(s => !usedSymbols.Contains(Ids.GetValue(s.Id))).Select(s => s.Id).ToList();
 
-        using (var tx = new Transaction(doc, "N Plugin: очистка перед экспортом"))
+        using (var tx = new Transaction(doc, Loc.Get("Tx_CleanupBeforeExport")))
         {
             tx.Start();
             foreach (var view in views)
@@ -352,12 +354,12 @@ public class ModelExportService
                 var views = new FilteredElementCollector(opened.Document).OfClass(typeof(View3D)).Cast<View3D>()
                     .Where(v => !v.IsTemplate).Select(v => v.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
                 vm.SetAvailableViews(model, views);
-                vm.Status = $"Загружено 3D-видов: {views.Count}.";
+                vm.Status = Loc.Format("Navis_ViewsLoaded", views.Count);
             }
         }
         catch (Exception ex)
         {
-            vm.Status = "Ошибка загрузки видов: " + ex.Message;
+            vm.Status = Loc.Get("Export_ErrorLoadingViews") + ex.Message;
         }
     }
 

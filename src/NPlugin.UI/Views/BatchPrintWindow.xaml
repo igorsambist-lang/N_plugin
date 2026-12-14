@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
-        Title="N Plugin — Пакетная печать" Width="780" Height="660"
+        Title="{infra:Tr Title_BatchPrint}" Width="780" Height="660"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
         Loaded="WindowLoaded">
     <infra:NPluginWindow.Resources>
@@ -18,7 +18,7 @@
         <TabControl Grid.Row="0" Margin="0,0,0,10">
 
             <!-- Листы -->
-            <TabItem Header="Листы">
+            <TabItem Header="{infra:Tr BatchPrint_TabSheets}">
                 <Grid Margin="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -33,9 +33,9 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Набор листов:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="{infra:Tr BatchPrint_SheetSet}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding SheetSets}" SelectedItem="{Binding SelectedSheetSet}" Margin="0,0,8,0" />
-                        <Button Grid.Column="2" Content="Применить набор" Command="{Binding ApplySheetSetCommand}" />
+                        <Button Grid.Column="2" Content="{infra:Tr BatchPrint_ApplySet}" Command="{Binding ApplySheetSetCommand}" />
                     </Grid>
 
                     <ListView Grid.Row="1" ItemsSource="{Binding Sheets}">
@@ -48,22 +48,22 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="Номер" DisplayMemberBinding="{Binding Number}" Width="90" />
-                                <GridViewColumn Header="Имя" DisplayMemberBinding="{Binding Name}" Width="270" />
-                                <GridViewColumn Header="Ревизия" DisplayMemberBinding="{Binding Revision}" Width="70" />
-                                <GridViewColumn Header="Формат" DisplayMemberBinding="{Binding Size}" Width="100" />
+                                <GridViewColumn Header="{infra:Tr Common_Number}" DisplayMemberBinding="{Binding Number}" Width="90" />
+                                <GridViewColumn Header="{infra:Tr Common_Name}" DisplayMemberBinding="{Binding Name}" Width="270" />
+                                <GridViewColumn Header="{infra:Tr Common_Revision}" DisplayMemberBinding="{Binding Revision}" Width="70" />
+                                <GridViewColumn Header="{infra:Tr Common_Format}" DisplayMemberBinding="{Binding Size}" Width="100" />
                             </GridView>
                         </ListView.View>
                     </ListView>
 
                     <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
-                        <Button Content="Обновить" Command="{Binding RefreshCommand}" Margin="0,0,6,0" />
-                        <Button Content="Выделить все" Command="{Binding SelectAllCommand}" Margin="0,0,6,0" />
-                        <Button Content="Снять выделение" Command="{Binding SelectNoneCommand}" Margin="0,0,6,0" />
-                        <Button Content="Инвертировать" Command="{Binding SelectInvertCommand}" />
+                        <Button Content="{infra:Tr Common_Refresh}" Command="{Binding RefreshCommand}" Margin="0,0,6,0" />
+                        <Button Content="{infra:Tr Common_SelectAll}" Command="{Binding SelectAllCommand}" Margin="0,0,6,0" />
+                        <Button Content="{infra:Tr Common_SelectNone}" Command="{Binding SelectNoneCommand}" Margin="0,0,6,0" />
+                        <Button Content="{infra:Tr Common_InvertSelection}" Command="{Binding SelectInvertCommand}" />
                     </StackPanel>
 
-                    <GroupBox Grid.Row="3" Header="Выбор по параметру" Margin="0,10,0,0" Padding="10,8">
+                    <GroupBox Grid.Row="3" Header="{infra:Tr BatchPrint_FilterGroup}" Margin="0,10,0,0" Padding="10,8">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -72,18 +72,18 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Параметр:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{infra:Tr BatchPrint_Parameter}" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <ComboBox Grid.Column="1" ItemsSource="{Binding SheetParameters}" SelectedItem="{Binding FilterParameter}" Margin="0,0,8,0" IsEditable="True" />
-                            <TextBlock Grid.Column="2" Text="Содержит:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Grid.Column="2" Text="{infra:Tr BatchPrint_Contains}" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBox Grid.Column="3" Text="{Binding FilterValue, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                            <Button Grid.Column="4" Content="Выбрать" Command="{Binding SelectByFilterCommand}" />
+                            <Button Grid.Column="4" Content="{infra:Tr Common_Select}" Command="{Binding SelectByFilterCommand}" />
                         </Grid>
                     </GroupBox>
                 </Grid>
             </TabItem>
 
             <!-- Форматы -->
-            <TabItem Header="Форматы">
+            <TabItem Header="{infra:Tr BatchPrint_TabFormats}">
                 <Grid Margin="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -94,7 +94,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <GroupBox Grid.Row="0" Header="Форматы вывода" Padding="10,8" Margin="0,0,0,10">
+                    <GroupBox Grid.Row="0" Header="{infra:Tr BatchPrint_OutputFormats}" Padding="10,8" Margin="0,0,0,10">
                         <ListBox ItemsSource="{Binding Formats}" BorderThickness="0" Background="Transparent" Padding="0">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
@@ -104,10 +104,10 @@
                         </ListBox>
                     </GroupBox>
 
-                    <GroupBox Grid.Row="1" Header="Режим" Padding="10,8" Margin="0,0,0,10">
+                    <GroupBox Grid.Row="1" Header="{infra:Tr BatchPrint_ModeGroup}" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel Orientation="Vertical">
-                            <RadioButton Content="Отдельный файл на каждый лист" IsChecked="{Binding Combine, Converter={StaticResource BoolInvert}}" Margin="0,2" />
-                            <RadioButton Content="Объединить в один файл (PDF / DWF)" IsChecked="{Binding Combine}" Margin="0,2" />
+                            <RadioButton Content="{infra:Tr BatchPrint_SeparateFiles}" IsChecked="{Binding Combine, Converter={StaticResource BoolInvert}}" Margin="0,2" />
+                            <RadioButton Content="{infra:Tr BatchPrint_Combine}" IsChecked="{Binding Combine}" Margin="0,2" />
                         </StackPanel>
                     </GroupBox>
 
@@ -117,7 +117,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Папка:" VerticalAlignment="Center" Margin="0,0,8,4" />
+                        <TextBlock Text="{infra:Tr Common_Folder}" VerticalAlignment="Center" Margin="0,0,8,4" />
                         <TextBox Grid.Column="1" Text="{Binding OutputDir, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,4" />
                         <Button Grid.Column="2" Content="..." Click="BrowseOutputClick" Style="{StaticResource NPluginIconButton}" Margin="0,0,0,4" />
                     </Grid>
@@ -127,11 +127,11 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Подпапка (шаблон):" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock Text="{infra:Tr BatchPrint_SubfolderTemplate}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBox Grid.Column="1" Text="{Binding SubfolderTemplate, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
 
-                    <GroupBox Grid.Row="4" Header="Наборы настроек экспорта CAD" Padding="10,8" Margin="0,0,0,10">
+                    <GroupBox Grid.Row="4" Header="{infra:Tr BatchPrint_CadSetups}" Padding="10,8" Margin="0,0,0,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -150,12 +150,12 @@
                         </Grid>
                     </GroupBox>
 
-                    <CheckBox Grid.Row="5" Content="Открыть папку после завершения" IsChecked="{Binding OpenAfter}" Style="{StaticResource NPluginSwitch}" />
+                    <CheckBox Grid.Row="5" Content="{infra:Tr BatchPrint_OpenAfter}" IsChecked="{Binding OpenAfter}" Style="{StaticResource NPluginSwitch}" />
                 </Grid>
             </TabItem>
 
             <!-- Имя файла -->
-            <TabItem Header="Имя файла">
+            <TabItem Header="{infra:Tr BatchPrint_TabFileName}">
                 <Grid Margin="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -164,20 +164,20 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Text="Шаблон имени файла:" Margin="0,0,0,6" />
+                    <TextBlock Text="{infra:Tr BatchPrint_FileTemplate}" Margin="0,0,0,6" />
                     <TextBox Grid.Row="1" Text="{Binding FileTemplate, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
 
                     <WrapPanel Grid.Row="2" Margin="0,0,0,10">
-                        <Button Content="{}{Номер}" Click="InsertTokenClick" Tag="{}{Номер}" Margin="0,0,6,6" Padding="10,4" />
-                        <Button Content="{}{Имя}" Click="InsertTokenClick" Tag="{}{Имя}" Margin="0,0,6,6" Padding="10,4" />
-                        <Button Content="{}{Размер}" Click="InsertTokenClick" Tag="{}{Размер}" Margin="0,0,6,6" Padding="10,4" />
-                        <Button Content="{}{Ревизия}" Click="InsertTokenClick" Tag="{}{Ревизия}" Margin="0,0,6,6" Padding="10,4" />
-                        <Button Content="{}{Дата}" Click="InsertTokenClick" Tag="{}{Дата}" Margin="0,0,6,6" Padding="10,4" />
-                        <Button Content="{}{Время}" Click="InsertTokenClick" Tag="{}{Время}" Margin="0,0,6,6" Padding="10,4" />
-                        <Button Content="{}{Модель}" Click="InsertTokenClick" Tag="{}{Модель}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenNumber}" Click="InsertTokenClick" Tag="{}{Номер}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenName}" Click="InsertTokenClick" Tag="{}{Имя}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenSize}" Click="InsertTokenClick" Tag="{}{Размер}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenRevision}" Click="InsertTokenClick" Tag="{}{Ревизия}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenDate}" Click="InsertTokenClick" Tag="{}{Дата}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenTime}" Click="InsertTokenClick" Tag="{}{Время}" Margin="0,0,6,6" Padding="10,4" />
+                        <Button Content="{infra:Tr BatchPrint_TokenModel}" Click="InsertTokenClick" Tag="{}{Модель}" Margin="0,0,6,6" Padding="10,4" />
                     </WrapPanel>
 
-                    <GroupBox Grid.Row="3" Header="Подсказка" Padding="12,10">
+                    <GroupBox Grid.Row="3" Header="{infra:Tr BatchPrint_TokensHintGroup}" Padding="12,10">
                         <TextBlock TextWrapping="Wrap" Style="{StaticResource NPluginHintText}">
                             Токены в фигурных скобках заменяются значениями листа. Неизвестный токен ищется как параметр листа
                             (например {ADSK_Номер листа} или {Комплект}). Свободный текст и разделители можно писать между токенами.
@@ -205,28 +205,28 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Text="Формат бумаги:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Text="{infra:Tr BatchPrint_PaperSize}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <ComboBox Grid.Column="1" ItemsSource="{Binding PdfPaperSizes}" SelectedValue="{Binding PdfPaperFormat}"
                               SelectedValuePath="Id" DisplayMemberPath="Name" Margin="0,0,0,6" />
 
-                    <TextBlock Grid.Row="1" Text="Ориентация:" VerticalAlignment="Center" Margin="0,0,8,6" />
-                    <ComboBox Grid.Row="1" Grid.Column="1" SelectedItem="{Binding PdfOrientation}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
-                        <ComboBoxItem Content="Auto" />
-                        <ComboBoxItem Content="Portrait" />
-                        <ComboBoxItem Content="Landscape" />
+                    <TextBlock Grid.Row="1" Text="{infra:Tr BatchPrint_Orientation}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding PdfOrientation}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
+                        <ComboBoxItem Tag="Auto" Content="{infra:Tr Print_OrientAuto}" />
+                        <ComboBoxItem Tag="Portrait" Content="{infra:Tr Print_OrientPortrait}" />
+                        <ComboBoxItem Tag="Landscape" Content="{infra:Tr Print_OrientLandscape}" />
                     </ComboBox>
 
-                    <TextBlock Grid.Row="2" Text="Размещение:" VerticalAlignment="Center" Margin="0,0,8,6" />
-                    <ComboBox Grid.Row="2" Grid.Column="1" SelectedItem="{Binding PdfPlacement}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
-                        <ComboBoxItem Content="Center" />
-                        <ComboBoxItem Content="Margin" />
+                    <TextBlock Grid.Row="2" Text="{infra:Tr BatchPrint_Placement}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <ComboBox Grid.Row="2" Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding PdfPlacement}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
+                        <ComboBoxItem Tag="Center" Content="{infra:Tr Print_PlaceCenter}" />
+                        <ComboBoxItem Tag="Margin" Content="{infra:Tr Print_PlaceMargin}" />
                     </ComboBox>
 
-                    <TextBlock Grid.Row="3" Text="Масштаб:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Grid.Row="3" Text="{infra:Tr BatchPrint_Scale}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
-                        <ComboBox SelectedItem="{Binding PdfZoomType}" Width="120" Margin="0,0,12,0">
-                            <ComboBoxItem Content="FitToPage" />
-                            <ComboBoxItem Content="Zoom" />
+                        <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding PdfZoomType}" Width="130" Margin="0,0,12,0">
+                            <ComboBoxItem Tag="FitToPage" Content="{infra:Tr Print_ZoomFit}" />
+                            <ComboBoxItem Tag="Zoom" Content="{infra:Tr Print_ZoomCustom}" />
                         </ComboBox>
                         <Slider Minimum="10" Maximum="200" TickFrequency="5" IsSnapToTickEnabled="True"
                                 Value="{Binding PdfZoom}" Width="130" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -234,29 +234,29 @@
                         <TextBlock Text="%" VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" />
                     </StackPanel>
 
-                    <TextBlock Grid.Row="4" Text="Цвет:" VerticalAlignment="Center" Margin="0,0,8,6" />
-                    <ComboBox Grid.Row="4" Grid.Column="1" SelectedItem="{Binding PdfColorDepth}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
-                        <ComboBoxItem Content="Color" />
-                        <ComboBoxItem Content="GrayScale" />
-                        <ComboBoxItem Content="BlackLine" />
+                    <TextBlock Grid.Row="4" Text="{infra:Tr BatchPrint_Color}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <ComboBox Grid.Row="4" Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding PdfColorDepth}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
+                        <ComboBoxItem Tag="Color" Content="{infra:Tr Print_Color}" />
+                        <ComboBoxItem Tag="GrayScale" Content="{infra:Tr Print_GrayScale}" />
+                        <ComboBoxItem Tag="BlackLine" Content="{infra:Tr Print_BlackLine}" />
                     </ComboBox>
 
-                    <TextBlock Grid.Row="5" Text="Качество растра:" VerticalAlignment="Center" Margin="0,0,8,6" />
-                    <ComboBox Grid.Row="5" Grid.Column="1" SelectedItem="{Binding PdfRasterQuality}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
-                        <ComboBoxItem Content="High" />
-                        <ComboBoxItem Content="Medium" />
-                        <ComboBoxItem Content="Low" />
+                    <TextBlock Grid.Row="5" Text="{infra:Tr BatchPrint_RasterQuality}" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <ComboBox Grid.Row="5" Grid.Column="1" SelectedValuePath="Tag" SelectedValue="{Binding PdfRasterQuality}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
+                        <ComboBoxItem Tag="High" Content="{infra:Tr Print_QualityHigh}" />
+                        <ComboBoxItem Tag="Medium" Content="{infra:Tr Print_QualityMedium}" />
+                        <ComboBoxItem Tag="Low" Content="{infra:Tr Print_QualityLow}" />
                     </ComboBox>
 
                     <StackPanel Grid.Row="6" Grid.ColumnSpan="2" Margin="0,6,0,0">
-                        <CheckBox Content="Скрыть основные надписи видов рамок (рамки подрезки)" IsChecked="{Binding PdfHideCropBoundaries}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
-                        <CheckBox Content="Скрыть границы секущих объёмов" IsChecked="{Binding PdfHideScopeBoxes}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
-                        <CheckBox Content="Скрыть неразмещённые метки видов" IsChecked="{Binding PdfHideUnreferencedViewTags}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
-                        <CheckBox Content="Ссылки на виды синим цветом" IsChecked="{Binding PdfViewLinksInBlue}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
-                        <CheckBox Content="Маскировать совпадающие линии" IsChecked="{Binding PdfMaskCoincidentLines}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                        <CheckBox Content="{infra:Tr BatchPrint_HideCropBoundaries}" IsChecked="{Binding PdfHideCropBoundaries}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                        <CheckBox Content="{infra:Tr BatchPrint_HideScopeBoxes}" IsChecked="{Binding PdfHideScopeBoxes}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                        <CheckBox Content="{infra:Tr BatchPrint_HideUnreferencedTags}" IsChecked="{Binding PdfHideUnreferencedViewTags}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                        <CheckBox Content="{infra:Tr BatchPrint_ViewLinksInBlue}" IsChecked="{Binding PdfViewLinksInBlue}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
+                        <CheckBox Content="{infra:Tr BatchPrint_MaskCoincident}" IsChecked="{Binding PdfMaskCoincidentLines}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
                     </StackPanel>
 
-                    <GroupBox Grid.Row="7" Grid.ColumnSpan="2" Header="Изображения" Padding="10,8" Margin="0,10,0,0">
+                    <GroupBox Grid.Row="7" Grid.ColumnSpan="2" Header="{infra:Tr BatchPrint_ImagesGroup}" Padding="10,8" Margin="0,10,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -265,7 +265,7 @@
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Тип:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{infra:Tr Common_TypeColon}" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <ComboBox Grid.Column="1" SelectedItem="{Binding ImgType}" Margin="0,0,14,0">
                                 <ComboBoxItem Content="PNG" />
                                 <ComboBoxItem Content="JPG" />
@@ -281,7 +281,7 @@
             </TabItem>
 
             <!-- Принтер -->
-            <TabItem Header="Принтер">
+            <TabItem Header="{infra:Tr BatchPrint_TabPrinter}">
                 <Grid Margin="2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -299,23 +299,23 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <CheckBox Grid.ColumnSpan="3" Content="Печатать на физический принтер" IsChecked="{Binding PrintEnabled}"
+                    <CheckBox Grid.ColumnSpan="3" Content="{infra:Tr BatchPrint_PrintEnabled}" IsChecked="{Binding PrintEnabled}"
                               Style="{StaticResource NPluginSwitch}" FontWeight="SemiBold" Margin="0,0,0,10" />
 
-                    <TextBlock Grid.Row="1" Text="Принтер:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Grid.Row="1" Text="{infra:Tr BatchPrint_Printer}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Printers}" SelectedItem="{Binding PrinterName}" Margin="0,0,0,6" />
 
-                    <TextBlock Grid.Row="2" Text="Формат бумаги:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Grid.Row="2" Text="{infra:Tr BatchPrint_PaperSize}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding PrintPaperSizes}" SelectedItem="{Binding PrintPaperSize}" Margin="0,0,0,6" IsEditable="True" />
 
-                    <TextBlock Grid.Row="3" Text="Ориентация:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Grid.Row="3" Text="{infra:Tr BatchPrint_Orientation}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <ComboBox Grid.Row="3" Grid.Column="1" SelectedItem="{Binding PrintOrientation}" Margin="0,0,0,6" Width="150" HorizontalAlignment="Left">
                         <ComboBoxItem Content="Auto" />
                         <ComboBoxItem Content="Portrait" />
                         <ComboBoxItem Content="Landscape" />
                     </ComboBox>
 
-                    <TextBlock Grid.Row="4" Text="Копий:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Grid.Row="4" Text="{infra:Tr BatchPrint_Copies}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
                         <Slider Minimum="1" Maximum="20" TickFrequency="1" IsSnapToTickEnabled="True"
                                 Value="{Binding PrintCopies}" Width="150" VerticalAlignment="Center" Margin="0,0,10,0" />
@@ -323,20 +323,20 @@
                     </StackPanel>
 
                     <StackPanel Grid.Row="5" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,4,0,10">
-                        <CheckBox Content="Разобрать по копиям (collate)" IsChecked="{Binding PrintCollate}" Style="{StaticResource NPluginSwitch}" Margin="0,0,20,0" />
-                        <CheckBox Content="Печать в файл" IsChecked="{Binding PrintToFile}" Style="{StaticResource NPluginSwitch}" />
+                        <CheckBox Content="{infra:Tr BatchPrint_Collate}" IsChecked="{Binding PrintCollate}" Style="{StaticResource NPluginSwitch}" Margin="0,0,20,0" />
+                        <CheckBox Content="{infra:Tr BatchPrint_PrintToFile}" IsChecked="{Binding PrintToFile}" Style="{StaticResource NPluginSwitch}" />
                     </StackPanel>
 
-                    <TextBlock Grid.Row="6" Text="Имя файла печати:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                    <TextBlock Grid.Row="6" Text="{infra:Tr BatchPrint_PrintFileName}" VerticalAlignment="Center" Margin="0,0,8,6" />
                     <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding PrintFileTemplate, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" IsEnabled="{Binding PrintToFile}" />
 
                     <TextBlock Grid.Row="7" Grid.ColumnSpan="3" Style="{StaticResource NPluginMutedText}"
-                               Text="Формат бумаги «по основной надписи»: подставляется ближайший формат принтера к размерам рамки листа." />
+                               Text="{infra:Tr BatchPrint_PaperSizeHint}" />
                 </Grid>
             </TabItem>
 
             <!-- Отчёт -->
-            <TabItem Header="Отчёт">
+            <TabItem Header="{infra:Tr BatchPrint_TabReport}">
                 <Grid Margin="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
@@ -344,10 +344,10 @@
                     <ListView ItemsSource="{Binding Report}">
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="Лист" DisplayMemberBinding="{Binding Sheet}" Width="230" />
-                                <GridViewColumn Header="Формат" DisplayMemberBinding="{Binding Format}" Width="70" />
-                                <GridViewColumn Header="Статус" DisplayMemberBinding="{Binding Status}" Width="80" />
-                                <GridViewColumn Header="Файл / сообщение" DisplayMemberBinding="{Binding Path}" Width="310" />
+                                <GridViewColumn Header="{infra:Tr Common_Sheet}" DisplayMemberBinding="{Binding Sheet}" Width="230" />
+                                <GridViewColumn Header="{infra:Tr Common_Format}" DisplayMemberBinding="{Binding Format}" Width="70" />
+                                <GridViewColumn Header="{infra:Tr Common_Status}" DisplayMemberBinding="{Binding Status}" Width="80" />
+                                <GridViewColumn Header="{infra:Tr BatchPrint_FileOrMessage}" DisplayMemberBinding="{Binding Path}" Width="310" />
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -365,8 +365,8 @@
         </Grid>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Обновить список" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
-            <Button Content="Пуск — экспорт и печать" Command="{Binding StartCommand}" Padding="18,5" IsDefault="True" />
+            <Button Content="{infra:Tr Common_RefreshList}" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
+            <Button Content="{infra:Tr BatchPrint_Start}" Command="{Binding StartCommand}" Padding="18,5" IsDefault="True" />
         </StackPanel>
     </Grid>
 </infra:NPluginWindow>
