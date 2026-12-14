@@ -11,8 +11,14 @@ using NPlugin.UI.ViewModels;
 
 namespace NPlugin.Services;
 
+/// <summary>
+/// Сервис пакетной печати: собирает листы и окружение модели (принтеры, форматы бумаги,
+/// наборы настроек экспорта) и выполняет печать/экспорт по настройкам ViewModel.
+/// </summary>
 public class PrintService
 {
+    private static readonly string[] CombineFormats = { "PDF", "DWF" };
+
     private readonly RevitActionRunner _runner;
 
     public PrintService(RevitActionRunner runner)
@@ -22,11 +28,13 @@ public class PrintService
 
     public void Attach(BatchPrintViewModel vm)
     {
-        vm.RefreshRequested += () => _runner.Run(ui => LoadSheets(ui, vm));
-        vm.PrintRequested += settings => _runner.Run(ui => Print(ui, settings, vm));
+        vm.RefreshRequested += () => _runner.Run(ui => Load(ui, vm));
+        vm.StartRequested += settings => _runner.Run(ui => Start(ui, settings, vm));
     }
 
-    private static void LoadSheets(UIApplication ui, BatchPrintViewModel vm)
+    // ---------- Загрузка ----------
+
+    private static void Load(UIApplication ui, BatchPrintViewModel vm)
     {
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
@@ -35,70 +43,343 @@ public class PrintService
             return;
         }
 
+        LoadEnvironment(doc, vm);
+        LoadSheets(doc, vm);
+    }
+
+    private static void LoadEnvironment(Document doc, BatchPrintViewModel vm)
+    {
+        try
+        {
+            vm.Printers.Clear();
+            foreach (string printer in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
+                vm.Printers.Add(printer);
+
+            if (vm.Printers.Count > 0 && string.IsNullOrWhiteSpace(vm.PrinterName))
+                vm.PrinterName = vm.Printers[0];
+
+            FillPrintPaperSizes(vm);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("PrintService: не удалось получить список принтеров: " + ex.Message);
+        }
+
+        try
+        {
+            vm.PdfPaperSizes.Clear();
+            vm.PdfPaperSizes.Add(new NamedItem { Id = "auto", Name = "По основной надписи" });
+            foreach (var name in Enum.GetNames(typeof(ExportPaperFormat)))
+                vm.PdfPaperSizes.Add(new NamedItem { Id = name, Name = name });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("PrintService: не удалось получить таблицу форматов PDF: " + ex.Message);
+        }
+
+        FillSetups<ExportDWGSettings>(doc, vm.DwgSetups);
+        FillSetups<ExportDWGSettings>(doc, vm.DxfSetups);
+
+        try
+        {
+            vm.DgnSetups.Clear();
+            foreach (var name in DGNExportOptions.GetPredefinedSetupNames(doc))
+                vm.DgnSetups.Add(name);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("PrintService: не удалось получить наборы настроек DGN: " + ex.Message);
+        }
+
+        try
+        {
+            vm.SheetSets.Clear();
+            var sets = new FilteredElementCollector(doc).OfClass(typeof(ViewSheetSet)).Cast<ViewSheetSet>();
+            foreach (var set in sets.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
+                vm.SheetSets.Add(set.Name);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("PrintService: не удалось получить наборы листов: " + ex.Message);
+        }
+
+        vm.EnvironmentLoaded = true;
+    }
+
+    private static void FillPrintPaperSizes(BatchPrintViewModel vm)
+    {
+        try
+        {
+            vm.PrintPaperSizes.Clear();
+            vm.PrintPaperSizes.Add("auto");
+
+            var name = !string.IsNullOrWhiteSpace(vm.PrinterName)
+                ? vm.PrinterName
+                : new System.Drawing.Printing.PrinterSettings().PrinterName;
+
+            var ps = new System.Drawing.Printing.PrinterSettings { PrinterName = name };
+            if (!ps.IsValid)
+                return;
+
+            foreach (System.Drawing.Printing.PaperSize p in ps.PaperSizes)
+            {
+                if (!string.IsNullOrEmpty(p.PaperName))
+                    vm.PrintPaperSizes.Add(p.PaperName);
+            }
+
+            if (vm.PrintPaperSize == null || !vm.PrintPaperSizes.Contains(vm.PrintPaperSize))
+                vm.PrintPaperSize = "auto";
+        }
+        catch (Exception ex)
+        {
+            Log.Error("PrintService: не удалось получить форматы бумаги принтера: " + ex.Message);
+        }
+    }
+
+    private static void FillSetups<TSettings>(Document doc, ICollection<string> target) where TSettings : Element
+    {
+        try
+        {
+            target.Clear();
+            var setups = new FilteredElementCollector(doc).OfClass(typeof(TSettings)).Cast<TSettings>();
+            foreach (var setup in setups.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
+                target.Add(setup.Name);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"PrintService: не удалось получить наборы настроек {typeof(TSettings).Name}: " + ex.Message);
+        }
+    }
+
+    private static void LoadSheets(Document doc, BatchPrintViewModel vm)
+    {
         var sheets = new FilteredElementCollector(doc)
             .OfClass(typeof(ViewSheet))
             .Cast<ViewSheet>()
             .OrderBy(s => s.SheetNumber, StringComparer.OrdinalIgnoreCase)
-            .Select(s => new SheetRow { Id = Ids.GetValue(s.Id), Number = s.SheetNumber, Name = s.Name });
-        vm.SetSheets(sheets);
-    }
+            .ToList();
 
-    private static void Print(UIApplication ui, BatchPrintSettings settings, BatchPrintViewModel vm)
-    {
-        var doc = ui.ActiveUIDocument?.Document;
-        var selected = settings.Sheets.Where(s => s.Checked).ToList();
-        if (doc == null || selected.Count == 0)
+        var rows = new List<SheetRow>();
+        var paramValues = new List<KeyValuePair<string, string>>();
+        var paramNames = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sheet in sheets)
         {
-            vm.Status = "Нет документа или не выбраны листы.";
-            return;
+            var id = Ids.GetValue(sheet.Id);
+            rows.Add(new SheetRow
+            {
+                Id = id,
+                Number = sheet.SheetNumber,
+                Name = sheet.Name,
+                Revision = PrintExportEngine.GetCurrentRevision(doc, sheet)?.RevisionNumber ?? "",
+                Size = PrintExportEngine.DetectSheetSize(doc, sheet)
+            });
+
+            foreach (Parameter p in sheet.Parameters)
+            {
+                if (string.IsNullOrEmpty(p.Definition?.Name))
+                    continue;
+
+                paramNames.Add(p.Definition.Name);
+                var value = ParamText(p);
+                if (value != null)
+                    paramValues.Add(new KeyValuePair<string, string>(p.Definition.Name + "|" + id, value));
+            }
         }
 
-        if (!Directory.Exists(settings.OutputDir))
-        {
-            vm.Status = "Папка назначения не существует.";
-            return;
-        }
-
-        vm.Busy = true;
         try
         {
-            var sheets = selected
-                .Select(r => doc.GetElement(Ids.Of(r.Id)) as ViewSheet)
-                .Where(s => s != null)
-                .ToList();
-
-            if (sheets.Count == 0)
+            var sets = new FilteredElementCollector(doc).OfClass(typeof(ViewSheetSet)).Cast<ViewSheetSet>();
+            foreach (var set in sets)
             {
-                vm.Status = "Выбранные листы не найдены в модели (возможно, список устарел — обновите его).";
-                return;
-            }
-
-            if (settings.Combine)
-            {
-                var fileName = FileNameTemplate.Render(settings.FileTemplate, CommonValues(doc));
-                Export(doc, settings.Format, settings.OutputDir, fileName, sheets.Select(s => s.Id).ToList());
-                vm.ReportProgress(1, 1, $"Готово: {fileName}.{Ext(settings.Format)}");
-            }
-            else
-            {
-                var done = 0;
-                foreach (var sheet in sheets)
+                foreach (ElementId viewId in set.Views)
                 {
-                    var fileName = FileNameTemplate.Render(settings.FileTemplate, SheetValues(sheet, doc));
-                    ExportOne(doc, settings.Format, settings.OutputDir, fileName, sheet);
-                    done++;
-                    vm.ReportProgress(done, sheets.Count, $"Выгружено {done} из {sheets.Count}: {fileName}");
+                    if (viewId != null)
+                        paramValues.Add(new KeyValuePair<string, string>(
+                            "$set$" + set.Name + "|" + Ids.GetValue(viewId), ""));
                 }
-
-                vm.ReportProgress(sheets.Count, sheets.Count, $"Готово. Выгружено {sheets.Count} листов.");
             }
-
-            if (settings.OpenAfter)
-                Process.Start(new ProcessStartInfo { FileName = settings.OutputDir, UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            vm.Status = "Ошибка: " + ex.Message;
+            Log.Error("PrintService: не удалось прочитать наборы листов: " + ex.Message);
+        }
+
+        vm.SetParamValues(paramValues);
+        vm.SheetParameters.Clear();
+        foreach (var name in paramNames)
+            vm.SheetParameters.Add(name);
+
+        vm.SetSheets(rows);
+    }
+
+    private static string ParamText(Parameter p)
+    {
+        try
+        {
+            if (!p.HasValue)
+                return null;
+            switch (p.StorageType)
+            {
+                case StorageType.String:
+                    return p.AsString();
+                case StorageType.Double:
+                case StorageType.Integer:
+                case StorageType.ElementId:
+                    return p.AsValueString();
+                default:
+                    return null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ---------- Печать / экспорт ----------
+
+    private static void Start(UIApplication ui, BatchPrintSettings settings, BatchPrintViewModel vm)
+    {
+        var doc = ui.ActiveUIDocument?.Document;
+        if (doc == null)
+        {
+            vm.Status = "Нет активного документа.";
+            return;
+        }
+
+        var selected = vm.Sheets.Where(s => s.Checked).ToList();
+        if (selected.Count == 0)
+        {
+            vm.Status = "Не выбраны листы.";
+            return;
+        }
+
+        if (!settings.PrintEnabled && settings.Formats.Count == 0)
+        {
+            vm.Status = "Выберите формат экспорта или включите печать на принтер.";
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(settings.OutputDir);
+        }
+        catch (Exception ex)
+        {
+            vm.Status = "Не удалось создать папку назначения: " + ex.Message;
+            return;
+        }
+
+        var sheets = selected
+            .Select(r => doc.GetElement(Ids.Of(r.Id)) as ViewSheet)
+            .Where(s => s != null)
+            .ToList();
+
+        if (sheets.Count == 0)
+        {
+            vm.Status = "Выбранные листы не найдены в модели (список устарел — обновите его).";
+            return;
+        }
+
+        var formats = settings.Formats.Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+        var combinedFormats = settings.Combine
+            ? formats.Where(CombineFormats.Contains).ToList()
+            : new List<string>();
+        var singleFormats = formats.Except(combinedFormats).ToList();
+
+        var total = sheets.Count * (singleFormats.Count + (settings.PrintEnabled ? 1 : 0)) + combinedFormats.Count;
+        var done = 0;
+
+        vm.Busy = true;
+        vm.Report.Clear();
+        try
+        {
+            // Объединённые файлы (весь комплект в одном файле)
+            foreach (var format in combinedFormats)
+            {
+                try
+                {
+                    var viewSet = new ViewSet();
+                    foreach (var sheet in sheets)
+                        viewSet.Insert(sheet);
+
+                    var common = PrintExportEngine.BuildCommonValues(doc);
+                    var dir = TargetDir(settings.OutputDir, settings.SubfolderTemplate, common, null);
+                    Directory.CreateDirectory(dir);
+                    var name = PrintExportEngine.RenderName(settings.FileTemplate, common, null);
+                    var path = PrintExportEngine.ExportCombined(doc, viewSet, format, settings,
+                        Path.Combine(dir, name));
+
+                    vm.AddReportRow($"{sheets.Count} листов", format, "ОК", path);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error($"PrintService: объединённый экспорт {format}: " + ex);
+                    vm.AddReportRow($"{sheets.Count} листов", format, "Ошибка", ex.Message);
+                }
+                finally
+                {
+                    done++;
+                    vm.ReportProgress(done, total, $"Объединённый файл {format}: готово.");
+                }
+            }
+
+            // По одному файлу на лист
+            foreach (var sheet in sheets)
+            {
+                var values = PrintExportEngine.BuildValues(doc, sheet);
+                var dir = TargetDir(settings.OutputDir, settings.SubfolderTemplate, values, sheet);
+                Directory.CreateDirectory(dir);
+                var name = PrintExportEngine.RenderName(settings.FileTemplate, values, sheet);
+                var label = $"{sheet.SheetNumber} {sheet.Name}";
+
+                foreach (var format in singleFormats)
+                {
+                    try
+                    {
+                        var path = PrintExportEngine.ExportSheet(doc, sheet, format, settings,
+                            Path.Combine(dir, name));
+                        vm.AddReportRow(label, format, "ОК", path);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"PrintService: {format} для листа {label}: " + ex);
+                        vm.AddReportRow(label, format, "Ошибка", ex.Message);
+                    }
+                    finally
+                    {
+                        done++;
+                        vm.ReportProgress(done, total, $"{label}: {format} — готово.");
+                    }
+                }
+
+                if (settings.PrintEnabled)
+                {
+                    try
+                    {
+                        var printValues = new Dictionary<string, string>(values) { ["$dir"] = dir };
+                        PrintExportEngine.PrintSheet(doc, sheet, settings, printValues);
+                        vm.AddReportRow(label, "Печать", "ОК", settings.PrinterName ?? "");
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"PrintService: печать листа {label}: " + ex);
+                        vm.AddReportRow(label, "Печать", "Ошибка", ex.Message);
+                    }
+                    finally
+                    {
+                        done++;
+                        vm.ReportProgress(done, total, $"{label}: печать — готово.");
+                    }
+                }
+            }
+
+            vm.ReportProgress(total, total,
+                $"Готово. Листов: {sheets.Count}, операций: {total}, ошибок: {vm.Report.Count(r => r.Status == "Ошибка")}.");
+
+            if (settings.OpenAfter)
+                Process.Start(new ProcessStartInfo { FileName = settings.OutputDir, UseShellExecute = true });
         }
         finally
         {
@@ -106,65 +387,13 @@ public class PrintService
         }
     }
 
-    private static Dictionary<string, string> CommonValues(Document doc)
+    private static string TargetDir(string outputDir, string subfolderTemplate,
+        IDictionary<string, string> values, ViewSheet sheet)
     {
-        return new Dictionary<string, string>
-        {
-            ["Модель"] = Path.GetFileNameWithoutExtension(doc.PathName) ?? "model",
-            ["Дата"] = DateTime.Now.ToString("yyyy-MM-dd")
-        };
-    }
+        if (string.IsNullOrWhiteSpace(subfolderTemplate))
+            return outputDir;
 
-    private static Dictionary<string, string> SheetValues(ViewSheet sheet, Document doc)
-    {
-        var values = CommonValues(doc);
-        values["Номер"] = sheet.SheetNumber;
-        values["Имя"] = sheet.Name;
-        return values;
-    }
-
-    private static string Ext(string format)
-    {
-        return format == "DWG" ? "dwg" : "pdf";
-    }
-
-    private static void Export(Document doc, string format, string dir, string name, List<ElementId> ids)
-    {
-        if (format == "DWG")
-            doc.Export(dir, name, ids, new DWGExportOptions());
-        else
-            doc.Export(dir, ids, new PDFExportOptions { Combine = true, FileName = name });
-    }
-
-    private static void ExportOne(Document doc, string format, string dir, string name, ViewSheet sheet)
-    {
-        var ids = new List<ElementId> { sheet.Id };
-        if (format == "DWG")
-        {
-            doc.Export(dir, name, ids, new DWGExportOptions());
-            return;
-        }
-
-        // При Combine=false Revit именует файл по имени вида, а не по параметру name.
-        // Выгружаем во временную подпапку и переименовываем единственный созданный файл.
-        var tmp = Path.Combine(dir, ".npl_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tmp);
-        try
-        {
-            doc.Export(tmp, ids, new PDFExportOptions());
-            var produced = Directory.GetFiles(tmp, "*.pdf").FirstOrDefault();
-            if (produced == null)
-                throw new InvalidOperationException("Revit не создал PDF-файл.");
-
-            var target = Path.Combine(dir, name + ".pdf");
-            if (File.Exists(target))
-                File.Delete(target);
-            File.Move(produced, target);
-        }
-        finally
-        {
-            try { Directory.Delete(tmp, true); }
-            catch { /* временная папка останется — не критично */ }
-        }
+        var sub = PrintExportEngine.RenderName(subfolderTemplate, values, sheet);
+        return string.IsNullOrEmpty(sub) ? outputDir : Path.Combine(outputDir, sub);
     }
 }

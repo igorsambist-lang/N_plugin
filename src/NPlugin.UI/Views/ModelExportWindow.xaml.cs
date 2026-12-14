@@ -19,7 +19,7 @@ public partial class ModelExportWindow : Window
         {
             Description = "Выберите папку назначения"
         };
-        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-            VM.OutputDir = dialog.SelectedPath;
+        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK && VM.SelectedProject != null)
+            VM.SelectedProject.OutputDir = dialog.SelectedPath;
     }
 }

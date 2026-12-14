@@ -1,0 +1,114 @@
+<Window x:Class="NPlugin.UI.Views.CalcsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="N Plugin — Инженерные калькуляторы" Width="880" Height="580"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <Grid Margin="10">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <GroupBox Header="Калькуляторы" Grid.Column="0">
+            <ListBox ItemsSource="{Binding Calculators}" SelectedItem="{Binding Selected}" DisplayMemberPath="Title" />
+        </GroupBox>
+
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="{Binding Selected.Title}" FontWeight="Bold" FontSize="14" Margin="0,0,0,8"
+                       TextWrapping="Wrap" />
+
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <GroupBox Header="Исходные данные" Grid.Column="0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Fields}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="90" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        <ContentControl Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                        Content="{Binding}">
+                                            <ContentControl.Resources>
+                                                <DataTemplate x:Key="TextFieldTemplate">
+                                                    <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" />
+                                                </DataTemplate>
+                                                <DataTemplate x:Key="SelectFieldTemplate">
+                                                    <ComboBox ItemsSource="{Binding Options}"
+                                                              SelectedItem="{Binding Value, UpdateSourceTrigger=PropertyChanged}" />
+                                                </DataTemplate>
+                                            </ContentControl.Resources>
+                                            <ContentControl.Style>
+                                                <Style TargetType="ContentControl">
+                                                    <Setter Property="ContentTemplate" Value="{StaticResource TextFieldTemplate}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelect}" Value="True">
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource SelectFieldTemplate}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ContentControl.Style>
+                                        </ContentControl>
+                                        <TextBlock Grid.Column="2" Text="{Binding Unit}" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                   Foreground="Gray" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </GroupBox>
+
+                <GroupBox Header="Результат" Grid.Column="2">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="80" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Показатель" FontWeight="Bold" Margin="2,4" />
+                            <TextBlock Grid.Column="1" Text="Значение" FontWeight="Bold" Margin="2,4" />
+                            <TextBlock Grid.Column="2" Text="Ед." FontWeight="Bold" Margin="2,4" />
+                            <ItemsControl Grid.ColumnSpan="3" ItemsSource="{Binding Results}" Margin="0,24,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="120" />
+                                                <ColumnDefinition Width="80" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Margin="2,3" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" Margin="2,3" FontWeight="Bold" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Unit}" Margin="2,3" Foreground="Gray" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </ScrollViewer>
+                </GroupBox>
+            </Grid>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="Вычислить" Command="{Binding CalculateCommand}" Padding="18,5" FontWeight="Bold" IsDefault="True" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

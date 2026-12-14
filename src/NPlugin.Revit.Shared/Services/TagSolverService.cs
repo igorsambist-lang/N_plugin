@@ -1,0 +1,452 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Mechanical;
+using Autodesk.Revit.DB.Plumbing;
+using Autodesk.Revit.UI;
+using NPlugin.Core;
+using NPlugin.Infrastructure;
+using NPlugin.UI.ViewModels;
+
+namespace NPlugin.Services;
+
+/// <summary>
+/// Сервис команды "Маркировать на виде": сбор категорий элементов активного вида,
+/// подбор типов марок и запуск фаз маркировки.
+/// </summary>
+public class TagSolverService
+{
+    // Тип элемента или его категория → категория типов марок.
+    private static readonly Dictionary<object, BuiltInCategory> WorkableAssociation = new Dictionary<object, BuiltInCategory>
+    {
+        { typeof(Pipe), BuiltInCategory.OST_PipeTags },
+        { BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_PipeFittingTags },
+        { BuiltInCategory.OST_PipeAccessory, BuiltInCategory.OST_PipeAccessoryTags },
+        { typeof(Duct), BuiltInCategory.OST_DuctTags },
+        { BuiltInCategory.OST_MechanicalEquipment, BuiltInCategory.OST_MechanicalEquipmentTags },
+        { BuiltInCategory.OST_DuctAccessory, BuiltInCategory.OST_DuctAccessoryTags },
+        { BuiltInCategory.OST_DuctTerminal, BuiltInCategory.OST_DuctTerminalTags },
+        { typeof(DuctInsulation), BuiltInCategory.OST_DuctInsulationsTags },
+        { BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_DuctFittingTags },
+        { typeof(PipeInsulation), BuiltInCategory.OST_PipeInsulationsTags },
+        { BuiltInCategory.OST_Sprinklers, BuiltInCategory.OST_SprinklerTags },
+    };
+
+    // Соединительные детали по умолчанию выключены.
+    private static readonly HashSet<object> DefaultOff = new HashSet<object>
+    {
+        BuiltInCategory.OST_PipeFitting,
+        BuiltInCategory.OST_DuctFitting,
+    };
+
+    private readonly RevitActionRunner _runner;
+    private readonly TagSolverViewModel _vm;
+    private Dictionary<long, List<TagGroup>> _leavesByView = new Dictionary<long, List<TagGroup>>();
+
+    public TagSolverService(RevitActionRunner runner, TagSolverViewModel vm)
+    {
+        _runner = runner;
+        _vm = vm;
+    }
+
+    public void Attach()
+    {
+        _vm.LoadRequested += () => _runner.Run(Load);
+        _vm.SolveRequested += settings => _runner.Run(ui => Solve(ui, settings));
+    }
+
+    private List<View> ResolveTargetViews(Document doc)
+    {
+        if (_vm.UseActiveView)
+            return new List<View> { doc.ActiveView };
+
+        return _vm.AvailableViews
+            .Where(v => v.IsSelected)
+            .Select(v => doc.GetElement(Ids.Of(v.Id)) as View)
+            .Where(v => v != null)
+            .ToList();
+    }
+
+    private void Load(UIApplication ui)
+    {
+        var doc = ui.ActiveUIDocument?.Document;
+        if (doc == null)
+        {
+            _vm.ShowError("Нет активного документа.");
+            return;
+        }
+
+        // Для пакетного режима доступны планы и закреплённые ортогональные 3D-виды.
+        _vm.AvailableViews.Clear();
+        var candidateViews = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View>()
+            .Concat(new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<View>());
+        foreach (var v in candidateViews
+                     .Where(v => !v.IsTemplate && TagSolverEngine.IsSupportedView(v))
+                     .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            _vm.AvailableViews.Add(new TagViewRow
+            {
+                Id = Ids.GetValue(v.Id),
+                Name = v.Name,
+                IsSelected = Ids.GetValue(v.Id) == Ids.GetValue(doc.ActiveView.Id)
+            });
+        }
+
+        var targets = ResolveTargetViews(doc);
+        if (targets.Count == 0)
+        {
+            _vm.ShowError("Не выбрано ни одного вида.");
+            return;
+        }
+        var unsupported = targets.Where(v => !TagSolverEngine.IsSupportedView(v)).Select(v => v.Name).ToList();
+        if (unsupported.Count > 0)
+        {
+            _vm.ShowError("Команда работает только на закреплённых 3D видах и планах. Не подходят: " + string.Join(", ", unsupported));
+            return;
+        }
+
+        _vm.Busy = true;
+        _vm.ShowProgress("Сбор элементов на видах...");
+        try
+        {
+            // группы по каждому виду — для расстановки
+            _leavesByView = targets.ToDictionary(
+                v => Ids.GetValue(v.Id),
+                v => Leaves(BuildGroups(doc, new FilteredElementCollector(doc, v.Id).ToElements())));
+
+            // дерево в окне — объединение элементов со всех выбранных видов
+            var displayElements = targets
+                .SelectMany(v => new FilteredElementCollector(doc, v.Id).ToElements())
+                .GroupBy(e => Ids.GetValue(e.Id))
+                .Select(g => g.First())
+                .ToList();
+            var displayRoots = BuildGroups(doc, displayElements);
+
+            _vm.ElevationMarkTypes.Clear();
+            foreach (var spotType in new FilteredElementCollector(doc)
+                .OfClass(typeof(SpotDimensionType))
+                .Cast<SpotDimensionType>()
+                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                _vm.ElevationMarkTypes.Add(new TagTypeItem { Id = Ids.GetValue(spotType.Id), Name = spotType.Name });
+            }
+            _vm.SelectDefaultElevationType();
+
+            _vm.SetCategories(displayRoots.Select(ToRow));
+            _vm.ResetProgress(targets.Count);
+            _vm.Status = $"Видов: {targets.Count}. " + _vm.Status;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("TagSolver: ошибка загрузки: " + ex);
+            _vm.ShowError("Ошибка загрузки: " + ex.Message);
+        }
+    }
+
+    private static List<TagGroup> Leaves(List<TagGroup> roots) =>
+        roots.Where(g => !g.HasChildren)
+            .Concat(roots.Where(g => g.HasChildren).SelectMany(g => g.Children))
+            .ToList();
+
+    private void Solve(UIApplication ui, TagSolverSettings settings)
+    {
+        var doc = ui.ActiveUIDocument?.Document;
+        if (doc == null)
+        {
+            _vm.ShowError("Нет активного документа.");
+            return;
+        }
+        if (_leavesByView.Count == 0)
+        {
+            _vm.ShowError("Список категорий пуст — обновите список.");
+            return;
+        }
+
+        var byKey = settings.Rows.ToDictionary(r => r.Key, r => r);
+        if (byKey.Values.All(s => !s.IsSelected))
+        {
+            _vm.ShowError("Ничего не выбрано.");
+            return;
+        }
+
+        var pipeOptions = new PipeTaggingOptions
+        {
+            TagVerticalPipes = settings.TagVerticalPipes,
+            PipeIsSegment = settings.PipeIsSegment,
+            MinPipeLength = ParseLength(settings.MinPipeLengthMm),
+        };
+        var withLeaders = settings.SolveCollisions;
+
+        _vm.Busy = true;
+        _vm.ResetProgress(_leavesByView.Count);
+        var created = 0;
+        var alreadyTagged = 0;
+        var failedMarks = 0;
+        var elevationCreated = 0;
+        var moved = 0;
+        var failedViews = 0;
+
+        try
+        {
+            foreach (var pair in _leavesByView)
+            {
+                var view = doc.GetElement(Ids.Of(pair.Key)) as View;
+                if (view == null || !TagSolverEngine.IsSupportedView(view))
+                {
+                    _vm.ViewStep();
+                    continue;
+                }
+
+                var leaves = pair.Value;
+                foreach (var group in leaves)
+                {
+                    if (byKey.TryGetValue(group.Key, out var state))
+                        group.SelectedTagTypeId = state.TagTypeId;
+                }
+                var selected = leaves.Where(g => byKey.TryGetValue(g.Key, out var s) && s.IsSelected).ToList();
+
+                _vm.BeginView(Math.Max(1, selected.Sum(g => g.Elements.Count)));
+                _vm.Status = $"Вид «{view.Name}»: обработка...";
+
+                // Одна транзакция на вид: если любая фаза падает, изменения
+                // текущего вида откатываются целиком, а остальные виды продолжают работу.
+                using (var tx = new Transaction(doc, "N Plugin: оформление вида «" + view.Name + "»"))
+                {
+                    tx.Start();
+                    try
+                    {
+                        var viewCreated = 0;
+                        var viewAlreadyTagged = 0;
+                        var viewFailedMarks = 0;
+                        var viewElevationCreated = 0;
+                        var viewMoved = 0;
+
+                        // Отметки создаются до решения наложений, чтобы они
+                        // учитывались при размещении марок.
+                        if (settings.PlaceElevationMarks)
+                        {
+                            var elevationOptions = new ElevationMarkOptions
+                            {
+                                OnEquipment = settings.ElevationOnEquipment,
+                                OnTerminals = settings.ElevationOnTerminals,
+                                OnDucts = settings.ElevationOnDucts,
+                                OnPipes = settings.ElevationOnPipes,
+                                TypeId = settings.ElevationMarkTypeId != 0 ? Ids.Of(settings.ElevationMarkTypeId) : null,
+                            };
+                            viewElevationCreated = TagElevationMarks.Place(view, selected, elevationOptions, _vm.TagStep);
+                        }
+
+                        if (settings.CreateTags)
+                        {
+                            var placement = TagSolverEngine.TagAllElements(view, selected, pipeOptions, withLeaders,
+                                settings.AllowDuplicateTags, _vm.TagStep);
+                            viewCreated = placement.Created;
+                            viewAlreadyTagged = placement.AlreadyTagged;
+                            viewFailedMarks = placement.Failed;
+                        }
+
+                        if (settings.SolveCollisions)
+                        {
+                            viewMoved = TagSolverEngine.SolveTagOverlaps(doc, view, _vm.TagStep);
+                            TagSolverEngine.EnableLeaderLines(doc, view, _vm.TagStep);
+                        }
+
+                        tx.Commit();
+                        created += viewCreated;
+                        alreadyTagged += viewAlreadyTagged;
+                        failedMarks += viewFailedMarks;
+                        elevationCreated += viewElevationCreated;
+                        moved += viewMoved;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (tx.GetStatus() == TransactionStatus.Started)
+                            tx.RollBack();
+                        failedViews++;
+                        Log.Error($"TagSolver: вид «{view.Name}» откатан: {ex}");
+                    }
+                }
+
+                _vm.ViewStep();
+            }
+
+            TaskDialog.Show("N Plugin",
+                $"Обработка завершена.\nВидов обработано: {_vm.ViewsDone}; откатано: {failedViews}.\n" +
+                $"Создано марок: {created}; уже были маркированы: {alreadyTagged}; " +
+                $"ошибок создания марок: {failedMarks}; высотных отметок: {elevationCreated}; перемещено марок: {moved}.");
+            _vm.ShowResult(created, moved, elevationCreated, alreadyTagged, failedMarks, failedViews);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("TagSolver: " + ex);
+            _vm.ShowError("Ошибка маркировки: " + ex.Message);
+        }
+    }
+
+    private static double ParseLength(string millimeters)
+    {
+        if (string.IsNullOrWhiteSpace(millimeters))
+            return 0.0;
+        return double.TryParse(millimeters, out var value) ? value.MillimetersToFeet() : 0.0;
+    }
+
+    private List<TagGroup> BuildGroups(Document doc, IEnumerable<Element> elements)
+    {
+        var roots = elements
+            .Where(IsWorkable)
+            .GroupBy(GetTypeOrCategory)
+            .Select(g => CreateGroup(doc, g.Key, g.ToList()))
+            .Where(g => g != null)
+            .ToList();
+
+        foreach (var group in roots)
+            SplitSubGroups(group);
+        return roots;
+    }
+
+    private static bool IsWorkable(Element element)
+    {
+        if (element is FamilyInstance family)
+            return family.MEPModel != null && GetTypeOrCategory(element) != null;
+        return GetTypeOrCategory(element) != null;
+    }
+
+    private static object GetTypeOrCategory(Element element)
+    {
+        if (element is FamilyInstance)
+        {
+            var category = element.Category;
+            if (category == null)
+                return null;
+            var bic = (BuiltInCategory)(int)Ids.GetValue(category.Id);
+            return WorkableAssociation.ContainsKey(bic) ? bic : null;
+        }
+        var type = element.GetType();
+        return WorkableAssociation.ContainsKey(type) ? type : null;
+    }
+
+    private static TagGroup CreateGroup(Document doc, object key, List<Element> elements)
+    {
+        BuiltInCategory tagCategory;
+        if (key is BuiltInCategory bic)
+        {
+            if (!WorkableAssociation.TryGetValue(bic, out tagCategory))
+                return null;
+        }
+        else if (key is Type type)
+        {
+            if (!WorkableAssociation.TryGetValue(type, out tagCategory))
+                return null;
+        }
+        else
+        {
+            return null;
+        }
+
+        var symbols = new FilteredElementCollector(doc)
+            .OfClass(typeof(FamilySymbol))
+            .OfCategory(tagCategory)
+            .Cast<FamilySymbol>()
+            .ToList();
+        if (!symbols.Any())
+            return null;
+
+        var first = elements[0];
+        var kind = TagGroupKind.Generic;
+        if (key is Type elementType)
+        {
+            if (elementType == typeof(Pipe))
+                kind = TagGroupKind.Pipe;
+            else if (elementType == typeof(Duct))
+                kind = TagGroupKind.Duct;
+            else if (elementType == typeof(DuctInsulation))
+                kind = TagGroupKind.DuctInsulation;
+        }
+        var group = new TagGroup
+        {
+            Key = key is BuiltInCategory b ? "CAT:" + b : "TYPE:" + ((Type)key).FullName,
+            Name = first.Category?.Name ?? (key as Type)?.Name ?? key.ToString(),
+            Elements = elements,
+            TagSymbols = symbols,
+            Kind = kind,
+            DefaultSelected = !DefaultOff.Contains(key),
+            SelectedTagTypeId = Ids.GetValue(symbols[0].Id),
+        };
+        return group;
+    }
+
+    private static void SplitSubGroups(TagGroup group)
+    {
+        if (group.Kind == TagGroupKind.Pipe)
+        {
+            var subGroups = group.Elements.OfType<Pipe>()
+                .GroupBy(p => Math.Round(p.Diameter.FeetToMillimeters()))
+                .Where(g => g.Key > 0)
+                .OrderBy(g => g.Key)
+                .Select(g => new TagGroup
+                {
+                    Key = group.Key + "|D" + g.Key,
+                    Name = "⌀ " + g.Key + "мм",
+                    Elements = g.Cast<Element>().ToList(),
+                    TagSymbols = group.TagSymbols,
+                    Kind = TagGroupKind.Pipe,
+                    SelectedTagTypeId = group.SelectedTagTypeId,
+                })
+                .ToList();
+            if (subGroups.Count > 1)
+            {
+                group.HasChildren = true;
+                group.Children.AddRange(subGroups);
+            }
+        }
+        else if (group.Kind == TagGroupKind.Duct)
+        {
+            var subGroups = group.Elements.OfType<Duct>()
+                .GroupBy(d => d.DuctType.Shape)
+                .OrderBy(g => g.Key)
+                .Select(g => new TagGroup
+                {
+                    Key = group.Key + "|P" + (int)g.Key,
+                    Name = ProfileName(g.Key),
+                    Elements = g.Cast<Element>().ToList(),
+                    TagSymbols = group.TagSymbols,
+                    Kind = TagGroupKind.Duct,
+                    DuctProfile = g.Key,
+                    SelectedTagTypeId = group.SelectedTagTypeId,
+                })
+                .ToList();
+            if (subGroups.Count > 1)
+            {
+                group.HasChildren = true;
+                group.Children.AddRange(subGroups);
+            }
+        }
+    }
+
+    private static string ProfileName(ConnectorProfileType profile) => profile switch
+    {
+        ConnectorProfileType.Round => "Круглый профиль",
+        ConnectorProfileType.Rectangular => "Прямоугольный профиль",
+        ConnectorProfileType.Oval => "Овальный профиль",
+        _ => profile.ToString(),
+    };
+
+    private static TagCategoryRow ToRow(TagGroup group)
+    {
+        var row = new TagCategoryRow
+        {
+            Key = group.Key,
+            Name = group.Name,
+            Count = group.Elements.Count,
+            IsPipeOptions = group.Kind == TagGroupKind.Pipe,
+        };
+        foreach (var symbol in group.TagSymbols)
+            row.TagTypes.Add(new TagTypeItem { Id = Ids.GetValue(symbol.Id), Name = symbol.Name });
+        row.SelectedTagType = row.TagTypes.FirstOrDefault();
+        row.IsSelected = group.DefaultSelected;
+        foreach (var child in group.Children)
+            row.Children.Add(ToRow(child));
+        return row;
+    }
+}

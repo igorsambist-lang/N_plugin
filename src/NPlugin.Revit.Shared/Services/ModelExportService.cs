@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NPlugin.Core;
@@ -8,10 +10,6 @@ using NPlugin.UI.ViewModels;
 
 namespace NPlugin.Services;
 
-/// <summary>
-/// Пакетный экспорт моделей со связями (аналог eTransmit).
-/// Публичного API eTransmit в Revit нет, поэтому состав пакета собирается через TransmissionData.
-/// </summary>
 public class ModelExportService
 {
     private readonly RevitActionRunner _runner;
@@ -23,34 +21,42 @@ public class ModelExportService
 
     public void Attach(ModelExportViewModel vm)
     {
-        vm.ExportRequested += () => _runner.Run(ui => ExportAll(ui, vm));
+        vm.ExportRequested += settings => _runner.Run(ui => ExportAll(ui, settings, vm));
+        vm.LoadViewsRequested += model => _runner.Run(ui => LoadViews(ui, model, vm));
     }
 
-    private static void ExportAll(UIApplication ui, ModelExportViewModel vm)
+    private static void ExportAll(UIApplication ui, ModelExportSettings settings, ModelExportViewModel vm)
     {
-        var settings = vm.CaptureSettings();
         vm.Busy = true;
+        var scheduled = 0;
+        var failed = 0;
         try
         {
-            foreach (var modelPath in settings.Models)
+            foreach (var project in settings.Projects.Where(p => p.Models.Count > 0))
             {
-                var row = vm.FindRow(modelPath);
-                if (row == null)
+                var projectVm = vm.Projects.FirstOrDefault(p => p.Id == project.Id);
+                if (project.IsScheduled)
+                {
+                    try
+                    {
+                        ModelExportScheduler.Schedule(ui, project);
+                        if (projectVm != null)
+                            projectVm.Status = "Запланировано: " + project.ScheduledAt.ToString("dd.MM.yyyy HH:mm");
+                        scheduled++;
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        if (projectVm != null)
+                            projectVm.Status = "Ошибка: " + ex.Message;
+                    }
                     continue;
+                }
 
-                row.Status = "Обработка...";
-                try
-                {
-                    var summary = ExportModel(modelPath, settings.OutputDir);
-                    row.Status = $"Готово: связей {summary.Links}, пропущено {summary.Missing}";
-                }
-                catch (Exception ex)
-                {
-                    row.Status = "Ошибка: " + ex.Message;
-                }
+                failed += ExportProject(ui, project, vm.UpdateModelStatus);
             }
 
-            vm.Status = "Экспорт завершён.";
+            vm.Status = $"Готово. Запланировано проектов: {scheduled}; ошибок: {failed}.";
         }
         finally
         {
@@ -58,80 +64,350 @@ public class ModelExportService
         }
     }
 
-    private class Summary
+    public static int ExportProject(UIApplication ui, ModelExportProjectSettings project,
+        Action<string, string, string> statusChanged = null)
     {
-        public int Links;
-        public int Missing;
-    }
+        if (string.IsNullOrWhiteSpace(project.OutputDir))
+            throw new InvalidOperationException("Не указана папка назначения.");
+        if (!IsServerPath(project.OutputDir))
+            Directory.CreateDirectory(project.OutputDir);
 
-    private static Summary ExportModel(string modelPath, string outputDir)
-    {
-        if (!File.Exists(modelPath))
-            throw new FileNotFoundException("Файл не найден.", modelPath);
-
-        var modelName = Path.GetFileNameWithoutExtension(modelPath);
-        var modelDir = Path.Combine(outputDir, FileNameTemplate.Sanitize(modelName));
-        Directory.CreateDirectory(modelDir);
-        File.Copy(modelPath, Path.Combine(modelDir, Path.GetFileName(modelPath)), true);
-
-        var summary = new Summary();
-        var modelPathObject = ModelPathUtils.ConvertUserVisiblePathToModelPath(modelPath);
-        var transmissionData = TransmissionData.ReadTransmissionData(modelPathObject);
-        if (transmissionData == null)
-            return summary;
-
-        foreach (var referenceId in transmissionData.GetAllExternalFileReferenceIds())
+        var failed = 0;
+        foreach (var model in project.Models)
         {
+            statusChanged?.Invoke(project.Id, model.Path, "Обработка...");
             try
             {
-                var reference = transmissionData.GetLastSavedReferenceData(referenceId)
-                                ?? transmissionData.GetDesiredReferenceData(referenceId);
-                if (reference == null)
-                {
-                    summary.Missing++;
-                    continue;
-                }
-
-                var linkPath = ModelPathUtils.ConvertModelPathToUserVisiblePath(reference.GetAbsolutePath());
-                if (string.IsNullOrEmpty(linkPath) || !File.Exists(linkPath))
-                {
-                    summary.Missing++;
-                    continue;
-                }
-
-                var destination = GetDestinationPath(modelPath, modelDir, linkPath);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                File.Copy(linkPath, destination, true);
-                summary.Links++;
+                var result = ExportModel(ui, model, project.OutputDir);
+                statusChanged?.Invoke(project.Id, model.Path, result);
             }
-            catch
+            catch (Exception ex)
             {
-                summary.Missing++;
+                failed++;
+                statusChanged?.Invoke(project.Id, model.Path, "Ошибка: " + ex.Message);
+                Log.Error("Экспорт модели " + model.Path + ": " + ex);
             }
         }
-
-        return summary;
+        return failed;
     }
 
-    /// <summary>
-    /// Сохраняет относительную структуру папок, если ссылка лежит рядом с моделью (общий корень),
-    /// иначе кладёт файл в подпапку _links.
-    /// </summary>
-    private static string GetDestinationPath(string modelPath, string modelDir, string linkPath)
+    private static string ExportModel(UIApplication ui, ModelExportModelSettings model, string outputDir)
     {
-        try
+        if (string.IsNullOrWhiteSpace(model.Path))
+            throw new InvalidOperationException("Не указан путь к модели.");
+        if (model.Path.IndexOf("://", StringComparison.Ordinal) < 0 && !File.Exists(model.Path))
+            throw new FileNotFoundException("Файл не найден.", model.Path);
+
+        var format = string.IsNullOrWhiteSpace(model.Format) ? ModelExportFormats.RvtDetached : model.Format;
+        var outputName = FileNameTemplate.Sanitize(string.IsNullOrWhiteSpace(model.OutputName)
+            ? Path.GetFileNameWithoutExtension(model.Path)
+            : model.OutputName);
+        if (IsServerPath(outputDir) && format != ModelExportFormats.RvtCentral)
+            throw new InvalidOperationException("На Revit Server сохраняется режим «RVT — сохранить как центральную». Для остальных форматов выберите локальную папку.");
+        if (format == ModelExportFormats.RvtPackage)
         {
-            var modelUri = new Uri(modelPath);
-            var linkUri = new Uri(linkPath);
-            var relative = Uri.UnescapeDataString(modelUri.MakeRelativeUri(linkUri).OriginalString);
-            if (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative))
-                return Path.Combine(modelDir, relative.Replace('/', Path.DirectorySeparatorChar));
-        }
-        catch
-        {
-            // не смогли вычислить относительный путь — кладём в _links
+            var summary = ModelExportPackage.Export(model.Path, outputDir, outputName);
+            return $"Готово: RVT-пакет, связей {summary.Links}, пропущено {summary.Missing}";
         }
 
-        return Path.Combine(modelDir, "_links", Path.GetFileName(linkPath));
+        if (IsRvt(format) && FindOpenDocument(ui, model.Path) != null)
+            throw new InvalidOperationException("Закройте исходную модель перед экспортом RVT, чтобы не изменить текущий документ.");
+
+        using (var opened = OpenDocument(ui, model.Path, format == ModelExportFormats.RvtAudit))
+        {
+            var doc = opened.Document;
+            switch (format)
+            {
+                case ModelExportFormats.RvtDetached:
+                case ModelExportFormats.RvtCentral:
+                case ModelExportFormats.RvtAudit:
+                case ModelExportFormats.RvtCleanup:
+                    if (format == ModelExportFormats.RvtCleanup)
+                        Cleanup(doc);
+                    var target = CombineOutputPath(outputDir, outputName + ".rvt");
+                    SaveRvt(doc, target, format == ModelExportFormats.RvtCentral);
+                    if (format == ModelExportFormats.RvtAudit)
+                    {
+                        var report = Path.Combine(outputDir, outputName + "_проверка.xlsx");
+                        ModelExportReport.Write(doc, model.Path, report);
+                        return "Готово: RVT и отчёт Excel";
+                    }
+                    return format == ModelExportFormats.RvtCleanup ? "Готово: очищенный RVT" : "Готово: RVT";
+                case ModelExportFormats.Nwc:
+                    var nwcCount = ExportNwc(doc, model, outputDir, outputName);
+                    return $"Готово: NWC × {nwcCount}";
+                case ModelExportFormats.Ifc:
+                    var ifcCount = ExportIfc(doc, model, outputDir, outputName);
+                    return $"Готово: IFC × {ifcCount}";
+                default:
+                    throw new InvalidOperationException("Неизвестный формат экспорта: " + format);
+            }
+        }
+    }
+
+    private static bool IsRvt(string format)
+    {
+        return format == ModelExportFormats.RvtDetached || format == ModelExportFormats.RvtCentral
+               || format == ModelExportFormats.RvtAudit || format == ModelExportFormats.RvtCleanup;
+    }
+
+    private static bool IsServerPath(string path)
+    {
+        return path != null && path.TrimStart().StartsWith("RSN://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CombineOutputPath(string directory, string fileName)
+    {
+        return IsServerPath(directory) ? directory.TrimEnd('/', '\\') + "/" + fileName : Path.Combine(directory, fileName);
+    }
+
+    private static void SaveRvt(Document doc, string target, bool central)
+    {
+        if (!IsServerPath(target))
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+        var options = new SaveAsOptions
+        {
+            OverwriteExistingFile = true,
+            Compact = true,
+            MaximumBackups = 1
+        };
+        options.SetWorksharingOptions(new WorksharingSaveAsOptions
+        {
+            SaveAsCentral = central,
+            ClearTransmitted = true
+        });
+        if (IsServerPath(target))
+            doc.SaveAs(ModelPathUtils.ConvertUserVisiblePathToModelPath(target), options);
+        else
+        {
+            doc.SaveAs(target, options);
+            UnloadRevitLinks(target);
+        }
+    }
+
+    private static void UnloadRevitLinks(string path)
+    {
+        var modelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
+        var data = TransmissionData.ReadTransmissionData(modelPath);
+        if (data == null)
+            return;
+        using (data)
+        {
+            var changed = false;
+            foreach (var id in data.GetAllExternalFileReferenceIds())
+            {
+                var reference = data.GetDesiredReferenceData(id) ?? data.GetLastSavedReferenceData(id);
+                if (reference?.ExternalFileReferenceType != ExternalFileReferenceType.RevitLink)
+                    continue;
+                data.SetDesiredReferenceData(id, reference.GetPath(), reference.PathType, false);
+                changed = true;
+            }
+            if (changed)
+            {
+                data.IsTransmitted = true;
+                TransmissionData.WriteTransmissionData(modelPath, data);
+            }
+        }
+    }
+
+    private static int ExportNwc(Document doc, ModelExportModelSettings model, string outputDir, string outputName)
+    {
+        var exports = ViewExports(doc, model, outputName, true);
+        foreach (var export in exports)
+        {
+            var target = Path.Combine(outputDir, export.OutputName + ".nwc");
+            if (File.Exists(target))
+                File.Delete(target);
+            var options = new NavisworksExportOptions
+            {
+                ExportScope = NavisworksExportScope.View,
+                ViewId = export.View.Id,
+                ConvertElementProperties = true,
+                Parameters = NavisworksParameters.All,
+                ExportElementIds = true,
+                ExportLinks = true,
+                ExportParts = true,
+                ExportRoomGeometry = true,
+                ExportRoomAsAttribute = true,
+                Coordinates = NavisworksCoordinates.Shared
+            };
+            doc.Export(outputDir, export.OutputName, options);
+            if (!File.Exists(target))
+                throw new InvalidOperationException("Revit не создал NWC. Проверьте установку Autodesk Navisworks Exporters.");
+        }
+        return exports.Count;
+    }
+
+    private static int ExportIfc(Document doc, ModelExportModelSettings model, string outputDir, string outputName)
+    {
+        var exports = ViewExports(doc, model, outputName, false);
+        foreach (var export in exports)
+        {
+            var target = Path.Combine(outputDir, export.OutputName + ".ifc");
+            if (File.Exists(target))
+                File.Delete(target);
+            var options = new IFCExportOptions
+            {
+                ExportBaseQuantities = true,
+                SpaceBoundaryLevel = 0,
+                WallAndColumnSplitting = false
+            };
+            if (export.View != null)
+                options.FilterViewId = export.View.Id;
+            if (!doc.Export(outputDir, export.OutputName, options))
+                throw new InvalidOperationException("Revit не создал IFC. Проверьте установку IFC Exporter.");
+        }
+        return exports.Count;
+    }
+
+    private class ViewExport
+    {
+        public View3D View;
+        public string OutputName;
+    }
+
+    private static List<ViewExport> ViewExports(Document doc, ModelExportModelSettings model,
+        string outputName, bool requireView)
+    {
+        var views = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+            .Where(v => !v.IsTemplate).ToList();
+        var result = new List<ViewExport>();
+        foreach (var configured in model.Views ?? new List<ModelExportViewSettings>())
+        {
+            var view = views.FirstOrDefault(v => string.Equals(v.Name, configured.ViewName, StringComparison.OrdinalIgnoreCase));
+            if (view == null)
+                throw new InvalidOperationException("3D-вид не найден: " + configured.ViewName);
+            var name = string.IsNullOrWhiteSpace(configured.OutputName) ? outputName + "_" + view.Name : configured.OutputName;
+            result.Add(new ViewExport { View = view, OutputName = FileNameTemplate.Sanitize(name) });
+        }
+
+        if (result.Count > 0)
+            return result;
+        if (!requireView)
+        {
+            result.Add(new ViewExport { View = null, OutputName = outputName });
+            return result;
+        }
+
+        var defaultView = views.FirstOrDefault(v => v.Name == "{3D}") ?? views.FirstOrDefault();
+        if (defaultView == null)
+            throw new InvalidOperationException("В модели нет 3D-вида для экспорта NWC.");
+        result.Add(new ViewExport { View = defaultView, OutputName = outputName });
+        return result;
+    }
+
+    private static void Cleanup(Document doc)
+    {
+        var viewsOnSheets = new HashSet<long>(new FilteredElementCollector(doc).OfClass(typeof(Viewport)).Cast<Viewport>()
+            .Select(v => Ids.GetValue(v.ViewId)));
+        var views = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+            .Where(v => !(v is ViewSheet) && !v.IsTemplate && v.Id != doc.ActiveView?.Id
+                         && v.ViewType != ViewType.Internal && v.ViewType != ViewType.ProjectBrowser
+                         && v.ViewType != ViewType.SystemBrowser && v.ViewType != ViewType.Undefined)
+            .Where(v => !viewsOnSheets.Contains(Ids.GetValue(v.Id))).ToList();
+        var unusedSpaces = new FilteredElementCollector(doc).OfClass(typeof(SpatialElement)).Cast<SpatialElement>()
+            .Where(s => s.Location == null || s.Area <= 0).Select(s => s.Id).ToList();
+        var usedSymbols = new HashSet<long>(new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance))
+            .Cast<FamilyInstance>().Where(f => f.Symbol != null).Select(f => Ids.GetValue(f.Symbol.Id)));
+        var unusedSymbols = new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>()
+            .Where(s => !usedSymbols.Contains(Ids.GetValue(s.Id))).Select(s => s.Id).ToList();
+
+        using (var tx = new Transaction(doc, "N Plugin: очистка перед экспортом"))
+        {
+            tx.Start();
+            foreach (var view in views)
+            {
+                try { doc.Delete(view.Id); }
+                catch { }
+            }
+            DeleteBatch(doc, unusedSpaces);
+            DeleteBatch(doc, unusedSymbols);
+            tx.Commit();
+        }
+    }
+
+    private static void DeleteBatch(Document doc, IList<ElementId> ids)
+    {
+        if (ids.Count == 0)
+            return;
+        try { doc.Delete(ids); }
+        catch
+        {
+            foreach (var id in ids)
+            {
+                try { doc.Delete(id); }
+                catch { }
+            }
+        }
+    }
+
+    private static void LoadViews(UIApplication ui, ModelRow model, ModelExportViewModel vm)
+    {
+        if (model == null)
+            return;
+        try
+        {
+            using (var opened = OpenDocument(ui, model.Path, false))
+            {
+                var views = new FilteredElementCollector(opened.Document).OfClass(typeof(View3D)).Cast<View3D>()
+                    .Where(v => !v.IsTemplate).Select(v => v.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                vm.SetAvailableViews(model, views);
+                vm.Status = $"Загружено 3D-видов: {views.Count}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            vm.Status = "Ошибка загрузки видов: " + ex.Message;
+        }
+    }
+
+    private static Document FindOpenDocument(UIApplication ui, string path)
+    {
+        return ui.Application.Documents.Cast<Document>().FirstOrDefault(d => SamePath(d.PathName, path));
+    }
+
+    private static bool SamePath(string left, string right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            return false;
+        return string.Equals(left.Trim().Replace('/', '\\'), right.Trim().Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static OpenedDocument OpenDocument(UIApplication ui, string path, bool audit)
+    {
+        var existing = FindOpenDocument(ui, path);
+        if (existing != null)
+            return new OpenedDocument(existing, false);
+
+        var options = new OpenOptions
+        {
+            Audit = audit,
+            AllowOpeningLocalByWrongUser = true,
+            IgnoreExtensibleStorageSchemaConflict = true,
+            DetachFromCentralOption = DetachFromCentralOption.DetachAndPreserveWorksets
+        };
+        var modelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
+        var document = ui.Application.OpenDocumentFile(modelPath, options);
+        return new OpenedDocument(document, true);
+    }
+
+    private sealed class OpenedDocument : IDisposable
+    {
+        private readonly bool _owns;
+        public Document Document { get; }
+
+        public OpenedDocument(Document document, bool owns)
+        {
+            Document = document;
+            _owns = owns;
+        }
+
+        public void Dispose()
+        {
+            if (!_owns)
+                return;
+            try { Document.Close(false); }
+            catch { }
+        }
     }
 }

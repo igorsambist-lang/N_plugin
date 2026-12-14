@@ -1,0 +1,57 @@
+<UserControl x:Class="NPlugin.UI.Views.HeatLoss.ConstructionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure">
+    <UserControl.Resources>
+        <infra:EnumToBoolConverter x:Key="EnumToBool" />
+    </UserControl.Resources>
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#FF606060"
+                   Text="Соответствие категорий элементов Revit → категориям ограждающих конструкций (НС1, ПТ1, ОК1…). Используется только выбранный и утверждённый режим; ручные изменения — в рамках выбранного варианта. При сборе замеряются только утверждённые типы." />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+            <RadioButton GroupName="ConstructionsMode" Content="По умолчанию (прямое соответствие)"
+                         IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Default}" Margin="0,0,16,0" />
+            <RadioButton GroupName="ConstructionsMode" Content="Автоанализ (по типам семейств модели)"
+                         IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=AutoAnalysis}" Margin="0,0,16,0" />
+            <Button Content="Выполнить автоанализ" Command="{Binding AutoAnalyzeCommand}" Padding="14,4" Margin="0,0,8,0" />
+            <Button Content="Утвердить режим" Command="{Binding ApproveCommand}" Padding="14,4" FontWeight="Bold" />
+        </StackPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}"
+                  AutoGenerateColumns="False" CanUserAddRows="False"
+                  VirtualizingPanel.IsVirtualizing="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+            <DataGrid.Columns>
+                <DataGridCheckBoxColumn Header="Утверждён" Binding="{Binding Approved, UpdateSourceTrigger=PropertyChanged}" Width="80" />
+                <DataGridTextColumn Header="Код" Binding="{Binding Code, UpdateSourceTrigger=PropertyChanged}" Width="70" />
+                <DataGridTextColumn Header="Наименование категории конструкции" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*" />
+                <DataGridTemplateColumn Header="Категория Revit" Width="170">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <ComboBox ItemsSource="{Binding DataContext.Categories, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                      SelectedValue="{Binding CategoryId, UpdateSourceTrigger=PropertyChanged}"
+                                      DisplayMemberPath="Name" SelectedValuePath="Id" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Тип семейства (автоанализ)" Binding="{Binding FamilyType, UpdateSourceTrigger=PropertyChanged}" Width="180" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <Grid Grid.Row="3" Margin="0,8,0,0">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Добавить" Command="{Binding AddTypeCommand}" Padding="12,4" Margin="0,0,8,0" />
+                <Button Content="Удалить" Command="{Binding RemoveTypeCommand}" Padding="12,4" Margin="0,0,8,0" />
+                <Button Content="Сброс к умолчаниям" Command="{Binding ResetTypesCommand}" Padding="12,4" />
+            </StackPanel>
+            <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="Bold" Text="{Binding PreviewText}" />
+        </Grid>
+    </Grid>
+</UserControl>

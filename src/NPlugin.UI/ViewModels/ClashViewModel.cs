@@ -1,16 +1,26 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using NPlugin.Core.Clash;
 using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.UI.ViewModels;
 
 public class CategoryItem
 {
-    /// <summary>Значение BuiltInCategory.</summary>
     public int Id { get; set; }
     public string Name { get; set; }
     public override string ToString() => Name;
+}
+
+public class ClashTestItem
+{
+    public string SourcePath { get; set; }
+    public string TestName { get; set; }
+    public int Count { get; set; }
+    public string DisplayName => $"{TestName} ({Count}) — {Path.GetFileName(SourcePath)}";
 }
 
 public class ClashRow : ViewModelBase
@@ -22,6 +32,17 @@ public class ClashRow : ViewModelBase
     public string ASystem { get; set; }
     public string BSystem { get; set; }
     public string Level { get; set; }
+    public string TestName { get; set; }
+    public string SourcePath { get; set; }
+    public string ClashName { get; set; }
+    public string ClashStatus { get; set; }
+    public string Description { get; set; }
+    public string GroupName { get; set; }
+    public string AModel { get; set; }
+    public string BModel { get; set; }
+    public double? PointXFeet { get; set; }
+    public double? PointYFeet { get; set; }
+    public double? PointZFeet { get; set; }
 
     private bool _checked = true;
     public bool Checked
@@ -41,6 +62,7 @@ public class ClashViewModel : ViewModelBase
 {
     public ObservableCollection<CategoryItem> LeftCategories { get; } = new ObservableCollection<CategoryItem>();
     public ObservableCollection<CategoryItem> RightCategories { get; } = new ObservableCollection<CategoryItem>();
+    public ObservableCollection<ClashTestItem> Reports { get; } = new ObservableCollection<ClashTestItem>();
     public ObservableCollection<ClashRow> Clashes { get; } = new ObservableCollection<ClashRow>();
 
     private CategoryItem _leftCategory;
@@ -57,6 +79,13 @@ public class ClashViewModel : ViewModelBase
         set => SetProperty(ref _rightCategory, value);
     }
 
+    private ClashTestItem _selectedReport;
+    public ClashTestItem SelectedReport
+    {
+        get => _selectedReport;
+        set => SetProperty(ref _selectedReport, value);
+    }
+
     private ClashRow _selectedClash;
     public ClashRow SelectedClash
     {
@@ -64,7 +93,7 @@ public class ClashViewModel : ViewModelBase
         set => SetProperty(ref _selectedClash, value);
     }
 
-    private string _status = "Выберите пары категорий и запустите проверку.";
+    private string _status = "Добавьте XML-отчёт Navisworks или запустите проверку категорий.";
     public string Status
     {
         get => _status;
@@ -90,11 +119,15 @@ public class ClashViewModel : ViewModelBase
     public event Action<ClashSettings> RunRequested;
     public event Action<ClashRow> SelectRequested;
     public event Action<ClashRow> ShowViewRequested;
+    public event Action<ClashRow> IsolateRequested;
     public event Action<IEnumerable<ClashRow>> ExportExcelRequested;
 
     public RelayCommand RunCommand { get; }
+    public RelayCommand AddReportsCommand { get; }
+    public RelayCommand RemoveReportCommand { get; }
     public RelayCommand SelectCommand { get; }
     public RelayCommand ShowViewCommand { get; }
+    public RelayCommand IsolateCommand { get; }
     public RelayCommand ExportExcelCommand { get; }
     public RelayCommand CancelCommand { get; }
 
@@ -105,10 +138,13 @@ public class ClashViewModel : ViewModelBase
             CancelRequested = false;
             RunRequested?.Invoke(CaptureSettings());
         }, _ => !Busy && LeftCategory != null && RightCategory != null);
-
+        AddReportsCommand = new RelayCommand(_ => AddReports(), _ => !Busy);
+        RemoveReportCommand = new RelayCommand(_ => RemoveSelectedReport(), _ => !Busy && SelectedReport != null);
         SelectCommand = new RelayCommand(_ => SelectRequested?.Invoke(SelectedClash),
             _ => SelectedClash != null && !Busy);
         ShowViewCommand = new RelayCommand(_ => ShowViewRequested?.Invoke(SelectedClash),
+            _ => SelectedClash != null && !Busy);
+        IsolateCommand = new RelayCommand(_ => IsolateRequested?.Invoke(SelectedClash),
             _ => SelectedClash != null && !Busy);
         ExportExcelCommand = new RelayCommand(_ => ExportExcelRequested?.Invoke(Clashes),
             _ => Clashes.Count > 0 && !Busy);
@@ -136,6 +172,93 @@ public class ClashViewModel : ViewModelBase
 
         if (LeftCategories.Count > 0) LeftCategory = LeftCategories[0];
         if (RightCategories.Count > 1) RightCategory = RightCategories[1];
+    }
+
+    public void AddReports()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "Отчёт Navisworks (*.xml)|*.xml",
+            Multiselect = true,
+            Title = "Добавить проверки Clash Detective"
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        var added = 0;
+        foreach (var path in dialog.FileNames)
+        {
+            try
+            {
+                var report = NavisworksClashReportReader.Load(path);
+                foreach (var test in report.Tests)
+                {
+                    Reports.Add(new ClashTestItem
+                    {
+                        SourcePath = path,
+                        TestName = string.IsNullOrWhiteSpace(test.Name) ? "Проверка" : test.Name,
+                        Count = test.Results.Count
+                    });
+                    foreach (var result in test.Results)
+                        Clashes.Add(FromNavisworks(test, result));
+                    added += test.Results.Count;
+                }
+            }
+            catch (Exception ex)
+            {
+                Status = $"Ошибка чтения {Path.GetFileName(path)}: {ex.Message}";
+            }
+        }
+
+        if (added > 0)
+            Status = $"Загружено проверок: {Reports.Count}; пересечений: {Clashes.Count}.";
+        if (SelectedReport == null)
+            SelectedReport = Reports.FirstOrDefault();
+    }
+
+    private void RemoveSelectedReport()
+    {
+        var selected = SelectedReport;
+        if (selected == null)
+            return;
+
+        var sameTest = Reports
+            .Where(r => string.Equals(r.SourcePath, selected.SourcePath, StringComparison.OrdinalIgnoreCase)
+                        && r.TestName == selected.TestName)
+            .Select(r => r.TestName)
+            .ToList();
+        foreach (var row in Clashes.Where(r => sameTest.Contains(r.TestName)
+                     && string.Equals(r.SourcePath, selected.SourcePath, StringComparison.OrdinalIgnoreCase)).ToList())
+            Clashes.Remove(row);
+        foreach (var report in Reports.Where(r => string.Equals(r.SourcePath, selected.SourcePath, StringComparison.OrdinalIgnoreCase)
+                                                  && r.TestName == selected.TestName).ToList())
+            Reports.Remove(report);
+        SelectedReport = Reports.FirstOrDefault();
+        Status = $"Пересечений: {Clashes.Count}.";
+    }
+
+    private static ClashRow FromNavisworks(NavisworksClashTest test, NavisworksClashResult result)
+    {
+        var a = result.Objects.ElementAtOrDefault(0) ?? new NavisworksClashObject();
+        var b = result.Objects.ElementAtOrDefault(1) ?? new NavisworksClashObject();
+        return new ClashRow
+        {
+            TestName = test.Name,
+            SourcePath = test.SourcePath,
+            ClashName = result.Name,
+            ClashStatus = result.Status,
+            Description = result.Description,
+            GroupName = result.GroupName,
+            AId = a.ElementId ?? 0,
+            BId = b.ElementId ?? 0,
+            AName = a.ItemName,
+            BName = b.ItemName,
+            AModel = a.ModelName,
+            BModel = b.ModelName,
+            PointXFeet = result.PointXFeet,
+            PointYFeet = result.PointYFeet,
+            PointZFeet = result.PointZFeet
+        };
     }
 
     public void SetClashes(IEnumerable<ClashRow> rows)

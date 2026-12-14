@@ -1,0 +1,58 @@
+<Window x:Class="NPlugin.UI.Views.HeatLoss.ModelSelectionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Выбор модели АР и связанных моделей" Width="760" Height="480"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#FF606060"
+                   Text="Модель АР — документ, в котором размещаются пространства и читаются помещения. Связанные модели участвуют в анализе ограждающих конструкций; «Границы помещения» для выбранных связей будут включены автоматически." />
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Grid.Column="0" Header="Модель АР (открытые документы)" Margin="0,0,4,0">
+                <ListBox x:Name="DocumentsList" ItemsSource="{Binding Documents}" SelectedItem="{Binding SelectedDocument}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <RadioButton GroupName="ArDocument" Content="{Binding DisplayName}"
+                                         IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                         Margin="2" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </GroupBox>
+
+            <GroupBox Grid.Column="1" Header="Связанные модели" Margin="4,0,0,0">
+                <DataGrid ItemsSource="{Binding ElementName=DocumentsList, Path=SelectedItem.Links}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="Участвует" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="80" />
+                        <DataGridTextColumn Header="Связь" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
+                        <DataGridTemplateColumn Header="Границы помещения" Width="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="н/д — проверьте вручную" Foreground="#FF808080"
+                                               ToolTip="Флаг Room Bounding у связей недоступен через API Revit: «Управление связями» → RVT-связь → «Границы помещения»." />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </GroupBox>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="Отмена" IsCancel="True" Padding="16,4" Margin="0,0,8,0" />
+            <Button Content="Сохранить выбор" Click="OkClick" Padding="16,4" FontWeight="Bold" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</Window>

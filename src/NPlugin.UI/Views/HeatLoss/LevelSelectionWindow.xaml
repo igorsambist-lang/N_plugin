@@ -1,0 +1,35 @@
+<Window x:Class="NPlugin.UI.Views.HeatLoss.LevelSelectionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Размещение пространств — выбор уровней" Width="420" Height="440"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#FF606060"
+                   Text="Пространства будут размещены для всех помещений на выбранных уровнях (как в системной функции Revit «Разместить пространства автоматически»). Фаза — активная." />
+
+        <ListView Grid.Row="1" ItemsSource="{Binding Levels}">
+            <ListView.ItemTemplate>
+                <DataTemplate>
+                    <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Margin="2" />
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,4,0,8">
+            <Button Content="Выделить всё" Command="{Binding SelectAllCommand}" Padding="12,2" Margin="0,0,8,0" />
+            <Button Content="Снять выделение" Command="{Binding SelectNoneCommand}" Padding="12,2" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="Отмена" IsCancel="True" Padding="16,4" Margin="0,0,8,0" />
+            <Button Content="Разместить" Click="OkClick" Padding="16,4" FontWeight="Bold" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</Window>

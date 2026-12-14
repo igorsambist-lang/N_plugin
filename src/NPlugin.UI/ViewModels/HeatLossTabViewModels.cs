@@ -1,0 +1,1129 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Windows;
+using NPlugin.Core.HeatLoss.Domain;
+using NPlugin.Core.HeatLoss.Rules;
+using NPlugin.Core.HeatLoss.Settings;
+using NPlugin.UI.Infrastructure;
+using NPlugin.UI.Views.HeatLoss;
+
+namespace NPlugin.UI.ViewModels;
+
+/// <summary>Строка экспликации: обёртка над доменной моделью; правки сразу уходят в модель через событие.</summary>
+public class RoomExplicationRow : ViewModelBase
+{
+    private readonly RoomExplication _room;
+    private ExplicationViewModel _parent;
+
+    public RoomExplicationRow(RoomExplication room)
+    {
+        _room = room;
+    }
+
+    internal void Attach(ExplicationViewModel parent)
+    {
+        _parent = parent;
+    }
+
+    public string SpaceId => _room.SpaceId;
+    public string Number => _room.Number;
+    public string Name => _room.Name;
+    public string LevelName => _room.LevelName;
+
+    public double? Temperature
+    {
+        get => _room.Temperature;
+        set
+        {
+            _room.Temperature = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsComplete));
+            _parent?.NotifyEdit(this);
+        }
+    }
+
+    public double Ventilation
+    {
+        get => _room.Ventilation;
+        set
+        {
+            _room.Ventilation = value;
+            OnPropertyChanged();
+            _parent?.NotifyEdit(this);
+        }
+    }
+
+    public bool IsCorner
+    {
+        get => _room.IsCorner;
+        set
+        {
+            _room.IsCorner = value;
+            OnPropertyChanged();
+            _parent?.NotifyEdit(this);
+        }
+    }
+
+    /// <summary>Заполнены обе температуры (вентиляция 0 — валидное значение, ТЗ п. 3.3.4).</summary>
+    public bool IsComplete => _room.IsComplete;
+}
+
+/// <summary>
+/// Вкладка «Экспликация помещений» (ТЗ п. 3.2, 3.4). Данные приходят из сервиса через ApplySync;
+/// все обращения к Revit — события, к которым подписывается HeatLossService.
+/// </summary>
+public class ExplicationViewModel : ViewModelBase, IHeatLossTab
+{
+    private readonly HeatLossProfile _profile;
+
+    public string Title => "Экспликация помещений";
+
+    /// <summary>Родительский оркестратор (обновляет доступность вкладок после синхронизации).</summary>
+    public HeatLossViewModel Owner { get; set; }
+
+    public ObservableCollection<RoomExplicationRow> Rooms { get; } = new ObservableCollection<RoomExplicationRow>();
+
+    /// <summary>Представление с группировкой по уровням, фильтрацией и сортировкой.</summary>
+    public System.ComponentModel.ICollectionView RoomsView { get; }
+
+    private string _filterNumber = "";
+    public string FilterNumber { get => _filterNumber; set { _filterNumber = value; ApplyFilter(); } }
+    private string _filterName = "";
+    public string FilterName { get => _filterName; set { _filterName = value; ApplyFilter(); } }
+    private string _filterLevel = "";
+    public string FilterLevel { get => _filterLevel; set { _filterLevel = value; ApplyFilter(); } }
+
+    private bool _showFilters;
+    public bool ShowFilters
+    {
+        get => _showFilters;
+        private set => SetProperty(ref _showFilters, value);
+    }
+
+    public RelayCommand ToggleFiltersCommand { get; }
+
+    /// <summary>Уровни для выпадающего фильтра (без повторов).</summary>
+    public ObservableCollection<string> LevelFilterOptions { get; } = new ObservableCollection<string>();
+
+    private string _rowsCounter = "Строк: 0";
+    public string RowsCounter
+    {
+        get => _rowsCounter;
+        private set => SetProperty(ref _rowsCounter, value);
+    }
+
+    public RelayCommand ResetFiltersCommand { get; }
+
+    /// <summary>Маппинг колонок на параметры категории «Пространство» (ТЗ п. 3.4.2).</summary>
+    public ParameterMapping Mapping => _profile.Mapping;
+
+    private string _modelLabel = "модель не выбрана";
+    public string ModelLabel
+    {
+        get => _modelLabel;
+        private set => SetProperty(ref _modelLabel, value);
+    }
+
+    private bool _modelSelected;
+    public bool ModelSelected
+    {
+        get => _modelSelected;
+        private set
+        {
+            if (SetProperty(ref _modelSelected, value))
+            {
+                OnPropertyChanged(nameof(ShowGrid));
+                OnPropertyChanged(nameof(ShowSetupPanel));
+            }
+        }
+    }
+
+    private bool _hasSpaces;
+    public bool HasSpaces
+    {
+        get => _hasSpaces;
+        private set
+        {
+            if (SetProperty(ref _hasSpaces, value))
+            {
+                OnPropertyChanged(nameof(ShowGrid));
+                OnPropertyChanged(nameof(ShowSetupPanel));
+                OnPropertyChanged(nameof(SetupText));
+            }
+        }
+    }
+
+    /// <summary>Помещений без пространства — пока > 0, доступно авторазмещение (ТЗ п. 3.2.2).</summary>
+    private int _roomsWithoutSpaces;
+    public int RoomsWithoutSpaces
+    {
+        get => _roomsWithoutSpaces;
+        private set
+        {
+            if (SetProperty(ref _roomsWithoutSpaces, value))
+            {
+                OnPropertyChanged(nameof(ShowSetupPanel));
+                OnPropertyChanged(nameof(SetupText));
+            }
+        }
+    }
+
+    public string SetupText => HasSpaces
+        ? "Помещений без пространства: " + RoomsWithoutSpaces + " — разместите недостающие автоматически."
+        : "В модели нет пространств (Spaces).";
+
+    private bool _busy;
+    public bool Busy
+    {
+        get => _busy;
+        set => SetProperty(ref _busy, value);
+    }
+
+    // ---- Прогресс размещения пространств: 3 этапа, по полоске на каждый ----
+
+    private bool _showPlacementProgress;
+    public bool ShowPlacementProgress
+    {
+        get => _showPlacementProgress;
+        private set => SetProperty(ref _showPlacementProgress, value);
+    }
+
+    private int _stage1Percent;
+    public int Stage1Percent
+    {
+        get => _stage1Percent;
+        private set => SetProperty(ref _stage1Percent, value);
+    }
+
+    private bool _stage1Indeterminate;
+    public bool Stage1Indeterminate
+    {
+        get => _stage1Indeterminate;
+        private set => SetProperty(ref _stage1Indeterminate, value);
+    }
+
+    private string _stage1Text = "";
+    public string Stage1Text
+    {
+        get => _stage1Text;
+        private set => SetProperty(ref _stage1Text, value);
+    }
+
+    private int _stage2Percent;
+    public int Stage2Percent
+    {
+        get => _stage2Percent;
+        private set => SetProperty(ref _stage2Percent, value);
+    }
+
+    private string _stage2Text = "";
+    public string Stage2Text
+    {
+        get => _stage2Text;
+        private set => SetProperty(ref _stage2Text, value);
+    }
+
+    private int _stage3Percent;
+    public int Stage3Percent
+    {
+        get => _stage3Percent;
+        private set => SetProperty(ref _stage3Percent, value);
+    }
+
+    private string _stage3Text = "";
+    public string Stage3Text
+    {
+        get => _stage3Text;
+        private set => SetProperty(ref _stage3Text, value);
+    }
+
+    public void ReportPlacementProgress(int stage, int percent, string text)
+    {
+        ShowPlacementProgress = true;
+        switch (stage)
+        {
+            case 1:
+                Stage1Percent = percent;
+                Stage1Text = text;
+                break;
+            case 2:
+                Stage2Percent = percent;
+                Stage2Text = text;
+                break;
+            default:
+                Stage3Percent = percent;
+                Stage3Text = text;
+                break;
+        }
+    }
+
+    /// <summary>«Пульс» на время неделимой операции внутри уровня (NewSpaces2) — первый этап.</summary>
+    public void SetStage1Busy(bool busy)
+    {
+        Stage1Indeterminate = busy;
+    }
+
+    public void EndPlacementProgress()
+    {
+        ShowPlacementProgress = false;
+        Stage1Indeterminate = false;
+    }
+
+    private string _status = "";
+    public string Status
+    {
+        get => _status;
+        private set => SetProperty(ref _status, value);
+    }
+
+    public bool ShowGrid => HasSpaces && !Busy;
+    public bool ShowSetupPanel => !Busy && (!HasSpaces || RoomsWithoutSpaces > 0);
+
+    public bool IsComplete => Rooms.Count > 0 && Rooms.All(r => r.IsComplete);
+
+    public RelayCommand SelectModelCommand { get; }
+    public RelayCommand PlaceSpacesCommand { get; }
+    public RelayCommand TransferCommand { get; }
+    public RelayCommand ReloadCommand { get; }
+    public RelayCommand MappingSettingsCommand { get; }
+
+    /// <summary>Выбор модели АР и связанных моделей (ТЗ п. 3.1.1).</summary>
+    public event Action ModelSelectionRequested;
+
+    /// <summary>Авторазмещение пространств (ТЗ п. 3.2.2–3.2.4).</summary>
+    public event Action PlacementRequested;
+
+    /// <summary>Перенос имён и номеров из помещений (аналог системного «Именование пространств»).</summary>
+    public event Action TransferRequested;
+
+    /// <summary>Повторная синхронизация экспликации с моделью (проверка при каждом открытии, ТЗ п. 3.2.5).</summary>
+    public event Action ReloadRequested;
+
+    /// <summary>Пользовательская правка — запись значений в параметры пространства (ТЗ п. 3.4.3).</summary>
+    public event Action<RoomExplicationRow> EditCommitted;
+
+    public ExplicationViewModel(HeatLossProfile profile)
+    {
+        _profile = profile;
+        ModelSelected = !string.IsNullOrEmpty(profile.ModelPath);
+        if (ModelSelected)
+            ModelLabel = System.IO.Path.GetFileName(profile.ModelPath);
+
+        RoomsView = System.Windows.Data.CollectionViewSource.GetDefaultView(Rooms);
+        RoomsView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(RoomExplicationRow.LevelName)));
+        RoomsView.Filter = FilterRoom;
+
+        ResetFiltersCommand = new RelayCommand(_ =>
+        {
+            _filterNumber = _filterName = _filterLevel = "";
+            OnPropertyChanged(nameof(FilterNumber));
+            OnPropertyChanged(nameof(FilterName));
+            OnPropertyChanged(nameof(FilterLevel));
+            ApplyFilter();
+        });
+
+        ToggleFiltersCommand = new RelayCommand(_ => ShowFilters = !ShowFilters);
+
+        SelectModelCommand = new RelayCommand(_ => ModelSelectionRequested?.Invoke(), _ => !Busy);
+        PlaceSpacesCommand = new RelayCommand(_ => PlacementRequested?.Invoke(),
+            _ => !Busy && ModelSelected && RoomsWithoutSpaces > 0);
+        TransferCommand = new RelayCommand(_ => TransferRequested?.Invoke(), _ => !Busy && ModelSelected);
+        ReloadCommand = new RelayCommand(_ => ReloadRequested?.Invoke(), _ => !Busy && ModelSelected);
+        MappingSettingsCommand = new RelayCommand(_ =>
+        {
+            new MappingSettingsWindow(_profile.Mapping).ShowDialog();
+        });
+    }
+
+    /// <summary>Проверка при каждом открытии вкладки (ТЗ п. 3.2.5).</summary>
+    public void OnActivated()
+    {
+        if (!Busy && ModelSelected)
+            ReloadRequested?.Invoke();
+    }
+
+    public void SetBusy(bool busy)
+    {
+        Busy = busy;
+        OnPropertyChanged(nameof(ShowGrid));
+        OnPropertyChanged(nameof(ShowSetupPanel));
+    }
+
+    /// <summary>Сервис передаёт актуальные данные экспликации.</summary>
+    public void ApplySync(ExplicationSyncResult result)
+    {
+        Rooms.Clear();
+        foreach (var room in result.Rooms)
+        {
+            var row = new RoomExplicationRow(room);
+            row.Attach(this);
+            Rooms.Add(row);
+        }
+
+        ApplyFilter();
+
+        LevelFilterOptions.Clear();
+        foreach (var level in result.Rooms.Select(r => r.LevelName ?? "").Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l, StringComparer.OrdinalIgnoreCase))
+            LevelFilterOptions.Add(level);
+
+        HasSpaces = result.HasSpaces;
+        RoomsWithoutSpaces = result.RoomsWithoutSpaces;
+        ModelSelected = result.ModelFound;
+        ModelLabel = result.ModelLabel;
+        Status = result.Status ?? "";
+        OnPropertyChanged(nameof(IsComplete));
+        Owner?.RefreshState();
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void ApplyFilter()
+    {
+        if (RoomsView == null)
+            return;
+        RoomsView.Refresh();
+        var visible = 0;
+        foreach (var _ in RoomsView)
+            visible++;
+        RowsCounter = "Строк: " + visible + " из " + Rooms.Count;
+    }
+
+    private bool FilterRoom(object item)
+    {
+        if (!(item is RoomExplicationRow row))
+            return false;
+
+        return Matches(row.Number, _filterNumber)
+            && Matches(row.Name, _filterName)
+            && Matches(row.LevelName, _filterLevel);
+    }
+
+    private static bool Matches(string value, string filter)
+    {
+        return string.IsNullOrWhiteSpace(filter)
+               || (value ?? "").IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    internal void NotifyEdit(RoomExplicationRow row)
+    {
+        EditCommitted?.Invoke(row);
+    }
+
+    /// <summary>Статусная строка из представления (например, результат вставки).</summary>
+    public void SetStatusNote(string text)
+    {
+        Status = text;
+    }
+}
+
+/// <summary>
+/// Вкладка «Конструкции» (ТЗ п. 3.5): режимы «по умолчанию»/«автоанализ», ручное управление перечнем
+/// типов, утверждение режима, предпросмотр сбора. Данные — профиль; обращения к модели — события.
+/// </summary>
+public class ConstructionsViewModel : ViewModelBase, IHeatLossTab
+{
+    private readonly HeatLossProfile _profile;
+
+    public string Title => "Конструкции";
+
+    /// <summary>Родительский оркестратор.</summary>
+    public HeatLossViewModel Owner { get; set; }
+
+    /// <summary>Категории для выбора в таблице типов.</summary>
+    public KnownCategory[] Categories => KnownCategories.All;
+
+    /// <summary>Перечень типов (объекты — из профиля; правки сохраняются автоматически).</summary>
+    public ObservableCollection<ConstructionTypeDef> Types { get; } = new ObservableCollection<ConstructionTypeDef>();
+
+    private ConstructionsMode _mode;
+    public ConstructionsMode Mode
+    {
+        get => _mode;
+        set
+        {
+            if (SetProperty(ref _mode, value))
+                IsApproved = false; // смена режима требует повторного утверждения
+        }
+    }
+
+    /// <summary>Утверждение = выбор режима (ТЗ п. 3.5.5).</summary>
+    public bool IsApproved { get; private set; }
+
+    public bool IsComplete => IsApproved;
+
+    private bool _busy;
+    public bool Busy
+    {
+        get => _busy;
+        set
+        {
+            if (SetProperty(ref _busy, value))
+                Owner?.RefreshState();
+        }
+    }
+
+    private ConstructionTypeDef _selectedType;
+    public ConstructionTypeDef SelectedType
+    {
+        get => _selectedType;
+        set => SetProperty(ref _selectedType, value);
+    }
+
+    private string _previewText = "";
+    public string PreviewText
+    {
+        get => _previewText;
+        private set => SetProperty(ref _previewText, value);
+    }
+
+    public bool ShowPreview => IsApproved;
+
+    public RelayCommand AutoAnalyzeCommand { get; }
+    public RelayCommand ApproveCommand { get; }
+    public RelayCommand AddTypeCommand { get; }
+    public RelayCommand RemoveTypeCommand { get; }
+    public RelayCommand ResetTypesCommand { get; }
+
+    /// <summary>Автоанализ используемых в модели типов семейств (ТЗ п. 3.5.3).</summary>
+    public event Action AutoAnalysisRequested;
+
+    /// <summary>Утвердить выбранный режим — снимает блокировку «Далее», запускает предпросмотр.</summary>
+    public event Action ApprovalRequested;
+
+    /// <summary>Обновить предпросмотр сбора (после правок перечня).</summary>
+    public event Action PreviewRequested;
+
+    public ConstructionsViewModel(HeatLossProfile profile)
+    {
+        _profile = profile;
+        _mode = profile.ConstructionsMode;
+        IsApproved = false;
+        RebuildTypes();
+
+        AutoAnalyzeCommand = new RelayCommand(_ => AutoAnalysisRequested?.Invoke(),
+            _ => !Busy && Mode == ConstructionsMode.AutoAnalysis);
+        ApproveCommand = new RelayCommand(_ =>
+        {
+            _profile.ConstructionsMode = Mode;
+            IsApproved = true;
+            ApprovalRequested?.Invoke();
+        }, _ => !Busy);
+        AddTypeCommand = new RelayCommand(_ =>
+        {
+            var def = new ConstructionTypeDef { Code = SuggestCode(), Name = "Новый тип", Approved = true };
+            _profile.ConstructionTypes.Add(def);
+            Types.Add(def);
+        }, _ => !Busy);
+        RemoveTypeCommand = new RelayCommand(_ =>
+        {
+            if (SelectedType == null)
+                return;
+            _profile.ConstructionTypes.Remove(SelectedType);
+            Types.Remove(SelectedType);
+            PreviewRequested?.Invoke();
+        }, _ => !Busy && SelectedType != null);
+        ResetTypesCommand = new RelayCommand(_ =>
+        {
+            _profile.ConstructionTypes = ConstructionTypeCatalog.Defaults();
+            RebuildTypes();
+            PreviewRequested?.Invoke();
+        }, _ => !Busy);
+    }
+
+    public void OnActivated()
+    {
+        if (IsApproved)
+            PreviewRequested?.Invoke();
+    }
+
+    public void SetBusy(bool busy)
+    {
+        Busy = busy;
+    }
+
+    /// <summary>Сервис передаёт результат автоанализа — перечень типов заменяется (логика B, ТЗ п. 3.5.5).</summary>
+    public void ReplaceTypes(IReadOnlyList<ConstructionTypeDef> types)
+    {
+        _profile.ConstructionTypes = types.ToList();
+        RebuildTypes();
+    }
+
+    /// <summary>Результат предпросмотра сбора.</summary>
+    public void SetPreview(int segmentCount, IReadOnlyDictionary<string, int> unapproved)
+    {
+        var text = "Собрано конструкций (утверждённые типы): " + segmentCount;
+        if (unapproved.Count > 0)
+        {
+            text += "; неутверждённые типы не участвуют в расчёте: "
+                    + string.Join(", ", unapproved.Select(u => u.Key + " (" + u.Value + ")"));
+        }
+
+        PreviewText = text;
+    }
+
+    private void RebuildTypes()
+    {
+        Types.Clear();
+        foreach (var type in _profile.ConstructionTypes)
+            Types.Add(type);
+    }
+
+    private string SuggestCode()
+    {
+        var max = 0;
+        foreach (var type in Types)
+        {
+            var code = type.Code ?? "";
+            var digits = 0;
+            var splitAt = 0;
+            while (splitAt < code.Length && !char.IsDigit(code[splitAt]))
+                splitAt++;
+            if (splitAt > 0 && splitAt < code.Length && int.TryParse(code.Substring(splitAt), out var index))
+                max = Math.Max(max, index);
+        }
+
+        return "Т" + (max + 1);
+    }
+}
+
+/// <summary>Проблемный элемент в списке (обёртка с уведомлением UI).</summary>
+public class ProblemRow : ViewModelBase
+{
+    private readonly ProblemItem _problem;
+
+    public ProblemRow(ProblemItem problem)
+    {
+        _problem = problem;
+    }
+
+    public ProblemKind Kind => _problem.Kind;
+    public string Message => _problem.Message;
+    public string RoomNumber => _problem.RoomNumber;
+    public string ElementId => _problem.ElementId;
+
+    public bool Resolved
+    {
+        get => _problem.Resolved;
+        set
+        {
+            if (_problem.Resolved == value)
+                return;
+            _problem.Resolved = value;
+            OnPropertyChanged();
+        }
+    }
+}
+
+/// <summary>Уровень в выборе области анализа.</summary>
+public class ScopeLevelOption
+{
+    public string Name { get; set; }
+    public int SpaceCount { get; set; }
+    public override string ToString() => Name + " (" + SpaceCount + ")";
+}
+
+/// <summary>Пространство в выборе области анализа.</summary>
+public class ScopeSpaceOption
+{
+    public string Id { get; set; }
+    public string Label { get; set; }
+    public override string ToString() => Label;
+}
+
+/// <summary>
+/// Вкладка «Теплопотери» (ТЗ п. 3.9.1, 3.10, 3.11): область анализа с предпросмотром,
+/// единственная кнопка «Рассчитать», таблица результатов с фильтрацией/сортировкой,
+/// два прогресс-бара и отмена, сводка, проблемные элементы, журнал.
+/// </summary>
+public class ResultsViewModel : ViewModelBase, IHeatLossTab
+{
+    private readonly HeatLossProfile _profile;
+
+    public string Title => "Теплопотери";
+
+    public HeatLossViewModel Owner { get; set; }
+
+    public bool IsComplete => true; // финальная вкладка — «Далее» не требуется
+
+    public Sp50Edition GroundEdition
+    {
+        get => _profile.GroundEdition;
+        set
+        {
+            _profile.GroundEdition = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Пользовательская отметка земли, м; пусто — по топотелу/0.000 (ТЗ п. 3.9.3).</summary>
+    public string GroundLevelText
+    {
+        get => _profile.GroundLevelOffset?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                _profile.GroundLevelOffset = null;
+            }
+            else if (double.TryParse(value.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                         System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            {
+                _profile.GroundLevelOffset = parsed;
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
+    // ---- Область анализа (ТЗ п. 3.10.1–3.10.2) ----
+
+    private AnalysisScopeKind _scopeKind = AnalysisScopeKind.WholeModel;
+    public AnalysisScopeKind ScopeKind
+    {
+        get => _scopeKind;
+        set
+        {
+            if (SetProperty(ref _scopeKind, value))
+                UpdateScopePreview();
+        }
+    }
+
+    public ObservableCollection<ScopeLevelOption> Levels { get; } = new ObservableCollection<ScopeLevelOption>();
+    public ObservableCollection<ScopeSpaceOption> Spaces { get; } = new ObservableCollection<ScopeSpaceOption>();
+
+    private ScopeLevelOption _selectedLevel;
+    public ScopeLevelOption SelectedLevel
+    {
+        get => _selectedLevel;
+        set
+        {
+            if (SetProperty(ref _selectedLevel, value))
+                UpdateScopePreview();
+        }
+    }
+
+    private ScopeSpaceOption _selectedSpace;
+    public ScopeSpaceOption SelectedSpace
+    {
+        get => _selectedSpace;
+        set
+        {
+            if (SetProperty(ref _selectedSpace, value))
+                UpdateScopePreview();
+        }
+    }
+
+    private string _scopePreview = "";
+    public string ScopePreview
+    {
+        get => _scopePreview;
+        private set => SetProperty(ref _scopePreview, value);
+    }
+
+    public bool ShowLevelSelector => ScopeKind == AnalysisScopeKind.Level;
+    public bool ShowSpaceSelector => ScopeKind == AnalysisScopeKind.SingleSpace;
+
+    public AnalysisScope CaptureScope()
+    {
+        return new AnalysisScope
+        {
+            Kind = ScopeKind,
+            LevelName = SelectedLevel?.Name,
+            SpaceId = SelectedSpace?.Id,
+            SpaceLabel = SelectedSpace?.Label,
+        };
+    }
+
+    // ---- Прогресс (ТЗ п. 3.10.6) ----
+
+    private bool _showProgress;
+    public bool ShowProgress
+    {
+        get => _showProgress;
+        private set => SetProperty(ref _showProgress, value);
+    }
+
+    private int _globalProgress;
+    public int GlobalProgress
+    {
+        get => _globalProgress;
+        private set => SetProperty(ref _globalProgress, value);
+    }
+
+    private string _globalText = "";
+    public string GlobalText
+    {
+        get => _globalText;
+        private set => SetProperty(ref _globalText, value);
+    }
+
+    private int _localProgress;
+    public int LocalProgress
+    {
+        get => _localProgress;
+        private set => SetProperty(ref _localProgress, value);
+    }
+
+    private string _localText = "";
+    public string LocalText
+    {
+        get => _localText;
+        private set => SetProperty(ref _localText, value);
+    }
+
+    public bool CancelRequested { get; private set; }
+
+    // ---- Результаты (ТЗ п. 3.10.4–3.10.5) ----
+
+    public ObservableCollection<ConstructionRow> Rows { get; } = new ObservableCollection<ConstructionRow>();
+    public System.ComponentModel.ICollectionView RowsView { get; }
+
+    private string _filterLevel = "";
+    public string FilterLevel { get => _filterLevel; set { _filterLevel = value; ApplyFilter(); } }
+    private string _filterRoom = "";
+    public string FilterRoom { get => _filterRoom; set { _filterRoom = value; ApplyFilter(); } }
+    private string _filterName = "";
+    public string FilterName { get => _filterName; set { _filterName = value; ApplyFilter(); } }
+    private string _filterType = "";
+    public string FilterType { get => _filterType; set { _filterType = value; ApplyFilter(); } }
+    private string _filterRumb = "";
+    public string FilterRumb { get => _filterRumb; set { _filterRumb = value; ApplyFilter(); } }
+    private string _filterCount = "";
+    public string FilterCount { get => _filterCount; set { _filterCount = value; ApplyFilter(); } }
+    private string _filterA = "";
+    public string FilterA { get => _filterA; set { _filterA = value; ApplyFilter(); } }
+    private string _filterB = "";
+    public string FilterB { get => _filterB; set { _filterB = value; ApplyFilter(); } }
+    private string _filterF = "";
+    public string FilterF { get => _filterF; set { _filterF = value; ApplyFilter(); } }
+
+    private bool _showFilters;
+    public bool ShowFilters
+    {
+        get => _showFilters;
+        private set => SetProperty(ref _showFilters, value);
+    }
+
+    public RelayCommand ToggleFiltersCommand { get; }
+
+    /// <summary>Уровни для выпадающего фильтра (без повторов).</summary>
+    public ObservableCollection<string> LevelFilterOptions { get; } = new ObservableCollection<string>();
+
+    private string _rowsCounter = "Строк: 0";
+    public string RowsCounter
+    {
+        get => _rowsCounter;
+        private set => SetProperty(ref _rowsCounter, value);
+    }
+
+    public ObservableCollection<string> UnapprovedItems { get; } = new ObservableCollection<string>();
+    public bool ShowUnapproved => UnapprovedItems.Count > 0;
+
+    // ---- Сводка и проблемные (ТЗ п. 3.10.7–3.10.8) ----
+
+    private int _summarySeverity = -1;
+    public int SummarySeverity
+    {
+        get => _summarySeverity;
+        private set => SetProperty(ref _summarySeverity, value);
+    }
+
+    private string _summaryText = "";
+    public string SummaryText
+    {
+        get => _summaryText;
+        private set => SetProperty(ref _summaryText, value);
+    }
+
+    private string _statusNote = "";
+    public string StatusNote
+    {
+        get => _statusNote;
+        private set => SetProperty(ref _statusNote, value);
+    }
+
+    public ObservableCollection<ProblemRow> Problems { get; } = new ObservableCollection<ProblemRow>();
+
+    private ProblemRow _selectedProblem;
+    public ProblemRow SelectedProblem
+    {
+        get => _selectedProblem;
+        set => SetProperty(ref _selectedProblem, value);
+    }
+
+    private bool _showProblemsPanel;
+    public bool ShowProblemsPanel
+    {
+        get => _showProblemsPanel;
+        set => SetProperty(ref _showProblemsPanel, value);
+    }
+
+    private string _journalNote = "";
+    public string JournalNote
+    {
+        get => _journalNote;
+        private set => SetProperty(ref _journalNote, value);
+    }
+
+    private bool _busy;
+    public bool Busy
+    {
+        get => _busy;
+        set
+        {
+            if (SetProperty(ref _busy, value))
+                Owner?.RefreshState();
+        }
+    }
+
+    public RelayCommand CalculateCommand { get; }
+    public RelayCommand CancelCommand { get; }
+    public RelayCommand ResetFiltersCommand { get; }
+    public RelayCommand ShowElementCommand { get; }
+    public RelayCommand RefreshProblemsCommand { get; }
+    public RelayCommand ToggleProblemsCommand { get; }
+    public RelayCommand SectorSettingsCommand { get; }
+    public RelayCommand JournalSettingsCommand { get; }
+    public RelayCommand ExportCommand { get; }
+    public RelayCommand SaveAndCloseCommand { get; }
+
+    public event Action ScopeOptionsRequested;
+    public event Action CalculateRequested;
+    public event Action CancelRequestedHandler;
+    public event Action<string> ShowElementRequested;
+    public event Action RefreshProblemsRequested;
+    public event Action ExportRequested;
+    public event Action SaveAndCloseRequested;
+
+    private AnalysisSnapshot _snapshot;
+
+    public ResultsViewModel(HeatLossProfile profile)
+    {
+        _profile = profile;
+        RowsView = System.Windows.Data.CollectionViewSource.GetDefaultView(Rows);
+        RowsView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(ConstructionRow.LevelName)));
+        RowsView.Filter = FilterRow;
+
+        CalculateCommand = new RelayCommand(_ => CalculateRequested?.Invoke(), _ => !Busy);
+        CancelCommand = new RelayCommand(_ =>
+        {
+            CancelRequested = true;
+            CancelRequestedHandler?.Invoke();
+        }, _ => Busy);
+        ResetFiltersCommand = new RelayCommand(_ =>
+        {
+            _filterLevel = _filterRoom = _filterName = _filterType = _filterRumb = "";
+            _filterCount = _filterA = _filterB = _filterF = "";
+            OnPropertyChanged(nameof(FilterLevel)); OnPropertyChanged(nameof(FilterRoom));
+            OnPropertyChanged(nameof(FilterName)); OnPropertyChanged(nameof(FilterType));
+            OnPropertyChanged(nameof(FilterRumb)); OnPropertyChanged(nameof(FilterCount));
+            OnPropertyChanged(nameof(FilterA)); OnPropertyChanged(nameof(FilterB)); OnPropertyChanged(nameof(FilterF));
+            ApplyFilter();
+        });
+        ShowElementCommand = new RelayCommand(_ =>
+        {
+            if (SelectedProblem != null && !string.IsNullOrEmpty(SelectedProblem.ElementId))
+                ShowElementRequested?.Invoke(SelectedProblem.ElementId);
+        }, _ => SelectedProblem != null && !string.IsNullOrEmpty(SelectedProblem.ElementId));
+        RefreshProblemsCommand = new RelayCommand(_ => RefreshProblemsRequested?.Invoke(),
+            _ => Problems.Any(p => !p.Resolved));
+        ToggleProblemsCommand = new RelayCommand(_ => ShowProblemsPanel = !ShowProblemsPanel);
+        ToggleFiltersCommand = new RelayCommand(_ => ShowFilters = !ShowFilters);
+        ExportCommand = new RelayCommand(_ => ExportRequested?.Invoke(), _ => Rows.Count > 0 && !Busy);
+        SaveAndCloseCommand = new RelayCommand(_ =>
+        {
+            SaveAndCloseRequested?.Invoke();
+            Owner?.CloseWindow?.Invoke();
+        });
+        SectorSettingsCommand = new RelayCommand(_ =>
+        {
+            new SectorSettingsWindow(new SectorSettingsViewModel(_profile)).ShowDialog();
+        });
+        JournalSettingsCommand = new RelayCommand(_ =>
+        {
+            new JournalSettingsWindow(_profile.Journal).ShowDialog();
+        });
+    }
+
+    public void OnActivated()
+    {
+        ScopeOptionsRequested?.Invoke();
+    }
+
+    public void SetBusy(bool busy)
+    {
+        Busy = busy;
+    }
+
+    /// <summary>Сервис передаёт уровни и пространства для выбора области.</summary>
+    public void SetScopeOptions(IEnumerable<ScopeLevelOption> levels, IEnumerable<ScopeSpaceOption> spaces)
+    {
+        var keepLevel = SelectedLevel?.Name;
+        var keepSpace = SelectedSpace?.Id;
+        Levels.Clear();
+        foreach (var level in levels)
+            Levels.Add(level);
+        Spaces.Clear();
+        foreach (var space in spaces)
+            Spaces.Add(space);
+        SelectedLevel = Levels.FirstOrDefault(l => l.Name == keepLevel) ?? Levels.FirstOrDefault();
+        SelectedSpace = Spaces.FirstOrDefault(s => s.Id == keepSpace) ?? Spaces.FirstOrDefault();
+        UpdateScopePreview();
+    }
+
+    private void UpdateScopePreview()
+    {
+        OnPropertyChanged(nameof(ShowLevelSelector));
+        OnPropertyChanged(nameof(ShowSpaceSelector));
+        switch (ScopeKind)
+        {
+            case AnalysisScopeKind.WholeModel:
+                ScopePreview = "Пространств в области: " + Spaces.Count;
+                break;
+            case AnalysisScopeKind.Level:
+                ScopePreview = SelectedLevel == null ? "Уровень не выбран" : "Пространств на уровне: " + SelectedLevel.SpaceCount;
+                break;
+            default:
+                ScopePreview = SelectedSpace == null ? "Пространство не выбрано" : "Выбрано: " + SelectedSpace.Label;
+                break;
+        }
+    }
+
+    public void StartProgress(int total, string stage)
+    {
+        CancelRequested = false;
+        ShowProgress = true;
+        GlobalProgress = 0;
+        GlobalText = "0 из " + total + " — " + stage;
+        LocalProgress = 0;
+        LocalText = "—";
+        StatusNote = "Выполняется расчёт…";
+    }
+
+    public void ReportProgress(int done, int total, string roomNumber, string roomName, int constructions, double avgMinutes, string stage)
+    {
+        GlobalProgress = total == 0 ? 0 : done * 100 / total;
+        GlobalText = done + " из " + total + " — " + stage;
+        LocalProgress = 100;
+        LocalText = "Помещение №" + roomNumber + " «" + roomName + "»: конструкций " + constructions
+                    + "; ср. " + avgMinutes.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " мин/помещение";
+    }
+
+    public void ApplySnapshot(AnalysisSnapshot snapshot)
+    {
+        _snapshot = snapshot;
+        Rows.Clear();
+        var index = 1;
+        foreach (var row in snapshot.Rows)
+        {
+            row.RowIndex = index++;
+            Rows.Add(row);
+        }
+
+        RowsView.Refresh();
+
+        LevelFilterOptions.Clear();
+        foreach (var level in snapshot.Rows.Select(r => r.LevelName ?? "").Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l, StringComparer.OrdinalIgnoreCase))
+            LevelFilterOptions.Add(level);
+
+        UnapprovedItems.Clear();
+        foreach (var item in snapshot.UnapprovedTypes)
+            UnapprovedItems.Add(item.Key + " (" + item.Value + ") — не участвует в расчёте и анализе");
+        OnPropertyChanged(nameof(ShowUnapproved));
+
+        Problems.Clear();
+        foreach (var problem in snapshot.Problems)
+            Problems.Add(new ProblemRow(problem));
+
+        ShowProgress = false;
+        SummarySeverity = snapshot.Summary.Severity;
+        SummaryText = "Пространств " + snapshot.Summary.SpacesDone + "/" + snapshot.Summary.SpacesTotal
+                      + "; конструкций " + snapshot.Summary.ConstructionsDone + "; проблем " + snapshot.Summary.ProblemsCount;
+        StatusNote = snapshot.Summary.Cancelled ? "Расчёт отменён." : "Расчёт завершён.";
+        UpdateCounter();
+        RefreshSummary();
+        Owner?.MarkRecalculated();
+    }
+
+    public void ApplyBlocked(string reason)
+    {
+        ShowProgress = false;
+        SummarySeverity = 2;
+        SummaryText = "Расчёт заблокирован";
+        StatusNote = reason;
+    }
+
+    public void ApplyCancelled()
+    {
+        ShowProgress = false;
+        StatusNote = "Расчёт отменён пользователем — частичные результаты отброшены.";
+    }
+
+    public void RefreshSummary()
+    {
+        ApplyFilter();
+        if (_snapshot == null)
+            return;
+
+        var unresolved = Problems.Count(p => !p.Resolved);
+        SummarySeverity = _snapshot.Summary.HasErrors ? 2 : unresolved > 0 ? 1 : 0;
+        SummaryText = "Пространств " + _snapshot.Summary.SpacesDone + "/" + _snapshot.Summary.SpacesTotal
+                      + "; конструкций " + _snapshot.Summary.ConstructionsDone + "; проблем " + unresolved;
+    }
+
+    public void SetJournalNote(string note)
+    {
+        JournalNote = note;
+    }
+
+    private void ApplyFilter()
+    {
+        if (RowsView == null)
+            return;
+        RowsView.Refresh();
+        UpdateCounter();
+    }
+
+    private bool FilterRow(object item)
+    {
+        if (!(item is ConstructionRow row))
+            return false;
+
+        return Matches(row.LevelName, FilterLevel)
+            && Matches(row.RoomNumber, FilterRoom)
+            && Matches(row.RoomName, FilterName)
+            && Matches(row.TypeCode, FilterType)
+            && Matches(row.Orientation?.ToRussian() ?? "", FilterRumb)
+            && Matches(row.Count, FilterCount)
+            && Matches(row.A, FilterA)
+            && Matches(row.B, FilterB)
+            && Matches(row.F, FilterF);
+    }
+
+    private static bool Matches(string value, string filter)
+    {
+        return string.IsNullOrWhiteSpace(filter)
+               || (value ?? "").IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool Matches(double value, string filter)
+    {
+        return string.IsNullOrWhiteSpace(filter)
+               || value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture).IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0
+               || value.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture).IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool Matches(int value, string filter)
+    {
+        return string.IsNullOrWhiteSpace(filter) || value.ToString().IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private void UpdateCounter()
+    {
+        var visible = 0;
+        foreach (var _ in RowsView)
+            visible++;
+        RowsCounter = "Строк: " + visible + " из " + Rows.Count;
+    }
+}

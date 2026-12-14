@@ -1,6 +1,7 @@
 bin/
 obj/
 dist/
+_decompiled/
 *.user
 *.suo
 .vs/

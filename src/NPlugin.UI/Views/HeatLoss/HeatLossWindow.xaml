@@ -1,0 +1,80 @@
+<Window x:Class="NPlugin.UI.Views.HeatLoss.HeatLossWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:NPlugin.UI.ViewModels"
+        xmlns:heat="clr-namespace:NPlugin.UI.Views.HeatLoss"
+        Title="N Plugin — Теплопотери" Width="1180" Height="800" MinWidth="960" MinHeight="660"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <DataTemplate DataType="{x:Type vm:ExplicationViewModel}">
+            <heat:ExplicationView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ConstructionsViewModel}">
+            <heat:ConstructionsView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ResultsViewModel}">
+            <heat:ResultsView />
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Шапка: строгий порядок вкладок (ТЗ п. 3.3.1) -->
+        <ItemsControl ItemsSource="{Binding TabHeaders}" Grid.Row="0" Margin="0,0,0,8">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button Command="{Binding DataContext.SelectTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding Index}"
+                            Content="{Binding Title}"
+                            Padding="18,8" Margin="0,0,4,0" FontSize="13">
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Background" Value="#FFF0F0F0" />
+                                <Setter Property="FontWeight" Value="Normal" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                        <Setter Property="Background" Value="#FFDDEBF7" />
+                                        <Setter Property="FontWeight" Value="Bold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Текущая вкладка -->
+        <Border Grid.Row="1" BorderBrush="#FFD0D0D0" BorderThickness="1">
+            <ContentControl Content="{Binding CurrentTab}" />
+        </Border>
+
+        <!-- Навигация -->
+        <Grid Grid.Row="2" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" VerticalAlignment="Center" Foreground="#FFD07000" FontWeight="Bold"
+                       Text="Данные изменены — требуется пересчёт"
+                       Visibility="{Binding ShowRecalcIndicator, Converter={StaticResource BoolToVis}}" />
+
+            <Button Grid.Column="1" Content="Назад" Command="{Binding GoBackCommand}" Padding="18,6" Margin="0,0,8,0" />
+            <Button Grid.Column="2" Content="Далее" Command="{Binding GoNextCommand}" Padding="18,6" FontWeight="Bold"
+                    Visibility="{Binding ShowNextButton, Converter={StaticResource BoolToVis}}" />
+        </Grid>
+    </Grid>
+</Window>

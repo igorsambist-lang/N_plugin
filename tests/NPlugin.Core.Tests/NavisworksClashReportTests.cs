@@ -1,0 +1,60 @@
+using System.IO;
+using System.Linq;
+using System.Text;
+using NPlugin.Core.Clash;
+using Xunit;
+
+namespace NPlugin.Core.Tests;
+
+public class NavisworksClashReportTests
+{
+    [Fact]
+    public void Read_ЧитаетПроверкиЭлементыИКоординаты()
+    {
+        const string xml = @"<exchange units='m'><batchtest><clashtests><clashtest name='ОВ против АР'>
+<clashresults><clashresult name='Clash 1' status='new' distance='-0.025'>
+<description>Воздуховод в стене</description><clashpoint><pos3f x='10.5' y='20' z='3.5'/></clashpoint>
+<clashobjects>
+<clashobject><pathlink><node>ОВ.nwc</node><node>Воздуховоды</node></pathlink><objectattribute><name>Element ID</name><value>1023456</value></objectattribute><smarttags><smarttag><name>Item Name</name><value>Воздуховод 300x200</value></smarttag></smarttags></clashobject>
+<clashobject><pathlink><node>АР.nwc</node><node>Стены</node></pathlink><objectattribute><name>Element ID</name><value>2054321</value></objectattribute></clashobject>
+</clashobjects></clashresult></clashresults></clashtest></clashtests></batchtest></exchange>";
+
+        var report = Read(xml);
+        var result = report.Tests.Single().Results.Single();
+
+        Assert.Equal("ОВ против АР", report.Tests[0].Name);
+        Assert.Equal(1023456, result.Objects[0].ElementId);
+        Assert.Equal("ОВ.nwc", result.Objects[0].ModelName);
+        Assert.Equal("Воздуховод 300x200", result.Objects[0].ItemName);
+        Assert.Equal(10.5 / 0.3048, result.PointXFeet.Value, 6);
+        Assert.Equal("Воздуховод в стене", result.Description);
+    }
+
+    [Fact]
+    public void Read_РазворачиваетГруппыИНеУгадываетОтсутствующийId()
+    {
+        const string xml = @"<exchange units='mm'><batchtest><clashtests><clashtest name='Тест'><clashresults>
+<clashgroup name='Группа'><clashresults><clashresult name='Конфликт 1'><clashobjects><clashobject>
+<objectattribute><name>GUID</name><value>12345</value></objectattribute></clashobject></clashobjects>
+<clashpoint><pos3f x='304.8' y='0' z='0'/></clashpoint></clashresult></clashresults></clashgroup>
+</clashresults></clashtest></clashtests></batchtest></exchange>";
+
+        var result = Read(xml).Tests.Single().Results.Single();
+
+        Assert.Equal("Группа", result.GroupName);
+        Assert.Null(result.Objects.Single().ElementId);
+        Assert.Equal(1.0, result.PointXFeet.Value, 6);
+    }
+
+    [Fact]
+    public void Read_ОтклоняетXmlБезПроверок()
+    {
+        Assert.Throws<InvalidDataException>(() => Read("<exchange units='m'/>"));
+    }
+
+    private static NavisworksClashReport Read(string xml)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        return NavisworksClashReportReader.Read(stream);
+    }
+}

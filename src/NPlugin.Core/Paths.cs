@@ -16,6 +16,8 @@ public static class Paths
     public static string LogsDir => Path.Combine(BaseDir, "logs");
     public static string ConfigPath => Path.Combine(BaseDir, "updater.config.json");
     public static string VersionPath => Path.Combine(BaseDir, "version.json");
+    public static string ModelExportJobsPath => Path.Combine(BaseDir, "model-export-jobs.json");
+    public static string ModelExportSchedulerScriptPath => Path.Combine(BaseDir, "schedule-model-export.ps1");
     public static string PendingFlagPath => Path.Combine(BaseDir, "update.pending");
     public static string UpdaterExePath => Path.Combine(UpdaterDir, "NPlugin.Updater.exe");
 

@@ -1,0 +1,73 @@
+<Window x:Class="NPlugin.UI.Views.HeatLoss.SectorSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:heat="clr-namespace:NPlugin.UI.Views.HeatLoss"
+        xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+        Title="Настройка секторов ориентации" Width="740" Height="500"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize" MinWidth="700" MinHeight="460">
+    <Window.Resources>
+        <infra:EnumToBoolConverter x:Key="EnumToBool" />
+    </Window.Resources>
+    <Grid Margin="10">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="330" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#FF606060"
+                   Text="Сектора румбов: опорный «С» вращает все секторы синхронно; ручная правка строки отвязывает сектор от опорного угла. Граница сектора относится к сектору по часовой стрелке." />
+
+        <heat:WindRoseControl x:Name="Rose" Grid.Row="1" Grid.Column="0"
+                              BaseAzimuth="{Binding BaseAzimuth, UpdateSourceTrigger=PropertyChanged}"
+                              Sectors="{Binding Sectors}" />
+
+        <Grid Grid.Row="1" Grid.Column="1" Margin="12,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" MinWidth="120" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="Опорный азимут «С», °:" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Text="{Binding BaseAzimuth, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="0,0,8,0" />
+                <Slider Grid.Column="2" Minimum="0" Maximum="360" VerticalAlignment="Center"
+                        Value="{Binding BaseAzimuth, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+                <TextBlock Text="Отсчёт севера:" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <RadioButton GroupName="NorthMode" Content="Истинный" IsChecked="{Binding North, Converter={StaticResource EnumToBool}, ConverterParameter=TrueNorth}" Margin="0,0,8,0" />
+                <RadioButton GroupName="NorthMode" Content="Проектный" IsChecked="{Binding North, Converter={StaticResource EnumToBool}, ConverterParameter=ProjectNorth}" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="2" Margin="0,0,0,4" FontWeight="Bold" Text="Сектора" />
+
+            <DataGrid Grid.Row="3" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" CanUserAddRows="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Румб" Binding="{Binding RumbName}" IsReadOnly="True" Width="60" />
+                    <DataGridTextColumn Header="Начало, °" Binding="{Binding Start, UpdateSourceTrigger=PropertyChanged}" Width="90" />
+                    <DataGridTextColumn Header="Ручная" Binding="{Binding IsManual}" IsReadOnly="True" Width="60" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="Сбросить к стандарту" Command="{Binding ResetCommand}" Padding="14,4" Margin="0,0,8,0" />
+                <Button Content="Готово" IsDefault="True" Click="OkClick" Padding="14,4" FontWeight="Bold" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

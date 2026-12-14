@@ -24,6 +24,8 @@ public class NPluginApp : IExternalApplication
         }
 
         RibbonBuilder.Build(application);
+        SelfTestTrigger.Start(application);
+        ScheduledExportTrigger.Start(application);
         return Result.Succeeded;
     }
 

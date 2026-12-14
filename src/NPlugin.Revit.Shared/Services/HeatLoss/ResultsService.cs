@@ -1,0 +1,684 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Architecture;
+using Autodesk.Revit.DB.Mechanical;
+using Autodesk.Revit.UI;
+using NPlugin.Core.HeatLoss.Calc;
+using NPlugin.Core.HeatLoss.Domain;
+using NPlugin.Core.HeatLoss.Journal;
+using NPlugin.Core.HeatLoss.Settings;
+using NPlugin.Infrastructure;
+using NPlugin.UI.ViewModels;
+
+namespace NPlugin.Services;
+
+/// <summary>
+/// Расчёт на вкладке «Теплопотери» (ТЗ п. 3.10): область анализа, кнопка «Рассчитать»
+/// (сброс + пересчёт; повторно — только изменившиеся помещения), пошаговый прогресс с отменой
+/// (чанками через ExternalEvent, UI не зависает), журнал по завершении/отмене (п. 3.11).
+/// </summary>
+public class ResultsService
+{
+    private const int ChunkSize = 15;
+
+    private readonly HeatLossProfile _profile;
+    private readonly SessionLog _log;
+    private readonly RevitActionRunner _runner;
+    private readonly HeatLossAnalyzer _analyzer;
+
+    /// <summary>Кэш результатов по помещениям: ключ «уровень|номер», пересчёт только при изменении хэша.</summary>
+    private readonly Dictionary<string, CachedRoom> _cache = new Dictionary<string, CachedRoom>(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class CachedRoom
+    {
+        public string Hash;
+        public HeatLossAnalyzer.RoomResult Result;
+    }
+
+    private HeatLossAnalyzer.AnalysisContext _ctx;
+    private Queue<Room> _queue;
+    private readonly List<HeatLossAnalyzer.RoomResult> _runResults = new List<HeatLossAnalyzer.RoomResult>();
+    private AnalysisScope _scope;
+    private ResultsViewModel _vm;
+    private int _total;
+    private int _processed;
+    private double _roomMsSum;
+    private bool _cancelled;
+    private readonly Sp50HeatLossCalculator _calculator = new Sp50HeatLossCalculator();
+    private HeatLossResult _lastLosses;
+    private bool _lossesUsedDefaults;
+
+    public ResultsService(HeatLossProfile profile, SessionLog log, RevitActionRunner runner)
+    {
+        _profile = profile;
+        _log = log;
+        _runner = runner;
+        _analyzer = new HeatLossAnalyzer(profile, log);
+    }
+
+    /// <summary>Помещения без пространств — в проблемные (пометка, не блокировка, ТЗ п. 3.2.7).</summary>
+    private List<ProblemItem> _noSpaceProblems = new List<ProblemItem>();
+
+    /// <summary>Единственная кнопка расчёта (ТЗ п. 3.10.3). Область: вся модель / этаж / выделенные в модели пространства.</summary>
+    public void Calculate(UIApplication ui, ResultsViewModel vm)
+    {
+        vm.SetBusy(true);
+        _ctx = _analyzer.Prepare(ui);
+        if (_ctx.Blocked)
+        {
+            vm.ApplyBlocked(_ctx.BlockReason);
+            vm.SetBusy(false);
+            return;
+        }
+
+        _noSpaceProblems = _ctx.Rooms
+            .Where(r => !ctxHasSpace(r))
+            .Select(r => new ProblemItem
+            {
+                Kind = ProblemKind.NoSpace,
+                Message = "Помещение без пространства: №" + (r.Number ?? "?") + " «" + (r.Name ?? "") + "»",
+                ElementId = r.UniqueId,
+                RoomNumber = r.Number ?? "",
+            })
+            .ToList();
+
+        _scope = vm.CaptureScope();
+        if (_scope.Kind == AnalysisScopeKind.SingleSpace)
+        {
+            _scope.SpaceIds = ui.ActiveUIDocument.Selection.GetElementIds()
+                .Select(id => ui.ActiveUIDocument.Document.GetElement(id))
+                .OfType<Space>()
+                .Select(s => s.UniqueId)
+                .ToList();
+            if (_scope.SpaceIds.Count == 0)
+            {
+                vm.ApplyBlocked("Нет выделенных пространств — выделите одно или несколько пространств в модели и повторите.");
+                vm.SetBusy(false);
+                return;
+            }
+
+            _scope.SpaceCount = _scope.SpaceIds.Count;
+        }
+
+        var rooms = RoomsInScope(_ctx, _scope).ToList();
+        if (_scope.Kind != AnalysisScopeKind.SingleSpace)
+            _scope.SpaceCount = rooms.Count;
+        if (rooms.Count == 0)
+        {
+            vm.ApplyBlocked("В выбранной области нет пространств — расчёт не выполняется.");
+            vm.SetBusy(false);
+            return;
+        }
+
+        var version = GlobalVersion();
+        var pending = rooms.Where(r => HashChanged(r, version)).ToList();
+        if (pending.Count == 0 && _cache.Count > 0)
+        {
+            vm.ApplySnapshot(FinishSnapshot());
+            vm.SetJournalNote("Изменений нет — таблица актуальна.");
+            vm.SetBusy(false);
+            return;
+        }
+
+        _vm = vm;
+        _queue = new Queue<Room>(pending);
+        _runResults.Clear();
+        _total = pending.Count;
+        _processed = 0;
+        _roomMsSum = 0.0;
+        _cancelled = false;
+        vm.StartProgress(_total, "Сбор геометрии");
+        _runner.Run(ProcessChunk);
+    }
+
+    /// <summary>Отмена (ТЗ п. 3.10.6): частичные результаты отбрасываются, журнал — частично + факт отмены.</summary>
+    public void Cancel(ResultsViewModel vm)
+    {
+        _cancelled = true;
+        _queue = new Queue<Room>();
+    }
+
+    /// <summary>Обновить статусы проблемных элементов (ТЗ п. 3.10.8).</summary>
+    public void RefreshProblems(UIApplication ui, ResultsViewModel vm)
+    {
+        var ctx = _analyzer.Prepare(ui);
+        if (ctx.Blocked)
+            return;
+
+        foreach (var problem in vm.Problems)
+        {
+            if (problem.Resolved)
+                continue;
+
+            switch (problem.Kind)
+            {
+                case ProblemKind.NoSpace:
+                    problem.Resolved = ctx.RoomToSpace.ContainsKey(problem.ElementId ?? "");
+                    break;
+                case ProblemKind.NoTemperature:
+                    if (ctx.RoomToSpace.TryGetValue(problem.ElementId ?? "", out var space)
+                        && ctx.Temperatures.TryGetValue(space.UniqueId, out var temp))
+                        problem.Resolved = temp.HasValue;
+                    break;
+            }
+        }
+
+        vm.RefreshSummary();
+    }
+
+    /// <summary>«Показать в Revit»: выделение и зум к элементу (ТЗ п. 3.10.8).</summary>
+    public void ShowElement(UIApplication ui, string uniqueId)
+    {
+        if (string.IsNullOrEmpty(uniqueId))
+            return;
+
+        var element = ui.ActiveUIDocument?.Document.GetElement(uniqueId);
+        if (element == null)
+        {
+            _log.Warn("Элемент не найден в активном документе (показ возможен только в модели АР как активной).");
+            return;
+        }
+
+        ui.ActiveUIDocument.Selection.SetElementIds(new List<ElementId> { element.Id });
+        ui.ActiveUIDocument.ShowElements(element);
+    }
+
+    private void ProcessChunk(UIApplication ui)
+    {
+        var vm = _vm;
+        var processedInChunk = 0;
+        while (_queue.Count > 0 && processedInChunk < ChunkSize && !_cancelled)
+        {
+            var room = _queue.Dequeue();
+            var watch = Stopwatch.StartNew();
+            var result = _analyzer.AnalyzeRoom(_ctx, room);
+            watch.Stop();
+
+            var key = RoomKey(room);
+            _cache[key] = new CachedRoom { Hash = CurrentHash(room, GlobalVersionCached()), Result = result };
+            _runResults.Add(result);
+
+            _processed++;
+            _roomMsSum += watch.Elapsed.TotalMilliseconds;
+            var avgMinutes = _roomMsSum / _processed / 1000.0 / 60.0;
+            vm.ReportProgress(_processed, _total, room.Number ?? "", room.Name ?? "",
+                result.Segments.Count, avgMinutes, "Классификация и ориентация");
+            processedInChunk++;
+        }
+
+        if (_cancelled)
+        {
+            _log.Warn("Расчёт отменён пользователем на " + _processed + " из " + _total + " помещений.");
+            WriteJournal(null, cancelled: true);
+            vm.ApplyCancelled();
+            vm.SetBusy(false);
+            return;
+        }
+
+        if (_queue.Count > 0)
+        {
+            _runner.Run(ProcessChunk); // следующая порция — pump Revit обрабатывает, UI не зависает
+            return;
+        }
+
+        var snapshot = FinishSnapshot();
+        AttachLosses(snapshot);
+        vm.ApplySnapshot(snapshot);
+        vm.SetBusy(false);
+        _lastSnapshot = snapshot;
+        SnapshotStore.Save(snapshot);
+        WriteJournal(snapshot, cancelled: false);
+    }
+
+    /// <summary>
+    /// Тепловой расчёт помещений (расчётный модуль СП 50, NPlugin.Core.Calc.HeatLoss):
+    /// R типов — из профиля (TypeThermal), при отсутствии — значения по умолчанию по виду конструкции
+    /// (флаг LossesUsedDefaults). Результат: Σ в сводке, детализация — в журнал.
+    /// </summary>
+    private void AttachLosses(AnalysisSnapshot snapshot)
+    {
+        try
+        {
+            ConfigureCalculator();
+            var input = new HeatLossInput
+            {
+                GeometryRows = snapshot.Rows,
+                Rooms = RoomsExplication(snapshot)
+            };
+            _lastLosses = _calculator.Calculate(input);
+            if (!_lastLosses.HasCalculation)
+                return;
+            var totalW = _lastLosses.LossesByRoom.Sum(kv => kv.Value);
+            snapshot.Summary.LossesTotalKw = totalW / 1000.0;
+            snapshot.Summary.LossesUsedDefaults = _lossesUsedDefaults;
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Тепловой расчёт не выполнен: " + ex.Message);
+        }
+    }
+
+    private void ConfigureCalculator()
+    {
+        _calculator.TOut = _profile.DesignTOut ?? -29;
+        _calculator.BuildingH = 10;
+        _calculator.CornerMethod = "template";
+        _calculator.Household = 0;
+        _lossesUsedDefaults = false;
+
+        var defaults = new Dictionary<string, Sp50HeatLossCalculator.TypeParams>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["НС"] = new Sp50HeatLossCalculator.TypeParams { R = 3.15, Kind = "wall" },
+            ["ОК"] = new Sp50HeatLossCalculator.TypeParams { R = 0.56, Kind = "window" },
+            ["ФО"] = new Sp50HeatLossCalculator.TypeParams { R = 0.56, Kind = "window" },
+            ["ПТ"] = new Sp50HeatLossCalculator.TypeParams { R = 5.0, Kind = "roof" },
+            ["ПР"] = new Sp50HeatLossCalculator.TypeParams { R = 4.0, Kind = "floor", N = 1 },
+            ["ПЛ"] = new Sp50HeatLossCalculator.TypeParams { R = 2.1, Kind = "floor", N = 1 },
+            ["ДН"] = new Sp50HeatLossCalculator.TypeParams { R = 0.6, Kind = "wall" },
+            ["ВР"] = new Sp50HeatLossCalculator.TypeParams { R = 0.6, Kind = "wall" },
+        };
+
+        _calculator.TypeParamsByCode.Clear();
+        foreach (var code in _profile.ConstructionTypes.Select(t => t.Code))
+        {
+            if (string.IsNullOrEmpty(code))
+                continue;
+            var prefix = code.Length >= 2 ? code.Substring(0, 2) : code;
+            Sp50HeatLossCalculator.TypeParams p;
+            if (_profile.TypeThermal != null && _profile.TypeThermal.TryGetValue(code, out var custom))
+            {
+                p = new Sp50HeatLossCalculator.TypeParams
+                {
+                    R = custom.R,
+                    N = custom.N,
+                    Door = custom.Door,
+                    Kind = KindForPrefix(prefix),
+                    TAdj = custom.TAdj
+                };
+            }
+            else if (defaults.TryGetValue(prefix, out p))
+            {
+                _lossesUsedDefaults = true;
+            }
+            else
+            {
+                continue;
+            }
+            _calculator.TypeParamsByCode[code] = p;
+        }
+    }
+
+    private static string KindForPrefix(string prefix)
+    {
+        switch (prefix)
+        {
+            case "ОК":
+            case "ФО": return "window";
+            case "ПТ": return "roof";
+            case "ПР":
+            case "ПЛ": return "floor";
+            default: return "wall";
+        }
+    }
+
+    /// <summary>Экспликация помещений области: номер + температура из пространств.</summary>
+    private List<RoomExplication> RoomsExplication(AnalysisSnapshot snapshot)
+    {
+        var numbers = new HashSet<string>(snapshot.Rows.Select(r => r.RoomNumber ?? string.Empty), StringComparer.Ordinal);
+        var list = new List<RoomExplication>();
+        foreach (var room in _ctx.Rooms)
+        {
+            var number = room.Number ?? string.Empty;
+            if (!numbers.Contains(number))
+                continue;
+            double? temp = null;
+            if (_ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
+            {
+                if (_ctx.Temperatures.TryGetValue(space.UniqueId, out var t))
+                    temp = t;
+            }
+            list.Add(new RoomExplication
+            {
+                SpaceId = room.UniqueId,
+                Number = number,
+                Name = room.Name ?? string.Empty,
+                LevelName = _ctx.HostDoc.GetElement(room.LevelId) is Level lvl ? lvl.Name : string.Empty,
+                Temperature = temp
+            });
+        }
+        return list;
+    }
+
+    private AnalysisSnapshot _lastSnapshot;
+
+    /// <summary>Восстановление сохранённого расчёта при открытии окна (вкладки не менялись — расчёт прежний).</summary>
+    public void LoadPersisted(ResultsViewModel vm)
+    {
+        var snapshot = SnapshotStore.Load();
+        if (snapshot == null || snapshot.Rows.Count == 0)
+            return;
+
+        _lastSnapshot = snapshot;
+        vm.ApplySnapshot(snapshot);
+        vm.SetJournalNote("Загружен сохранённый расчёт от " + snapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                          + " («Сохранить и закрыть»).");
+    }
+
+    /// <summary>Явное сохранение результата («Сохранить и закрыть»).</summary>
+    public void SaveCurrent(ResultsViewModel vm)
+    {
+        if (_lastSnapshot == null || _lastSnapshot.Rows.Count == 0)
+        {
+            vm.SetJournalNote("Сохранять нечего — расчёт ещё не выполнялся.");
+            return;
+        }
+
+        SnapshotStore.Save(_lastSnapshot);
+        vm.SetJournalNote("Результат сохранён (" + _lastSnapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + ").");
+    }
+
+    /// <summary>Экспорт таблицы результатов и проблем в Excel (ClosedXML).</summary>
+    public void ExportExcel(UIApplication ui, ResultsViewModel vm)
+    {
+        if (vm.Rows.Count == 0)
+        {
+            vm.SetJournalNote("Экспорт невозможен — таблица результатов пуста.");
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "Excel (*.xlsx)|*.xlsx",
+            FileName = "теплопотери_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm") + ".xlsx",
+        };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        try
+        {
+            using (var workbook = new ClosedXML.Excel.XLWorkbook())
+            {
+                var sheet = workbook.Worksheets.Add("Результаты");
+                // Структура по эталону (П7): Этаж | № помещ. | Наименование | Конструкция | Тип АР | Класс | Ориент. | A | B | n | F | Примечание (id)
+                var headers = new[] { "Этаж", "№ помещ.", "Наименование помещения", "Конструкция", "Тип", "Тип АР", "Класс", "Ориент.", "A, м", "B, м", "n", "F, м²", "Id элемента" };
+                for (var c = 0; c < headers.Length; c++)
+                    sheet.Cell(1, c + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(headers[c]);
+
+                var rowIndex = 2;
+                foreach (var row in vm.Rows)
+                {
+                    sheet.Cell(rowIndex, 1).Value = row.LevelName ?? "";
+                    sheet.Cell(rowIndex, 2).Value = row.RoomNumber ?? "";
+                    sheet.Cell(rowIndex, 3).Value = row.RoomName ?? "";
+                    sheet.Cell(rowIndex, 4).Value = row.ConstructionName ?? "";
+                    sheet.Cell(rowIndex, 5).Value = row.TypeCode ?? "";
+                    sheet.Cell(rowIndex, 6).Value = row.FamilyType ?? "";
+                    sheet.Cell(rowIndex, 7).Value = row.ClassName ?? "";
+                    sheet.Cell(rowIndex, 8).Value = row.Orientation?.ToRussian() ?? "";
+                    sheet.Cell(rowIndex, 9).Value = Math.Round(row.A, 3);
+                    sheet.Cell(rowIndex, 10).Value = Math.Round(row.B, 3);
+                    sheet.Cell(rowIndex, 11).Value = row.Count;
+                    sheet.Cell(rowIndex, 12).Value = Math.Round(row.F, 3);
+                    sheet.Cell(rowIndex, 13).Value = row.SourceElementId ?? "";
+                    rowIndex++;
+                }
+
+                var headerRow = sheet.Row(1);
+                headerRow.Style.Font.Bold = true;
+                sheet.Columns().AdjustToContents();
+
+                if (vm.Problems.Count > 0)
+                {
+                    var problems = workbook.Worksheets.Add("Проблемные");
+                    problems.Cell(1, 1).Value = "Тип";
+                    problems.Cell(1, 2).Value = "Описание";
+                    problems.Cell(1, 3).Value = "Помещение";
+                    problems.Cell(1, 4).Value = "Решено";
+                    for (var i = 0; i < vm.Problems.Count; i++)
+                    {
+                        problems.Cell(i + 2, 1).Value = vm.Problems[i].Kind.ToString();
+                        problems.Cell(i + 2, 2).Value = vm.Problems[i].Message ?? "";
+                        problems.Cell(i + 2, 3).Value = vm.Problems[i].RoomNumber ?? "";
+                        problems.Cell(i + 2, 4).Value = vm.Problems[i].Resolved;
+                    }
+
+                    problems.Row(1).Style.Font.Bold = true;
+                    problems.Columns().AdjustToContents();
+                }
+
+                workbook.SaveAs(dialog.FileName);
+            }
+
+            vm.SetJournalNote("Экспортировано в Excel: " + dialog.FileName);
+            if (System.Windows.MessageBox.Show("Экспорт выполнен.\nОткрыть файл?", "N Plugin — Теплопотери",
+                    System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Information)
+                == System.Windows.MessageBoxResult.Yes)
+            {
+                System.Diagnostics.Process.Start(dialog.FileName);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Экспорт в Excel не удался: " + ex.Message);
+            vm.SetJournalNote("Экспорт не удался: " + ex.Message);
+        }
+    }
+
+    private AnalysisSnapshot FinishSnapshot()
+    {
+        var results = _scope == null
+            ? _runResults
+            : RoomsInScope(_ctx, _scope)
+                .Select(r => _cache.TryGetValue(RoomKey(r), out var cached) ? cached.Result : null)
+                .Where(r => r != null)
+                .ToList();
+        var snapshot = _analyzer.Finalize(_ctx, _scope, results);
+        var scopeRoomIds = new HashSet<string>(RoomsInScope(_ctx, _scope).Select(r => r.UniqueId), StringComparer.OrdinalIgnoreCase);
+        ((List<ProblemItem>)snapshot.Problems).AddRange(_noSpaceProblems.Where(p => scopeRoomIds.Contains(p.ElementId)));
+
+        // Пространства ОВиК без помещения АР (П5) + проблемы границ — по области.
+        // SpaceToRoom: ключ — UniqueId пространства, значение — помещение.
+        var pairedSpaceIds = new HashSet<string>(_ctx.SpaceToRoom.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var space in SpatialCollector.Spaces(_ctx.HostDoc))
+        {
+            if (pairedSpaceIds.Contains(space.UniqueId))
+                continue;
+            if (!SpaceInScope(_ctx, _scope, space))
+                continue;
+            ((List<ProblemItem>)snapshot.Problems).Add(new ProblemItem
+            {
+                Kind = ProblemKind.NoArRoom,
+                Message = "Пространство без помещения АР: №" + (space.Number ?? "?") + " «" + (space.Name ?? "") + "» — в расчёт не включено.",
+                ElementId = space.UniqueId,
+                RoomNumber = space.Number ?? "",
+            });
+        }
+
+        snapshot.Summary.ProblemsCount = snapshot.Problems.Count(p => !p.Resolved);
+        return snapshot;
+    }
+
+    private static bool SpaceInScope(HeatLossAnalyzer.AnalysisContext ctx, AnalysisScope scope, Space space)
+    {
+        switch (scope.Kind)
+        {
+            case AnalysisScopeKind.SingleSpace:
+                return scope.SpaceIds != null && scope.SpaceIds.Contains(space.UniqueId);
+            case AnalysisScopeKind.Level:
+                return ctx.HostDoc.GetElement(space.LevelId) is Level level && level.Name == scope.LevelName;
+            default:
+                return true;
+        }
+    }
+
+    private bool ctxHasSpace(Room room) => _ctx.RoomToSpace.ContainsKey(room.UniqueId);
+
+    /// <summary>Заполнить списки уровней и пространств для выбора области (предпросмотр состава, ТЗ п. 3.10.1–3.10.2).</summary>
+    public void LoadScopeOptions(UIApplication ui, ResultsViewModel vm)
+    {
+        var ctx = _analyzer.Prepare(ui, collectSegments: false);
+        if (ctx.Blocked)
+            return;
+
+        // Уровни — только те, где есть пространства (счётчик — число пространств уровня).
+        var levels = SpatialCollector.Spaces(ctx.HostDoc)
+            .GroupBy(s => s.LevelId)
+            .Select(g => new ScopeLevelOption
+            {
+                Name = ctx.HostDoc.GetElement(g.Key) is Level level ? level.Name : "?",
+                SpaceCount = g.Count(),
+            })
+            .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var spaces = ctx.Rooms
+            .Where(r => ctx.RoomToSpace.ContainsKey(r.UniqueId))
+            .Select(r => new ScopeSpaceOption
+            {
+                Id = ctx.RoomToSpace[r.UniqueId].UniqueId,
+                Label = "№" + (r.Number ?? "?") + " «" + (r.Name ?? "") + "»",
+            })
+            .OrderBy(s => s.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (levels.Count == 0)
+            _log.Warn("Область расчёта: список уровней пуст. Помещений в АР: " + ctx.Rooms.Count
+                      + "; пар room↔space: " + ctx.RoomToSpace.Count
+                      + "; пространств в хосте: " + SpatialCollector.Spaces(ctx.HostDoc).Count);
+
+        vm.SetScopeOptions(levels, spaces);
+    }
+
+    private IEnumerable<Room> RoomsInScope(HeatLossAnalyzer.AnalysisContext ctx, AnalysisScope scope)
+    {
+        foreach (var room in ctx.Rooms)
+        {
+            if (!ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
+                continue;
+
+            switch (scope.Kind)
+            {
+                case AnalysisScopeKind.SingleSpace:
+                    if (scope.SpaceIds != null && ctx.RoomToSpace.TryGetValue(room.UniqueId, out var selectedSpace)
+                        && scope.SpaceIds.Contains(selectedSpace.UniqueId))
+                        yield return room;
+                    break;
+                case AnalysisScopeKind.Level:
+                    if (ctx.HostDoc.GetElement(space.LevelId) is Level level && level.Name == scope.LevelName)
+                        yield return room;
+                    break;
+                case AnalysisScopeKind.WholeModel:
+                    yield return room;
+                    break;
+            }
+        }
+    }
+
+    private static string RoomKey(Room room) => room.UniqueId; // П2: ключ — экземпляр, не номер
+
+    private string _globalVersion;
+
+    private string GlobalVersion()
+    {
+        string buildStamp;
+        try
+        {
+            // Время записи dll — меняется при каждой пересборке (версия сборки у installed-плагина всегда 1.0.0.0).
+            buildStamp = System.IO.File.GetLastWriteTime(typeof(ResultsService).Assembly.Location).Ticks.ToString();
+        }
+        catch
+        {
+            buildStamp = typeof(ResultsService).Assembly.GetName().Version?.ToString() ?? "0";
+        }
+
+        _globalVersion = string.Join(";",
+            buildStamp,
+            _profile.DeltaThreshold,
+            _profile.Dimensions,
+            _profile.GroundEdition,
+            _profile.North,
+            _profile.Sectors.BaseAzimuth,
+            _profile.GroundLevelOffset,
+            string.Join(",", _profile.ConstructionTypes.Select(t => t.Code + ":" + t.Approved + ":" + t.FamilyType + ":" + t.CategoryId)));
+        return _globalVersion;
+    }
+
+    private string GlobalVersionCached() => _globalVersion ?? GlobalVersion();
+
+    private bool HashChanged(Room room, string version)
+    {
+        return !_cache.TryGetValue(RoomKey(room), out var cached) || cached.Hash != CurrentHash(room, version);
+    }
+
+    private string CurrentHash(Room room, string version)
+    {
+        var space = _ctx.RoomToSpace.TryGetValue(room.UniqueId, out var s) ? s : null;
+        var temp = space != null && _ctx.Temperatures.TryGetValue(space.UniqueId, out var t) ? t : null;
+        return version + "|" + room.Number + "|" + room.Name + "|" + temp;
+    }
+
+    private void WriteJournal(AnalysisSnapshot snapshot, bool cancelled)
+    {
+        try
+        {
+            var entry = new JournalEntry
+            {
+                StartedUtc = _log.StartedUtc,
+                FinishedUtc = DateTime.UtcNow,
+                Scope = _scope?.DisplayName ?? "—",
+                SpacesTotal = snapshot?.Summary.SpacesTotal ?? _total,
+                SpacesDone = snapshot?.Summary.SpacesDone ?? _processed,
+                ConstructionsDone = snapshot?.Summary.ConstructionsDone ?? 0,
+                WarningsCount = _log.Warnings.Count,
+                Cancelled = cancelled,
+            };
+            entry.Mismatches.AddRange(_log.Mismatches);
+            entry.Warnings.AddRange(_log.Warnings);
+            entry.Problems.AddRange(snapshot == null
+                ? _log.Problems
+                : snapshot.Problems.Select(p => "[" + p.Kind + "] " + p.Message));
+            entry.Problems.AddRange(_log.Problems);
+
+            var path = new JournalWriter().Write(entry, _profile.Journal, DateTime.Now);
+
+            // Детализация теплового расчёта (расчётный модуль СП 50).
+            if (_lastLosses != null && _lastLosses.HasCalculation)
+            {
+                try
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendLine();
+                    sb.AppendLine("ТЕПЛОПОТЕРИ ПОМЕЩЕНИЙ (СП 50, tн = " + (_profile.DesignTOut ?? -29) + " °C"
+                                  + (_lossesUsedDefaults ? ", R по умолчанию — задать в профиле heatloss.json (TypeThermal)" : "") + ")");
+                    foreach (var kv in _lastLosses.LossesByRoom.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+                        sb.AppendLine("  помещение " + (string.IsNullOrEmpty(kv.Key) ? "?" : kv.Key) + ": " + Math.Round(kv.Value) + " Вт");
+                    sb.AppendLine("  ИТОГО: " + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 3) + " кВт");
+                    File.AppendAllText(path, sb.ToString(), Encoding.UTF8);
+                }
+                catch
+                {
+                    // приложение детализации к журналу не критично
+                }
+            }
+
+            if (_profile.Journal.AutoOpen)
+                JournalWriter.TryOpen(path);
+
+            _vm?.SetJournalNote("Журнал: " + path
+                + (_lastLosses != null && _lastLosses.HasCalculation
+                    ? " | Σ теплопотери " + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 2) + " кВт"
+                      + (_lossesUsedDefaults ? " (R по умолчанию)" : string.Empty)
+                    : string.Empty));
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Не удалось записать журнал: " + ex.Message);
+            _vm?.SetJournalNote("Журнал не записан: " + ex.Message);
+        }
+    }
+}
