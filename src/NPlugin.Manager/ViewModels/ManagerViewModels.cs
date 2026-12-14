@@ -279,7 +279,7 @@ public sealed class UpdatesViewModel : ViewModelBase
             else
             {
                 LatestVersion = string.IsNullOrEmpty(release.Version) ? release.Name : release.Version;
-                ReleaseNotes = release.Notes;
+                ReleaseNotes = StripMarkdown(release.Notes);
                 _releasePageUrl = release.HtmlUrl;
                 AppendLog(Loc.Format("Manager_GitHubLatest", LatestVersion));
 
@@ -345,6 +345,29 @@ public sealed class UpdatesViewModel : ViewModelBase
                                Versioning.IsNewer(_pendingManifest.Version, _owner.LocalVersionText) &&
                                !RevitVersionDetector.IsRevitRunning();
         CanInstallUpdate = !IsBusy && (hasPackageUpdate || (!string.IsNullOrEmpty(LatestVersion) && LatestVersion != "—" && Versioning.IsNewer(LatestVersion, _owner.LocalVersionText)));
+    }
+
+    private static string StripMarkdown(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return "";
+
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimStart();
+            var hashes = 0;
+            while (hashes < line.Length && line[hashes] == '#')
+                hashes++;
+            if (hashes > 0 && hashes < line.Length && line[hashes] == ' ')
+                lines[i] = line.Substring(hashes + 1);
+        }
+
+        return string.Join("\n", lines)
+            .Replace("**", "")
+            .Replace("__", "")
+            .Replace("`", "")
+            .Trim();
     }
 
     internal static void OpenUrl(string url)
