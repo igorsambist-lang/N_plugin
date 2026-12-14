@@ -2,40 +2,131 @@
                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                   xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
-                  Title="{ui:Tr Title_Relinquish}" Width="700" Height="460"
+                  Title="{ui:Tr Title_Relinquish}" Width="880" Height="680" MinWidth="780" MinHeight="580"
                   WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <ui:NPluginWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </ui:NPluginWindow.Resources>
+
     <Grid Margin="14,12">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <GroupBox Header="{ui:Tr Relinquish_CentralModels}" Grid.Row="0" Margin="0,0,0,10">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <ListView ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" Grid.Row="0">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="{ui:Tr Common_File}" DisplayMemberBinding="{Binding Path}" Width="400" />
-                            <GridViewColumn Header="{ui:Tr Common_Status}" DisplayMemberBinding="{Binding Status}" Width="220" />
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="{ui:Tr Common_AddEllipsis}" Command="{Binding AddCommand}" Margin="0,0,6,0" />
-                    <Button Content="{ui:Tr Common_Delete}" Command="{Binding RemoveCommand}" />
-                </StackPanel>
-            </Grid>
+        <!-- Модель: локальный диск, сеть или Revit Server -->
+        <GroupBox Header="{ui:Tr Relinquish_ModelGroup}" Grid.Row="0" Margin="0,0,0,10">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Grid.Column="0" Text="{Binding ModelPathText, UpdateSourceTrigger=PropertyChanged}"
+                             VerticalAlignment="Center" Margin="0,0,8,0"
+                             ToolTip="{ui:Tr Relinquish_PathHint}" />
+                    <Button Grid.Column="1" Content="{ui:Tr Common_Browse}" Command="{Binding BrowseCommand}" Margin="0,0,6,0" />
+                    <Button Grid.Column="2" Content="{ui:Tr Relinquish_UseActive}" Command="{Binding UseActiveCommand}" Margin="0,0,6,0"
+                            ToolTip="{ui:Tr Relinquish_UseActiveTip}" />
+                    <Button Grid.Column="3" Content="{ui:Tr Relinquish_Analyze}" Command="{Binding AnalyzeCommand}"
+                            Style="{StaticResource NPluginPrimaryButton}" Padding="16,5" />
+                </Grid>
+                <TextBlock Text="{ui:Tr Relinquish_PathHint}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="2,6,0,0" />
+            </StackPanel>
         </GroupBox>
 
-        <TextBlock Grid.Row="1" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="0,0,0,10" />
+        <!-- Прогресс анализа и освобождения -->
+        <Border Grid.Row="1" Style="{StaticResource NPluginCard}" Margin="0,0,0,10" Padding="12,10"
+                Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <Grid>
+                    <TextBlock Text="{Binding ProgressText}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{StaticResource NPluginAccentBrush}" />
+                    <TextBlock Text="{Binding Progress, StringFormat={}{0:0}%}" HorizontalAlignment="Right"
+                               FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                </Grid>
+                <ProgressBar Value="{Binding Progress}" Minimum="0" Maximum="100"
+                             IsIndeterminate="{Binding IsIndeterminate}" Height="8" Margin="0,8,0,0" />
+            </StackPanel>
+        </Border>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="{ui:Tr Relinquish_Release}" Command="{Binding ReleaseCommand}" Padding="18,5" IsDefault="True" />
+        <!-- Владельцы и состав освобождения -->
+        <Grid Grid.Row="2" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="380" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Grid.Column="0" Header="{ui:Tr Relinquish_OwnersGroup}" Margin="0,0,10,0">
+                <DataGrid ItemsSource="{Binding Owners}" SelectedItem="{Binding SelectedOwner}"
+                          IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single"
+                          CanUserAddRows="False" CanUserDeleteRows="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="{ui:Tr Relinquish_ColOwner}" Binding="{Binding Owner}" Width="*" />
+                        <DataGridTextColumn Header="{ui:Tr Relinquish_ColWorksets}" Binding="{Binding TotalWorksets}" Width="66" />
+                        <DataGridTextColumn Header="{ui:Tr Relinquish_ColElements}" Binding="{Binding BorrowedElements}" Width="76" />
+                        <DataGridTextColumn Header="{ui:Tr Relinquish_ColTotal}" Binding="{Binding TotalCount}" Width="52" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </GroupBox>
+
+            <GroupBox Grid.Column="1" Header="{ui:Tr Relinquish_ItemsGroup}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                        <RadioButton Content="{Binding CurrentUserAllTitle}" IsChecked="{Binding IsCurrentUserScope}"
+                                     Margin="0,0,0,4" />
+                        <RadioButton Content="{Binding SelectedOwnerTitle}" IsChecked="{Binding IsSelectedOwnerScope}" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="180" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox Grid.Column="0" ItemsSource="{Binding CategoryOptions}"
+                                  SelectedItem="{Binding SelectedCategory}" FontSize="12" />
+                        <TextBlock Grid.Column="1" Text="{Binding SelectionSummary}" VerticalAlignment="Center"
+                                   HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource NPluginAccentBrush}" />
+                    </Grid>
+
+                    <TextBlock Grid.Row="2" Text="{ui:Tr Relinquish_PreviewHint}"
+                               Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,0,0,4" />
+
+                    <DataGrid Grid.Row="3" ItemsSource="{Binding FilteredItems}"
+                              IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single"
+                              CanUserAddRows="False" CanUserDeleteRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="{ui:Tr Worksets_Workset}" Binding="{Binding WorksetName}" Width="*" />
+                            <DataGridTextColumn Header="{ui:Tr Relinquish_ColElement}" Binding="{Binding ElementName}" Width="1.2*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </GroupBox>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Margin="2,0,2,10">
+            <TextBlock Text="{Binding ReleaseHint}" TextWrapping="Wrap" FontSize="11.5"
+                       Foreground="#FFB25D00" Margin="0,0,0,4"
+                       Visibility="{Binding HasReleaseHint, Converter={StaticResource BoolToVis}}" />
+            <TextBlock Text="{Binding Status}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="{ui:Tr Relinquish_Release}" Command="{Binding ReleaseCommand}"
+                    Style="{StaticResource NPluginPrimaryButton}" Padding="24,6" IsDefault="True" />
         </StackPanel>
     </Grid>
 </ui:NPluginWindow>
