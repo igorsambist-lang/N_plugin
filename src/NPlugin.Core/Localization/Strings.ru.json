@@ -1102,5 +1102,10 @@
   "Manager_AccountPassword": "Пароль",
   "Manager_AccountSignIn": "Войти в аккаунт",
   "Manager_AccountLocalNote": "Сейчас плагин и менеджер работают локально и не передают данные на внешние серверы, кроме проверки обновлений.",
-  "Language_AutoShort": "Авто (как в Revit)"
+  "Language_AutoShort": "Авто (как в Revit)",
+  "Tray_Open": "Открыть NPlugin Manager",
+  "Tray_CheckUpdates": "Проверить обновления",
+  "Tray_Autostart": "Запускать при входе в Windows",
+  "Tray_Exit": "Выход",
+  "Tray_HiddenTip": "N Plugin Manager продолжает работать в области уведомлений. Для полного выхода выберите «Выход» в меню значка."
 }

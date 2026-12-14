@@ -4,6 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -11,6 +12,10 @@
     <RootNamespace>NPlugin.Manager</RootNamespace>
     <ApplicationIcon>..\..\assets\icons\nplugin.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\icons\nplugin.ico" LogicalName="NPlugin.Manager.nplugin.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NPlugin.Core\NPlugin.Core.csproj" />

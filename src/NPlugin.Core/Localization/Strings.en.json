@@ -1102,5 +1102,10 @@
   "Manager_AccountPassword": "Password",
   "Manager_AccountSignIn": "Sign in",
   "Manager_AccountLocalNote": "The plugin and manager currently run locally and send no data to external servers except update checks.",
-  "Language_AutoShort": "Auto (same as Revit)"
+  "Language_AutoShort": "Auto (same as Revit)",
+  "Tray_Open": "Open NPlugin Manager",
+  "Tray_CheckUpdates": "Check for updates",
+  "Tray_Autostart": "Start at Windows sign-in",
+  "Tray_Exit": "Exit",
+  "Tray_HiddenTip": "N Plugin Manager keeps running in the notification area. Use the icon menu to exit completely."
 }

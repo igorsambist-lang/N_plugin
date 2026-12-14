@@ -485,6 +485,13 @@ public sealed class ManagerMainViewModel : ViewModelBase
             SelectedNav = NavItems[0];
     }
 
+    public void SelectPage(string key)
+    {
+        var item = NavItems.FirstOrDefault(n => n.Key == key);
+        if (item != null)
+            SelectedNav = item;
+    }
+
     public void Log(string message) => Updates.AppendLog(message);
 
     public void NotifyDeploymentChanged()

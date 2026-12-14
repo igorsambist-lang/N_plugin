@@ -1102,5 +1102,10 @@
   "Manager_AccountPassword": "كلمة المرور",
   "Manager_AccountSignIn": "تسجيل الدخول",
   "Manager_AccountLocalNote": "تعمل الإضافة والمدير حاليًا محليًا ولا يرسلان أي بيانات إلى خوادم خارجية باستثناء التحقق من التحديثات.",
-  "Language_AutoShort": "تلقائي (مثل Revit)"
+  "Language_AutoShort": "تلقائي (مثل Revit)",
+  "Tray_Open": "فتح NPlugin Manager",
+  "Tray_CheckUpdates": "التحقق من التحديثات",
+  "Tray_Autostart": "التشغيل عند تسجيل الدخول إلى Windows",
+  "Tray_Exit": "خروج",
+  "Tray_HiddenTip": "يستمر N Plugin Manager في العمل في منطقة الإشعارات. استخدم قائمة الأيقونة للخروج نهائيًا."
 }

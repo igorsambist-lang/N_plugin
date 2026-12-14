@@ -1102,5 +1102,10 @@
   "Manager_AccountPassword": "Contraseña",
   "Manager_AccountSignIn": "Iniciar sesión",
   "Manager_AccountLocalNote": "Actualmente el complemento y el administrador funcionan localmente y no envían datos a servidores externos, salvo la comprobación de actualizaciones.",
-  "Language_AutoShort": "Auto (igual que Revit)"
+  "Language_AutoShort": "Auto (igual que Revit)",
+  "Tray_Open": "Abrir NPlugin Manager",
+  "Tray_CheckUpdates": "Buscar actualizaciones",
+  "Tray_Autostart": "Iniciar al entrar en Windows",
+  "Tray_Exit": "Salir",
+  "Tray_HiddenTip": "N Plugin Manager sigue funcionando en el área de notificación. Usa el menú del icono para salir por completo."
 }

@@ -45,10 +45,14 @@ if (-not (Test-Path (Join-Path $managerSrc 'NPlugin.Manager.exe'))) {
 
 $runningManager = Get-Process -Name 'NPlugin.Manager' -ErrorAction SilentlyContinue
 if ($runningManager) {
-    $runningManager | ForEach-Object { [void]$_.CloseMainWindow() }
-    $runningManager | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+    if (Test-Path $managerExe) {
+        & $managerExe --exit
+    } else {
+        $runningManager | ForEach-Object { [void]$_.CloseMainWindow() }
+    }
+    $runningManager | Wait-Process -Timeout 8 -ErrorAction SilentlyContinue
     if (Get-Process -Name 'NPlugin.Manager' -ErrorAction SilentlyContinue) {
-        throw "NPlugin Manager is currently open. Close it and run the installer again."
+        throw "NPlugin Manager is running in the system tray. Exit it from the tray icon menu and run the installer again."
     }
 }
 
