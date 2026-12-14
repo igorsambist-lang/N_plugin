@@ -81,8 +81,24 @@ Get-ChildItem (Join-Path $root 'src\NPlugin.Manager\bin\Release\net8.0-windows')
 Copy-Item (Join-Path $ServerDir '*.zip') $managerPayload -Force
 Copy-Item (Join-Path $ServerDir 'manifest.json') $managerPayload -Force
 
+# Ready-to-upload GitHub Release bundle (preserves install\ + dist\ layout expected by install.ps1).
+$bundleDir = Join-Path $root 'dist\setup-bundle'
+$setupZip = Join-Path $root "dist\NPlugin-$Version-Setup.zip"
+if (Test-Path $bundleDir) { Remove-Item $bundleDir -Recurse -Force }
+New-Item -ItemType Directory -Force (Join-Path $bundleDir 'install') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $bundleDir 'dist') | Out-Null
+Copy-Item (Join-Path $root 'install\install.bat') (Join-Path $bundleDir 'install\install.bat') -Force
+Copy-Item (Join-Path $root 'install\install.ps1') (Join-Path $bundleDir 'install\install.ps1') -Force
+Copy-Item $ServerDir (Join-Path $bundleDir 'dist\server') -Recurse -Force
+Copy-Item $updaterDir (Join-Path $bundleDir 'dist\updater') -Recurse -Force
+Copy-Item $managerDir (Join-Path $bundleDir 'dist\manager') -Recurse -Force
+if (Test-Path $setupZip) { Remove-Item $setupZip -Force }
+Compress-Archive -Path (Join-Path $bundleDir '*') -DestinationPath $setupZip -CompressionLevel Optimal
+Remove-Item $bundleDir -Recurse -Force
+
 Write-Host ""
 Write-Host "Done." -ForegroundColor Green
 Write-Host "  Server update folder: $ServerDir"
 Write-Host "  Manager folder:       $managerDir"
+Write-Host "  GitHub Release ZIP:   $setupZip"
 Write-Host "  Run install\install.bat to install Manager first, then deploy the plugin."
