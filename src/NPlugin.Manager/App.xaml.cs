@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -6,6 +7,7 @@ using System.Windows;
 using NPlugin.Core;
 using NPlugin.Core.Localization;
 using NPlugin.Manager.Services;
+using NPlugin.Manager.ViewModels;
 
 namespace NPlugin.Manager;
 
@@ -20,6 +22,8 @@ public partial class App : Application
     private EventWaitHandle _exitEvent;
     private MainWindow _mainWindow;
     private ManagerTrayService _tray;
+    private ManagerSettings _settings;
+    private string _notifiedVersion;
     private bool _realExit;
 
     public static bool IsSetupMode { get; private set; }
@@ -60,9 +64,65 @@ public partial class App : Application
         _tray.CheckUpdatesRequested += () => Dispatcher.Invoke(() => ShowMainWindow("updates", checkUpdates: true));
         _tray.ExitRequested += () => Dispatcher.Invoke(ExitApplication);
 
+        _settings = ManagerSettings.Load();
+        _tray.AutostartChanged += enabled =>
+        {
+            _settings.AutostartPreferenceSaved = true;
+            _settings.Save();
+        };
+        EnsureDefaultAutostart();
+
         _mainWindow = new MainWindow();
+        _mainWindow.VM.Updates.PropertyChanged += OnUpdatesPropertyChanged;
+
+        Log.Info("N Plugin Manager started.");
+        _ = _mainWindow.VM.Updates.CheckAsync();
+
         if (!StartMinimized)
             ShowMainWindow(IsSetupMode ? "plugins" : null);
+    }
+
+    private void EnsureDefaultAutostart()
+    {
+        if (_settings.AutostartPreferenceSaved)
+        {
+            _tray.SetAutostartChecked(ManagerTrayService.IsAutostartEnabled());
+            return;
+        }
+
+        try
+        {
+            if (!ManagerTrayService.IsAutostartEnabled())
+                ManagerTrayService.SetAutostartEnabled(true);
+            _tray.SetAutostartChecked(ManagerTrayService.IsAutostartEnabled());
+            Log.Info("Autostart enabled by default.");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Cannot enable default autostart: " + ex.Message);
+        }
+        finally
+        {
+            _settings.AutostartPreferenceSaved = true;
+            _settings.Save();
+        }
+    }
+
+    private void OnUpdatesPropertyChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(UpdatesViewModel.CanInstallUpdate) || _mainWindow == null)
+            return;
+
+        var updates = _mainWindow.VM.Updates;
+        if (!updates.CanInstallUpdate || updates.IsBusy || _mainWindow.IsVisible)
+            return;
+
+        var version = updates.LatestVersion;
+        if (string.IsNullOrEmpty(version) || version == "—" || version == _notifiedVersion)
+            return;
+
+        _notifiedVersion = version;
+        _tray?.ShowBalloon(Loc.Get("Manager_Title"), Loc.Format("Tray_UpdateAvailable", version));
     }
 
     public void ShowMainWindow(string page = null, bool checkUpdates = false)

@@ -50,7 +50,5 @@ public partial class MainWindow : NPluginWindow
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         VM.Initialize(App.IsSetupMode);
-        VM.Log("N Plugin Manager started.");
-        _ = VM.Updates.CheckAsync();
     }
 }

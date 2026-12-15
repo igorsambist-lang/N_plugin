@@ -1169,5 +1169,6 @@
   "Worksets_CreateSummary": "Terminé. Créés : {0}, déjà existants : {1}, non créés : {2}.",
   "Worksets_HintSyncCentral": "Les sous-projets déjà présents sur le central apparaîtront dans le fichier local après synchronisation avec le central.",
   "Worksets_HintOwned": "Si un sous-projet est détenu par un autre utilisateur et bloque le travail, libérez-le via « Libérer les sous-projets » (section Modèle) ou demandez à son propriétaire de le libérer.",
-  "Worksets_HintRetry": "Pour créer les sous-projets restants : synchronisez avec le central, vérifiez l'accès en écriture au fichier central et cliquez à nouveau sur « Créer » — les sous-projets déjà créés seront ignorés."
+  "Worksets_HintRetry": "Pour créer les sous-projets restants : synchronisez avec le central, vérifiez l'accès en écriture au fichier central et cliquez à nouveau sur « Créer » — les sous-projets déjà créés seront ignorés.",
+  "Tray_UpdateAvailable": "Une nouvelle version de N Plugin {0} est disponible. Ouvrez le gestionnaire pour l'installer."
 }

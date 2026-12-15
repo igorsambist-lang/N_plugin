@@ -1169,5 +1169,6 @@
   "Worksets_CreateSummary": "Listo. Creados: {0}, ya existían: {1}, no creados: {2}.",
   "Worksets_HintSyncCentral": "Los worksets que ya existen en el central aparecerán en el archivo local tras sincronizar con el central.",
   "Worksets_HintOwned": "Si otro usuario tiene tomado un workset y bloquea el trabajo, libéralo desde «Liberar worksets» (sección Modelo) o pide al propietario que lo libere.",
-  "Worksets_HintRetry": "Para crear los worksets restantes: sincroniza con el central, comprueba el acceso de escritura al archivo central y pulsa «Crear» de nuevo; los ya creados se omitirán."
+  "Worksets_HintRetry": "Para crear los worksets restantes: sincroniza con el central, comprueba el acceso de escritura al archivo central y pulsa «Crear» de nuevo; los ya creados se omitirán.",
+  "Tray_UpdateAvailable": "Hay una nueva versión de N Plugin {0} disponible. Abre el administrador para instalarla."
 }

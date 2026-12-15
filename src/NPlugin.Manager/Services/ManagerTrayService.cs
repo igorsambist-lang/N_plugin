@@ -27,10 +27,12 @@ public sealed class ManagerTrayService : IDisposable
     private readonly ToolStripMenuItem _gitHubItem;
     private readonly ToolStripMenuItem _exitItem;
     private bool _tipShown;
+    private bool _suppressAutostartEvent;
 
     public event Action OpenRequested;
     public event Action CheckUpdatesRequested;
     public event Action ExitRequested;
+    public event Action<bool> AutostartChanged;
 
     public ManagerTrayService()
     {
@@ -47,10 +49,14 @@ public sealed class ManagerTrayService : IDisposable
         };
         _autostartItem.CheckedChanged += (s, e) =>
         {
+            if (_suppressAutostartEvent)
+                return;
+
             try
             {
                 if (_autostartItem.Checked != IsAutostartEnabled())
                     SetAutostartEnabled(_autostartItem.Checked);
+                AutostartChanged?.Invoke(_autostartItem.Checked);
             }
             catch (Exception ex)
             {
@@ -104,9 +110,21 @@ public sealed class ManagerTrayService : IDisposable
             return;
 
         _tipShown = true;
+        ShowBalloon(Loc.Get("Manager_Title"), Loc.Get("Tray_HiddenTip"));
+    }
+
+    public void SetAutostartChecked(bool enabled)
+    {
+        _suppressAutostartEvent = true;
+        try { _autostartItem.Checked = enabled; }
+        finally { _suppressAutostartEvent = false; }
+    }
+
+    public void ShowBalloon(string title, string message)
+    {
         try
         {
-            _notifyIcon.ShowBalloonTip(2500, Loc.Get("Manager_Title"), Loc.Get("Tray_HiddenTip"), ToolTipIcon.Info);
+            _notifyIcon.ShowBalloonTip(3000, TruncateTooltip(title), message, ToolTipIcon.Info);
         }
         catch (Exception ex)
         {

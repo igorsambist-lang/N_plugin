@@ -1169,5 +1169,6 @@
   "Worksets_CreateSummary": "Done. Created: {0}, already existed: {1}, not created: {2}.",
   "Worksets_HintSyncCentral": "Worksets that already exist on central will appear in the local file after synchronizing with central.",
   "Worksets_HintOwned": "If a workset is owned by another user and blocks your work, release it via \"Relinquish worksets\" (Model section) or ask its owner to relinquish it.",
-  "Worksets_HintRetry": "To create the remaining worksets: synchronize with central, check write access to the central file, and click \"Create\" again — already created worksets will be skipped."
+  "Worksets_HintRetry": "To create the remaining worksets: synchronize with central, check write access to the central file, and click \"Create\" again — already created worksets will be skipped.",
+  "Tray_UpdateAvailable": "A new version of N Plugin {0} is available. Open the manager to install it."
 }

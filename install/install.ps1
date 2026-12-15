@@ -167,6 +167,12 @@ Write-Host "[3/3] Updater installed: $updaterDest"
 if ($SkipAutostart) {
     Write-Host "      Autostart skipped (-SkipAutostart)."
 } else {
+    # Manager always starts at Windows sign-in (minimized to tray) and checks for updates first.
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    Set-ItemProperty -Path $runKey -Name 'NPluginManager' -Value "`"$managerExe`" --minimized"
+    (@{ AutostartPreferenceSaved = $true } | ConvertTo-Json) | Set-Content "$baseDir\manager-settings.json" -Encoding UTF8
+    Write-Host "      HKCU Run autostart registered: NPluginManager (--minimized)."
+
     $updaterExe = Join-Path $updaterDest 'NPlugin.Updater.exe'
     $autostartDone = $false
     try {
@@ -176,7 +182,6 @@ if ($SkipAutostart) {
         Write-Host "      Scheduled task NPluginUpdater registered (at logon, /silent)."
         $autostartDone = $true
     } catch {
-        $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
         Set-ItemProperty -Path $runKey -Name 'NPluginUpdater' -Value "`"$updaterExe`" /silent"
         Write-Host "      HKCU Run autostart registered: NPluginUpdater"
     }
