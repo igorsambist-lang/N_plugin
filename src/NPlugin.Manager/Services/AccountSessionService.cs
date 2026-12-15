@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NPlugin.Core;
 using NPlugin.Core.Remote;
+using Loc = NPlugin.Core.Localization.Loc;
 
 namespace NPlugin.Manager.Services;
 
@@ -33,6 +34,12 @@ public sealed class AccountSessionService
     }
 
     public AccountSession Current { get; private set; }
+
+    public string ActiveApiBaseUrl =>
+        !string.IsNullOrWhiteSpace(Current?.ApiBaseUrl)
+            ? ApiEndpointValidator.NormalizeOrDefault(Current.ApiBaseUrl)
+            : ManagerSettings.Load().GetEffectiveApiBaseUrl();
+
     public bool IsSignedIn => Current != null &&
         (!string.IsNullOrEmpty(Current.AccessToken) || !string.IsNullOrEmpty(Current.SessionCookie));
     public bool IsVerified => IsSignedIn && Current.Profile?.IsVerified == true;
@@ -41,13 +48,14 @@ public sealed class AccountSessionService
 
     public async Task SignInAsync(string apiBaseUrl, IProgress<string> progress, CancellationToken cancellationToken)
     {
-        var baseUrl = (string.IsNullOrWhiteSpace(apiBaseUrl) ? AccountSession.DefaultApiBaseUrl : apiBaseUrl).Trim().TrimEnd('/');
+        if (!ApiEndpointValidator.TryNormalize(apiBaseUrl, out var baseUrl, out var errorCode))
+            throw new InvalidOperationException(Loc.Get("Account_ApiUrlInvalid") + " (" + errorCode + ")");
 
         progress?.Report("Проверка способа входа на " + baseUrl + "…");
         if (!await IsNativeAuthAvailableAsync(baseUrl, cancellationToken))
         {
-            progress?.Report("Открытие окна входа nbim.pro…");
-            SignInWithWebView();
+            progress?.Report("Открытие окна входа " + baseUrl + "…");
+            SignInWithWebView(baseUrl);
             return;
         }
 
@@ -133,14 +141,20 @@ public sealed class AccountSessionService
         Changed?.Invoke();
     }
 
-    public static void ApplyAuthHeader(HttpRequestMessage request, AccountSession session)
+    public static bool ApplyAuthHeader(HttpRequestMessage request, AccountSession session)
     {
-        if (session == null)
-            return;
+        if (session == null || request?.RequestUri == null)
+            return false;
+        if (!ApiEndpointValidator.IsSameServer(request.RequestUri.AbsoluteUri, session.ApiBaseUrl))
+            return false;
+        if (request.RequestUri.Scheme != Uri.UriSchemeHttps && !ApiEndpointValidator.IsLoopbackHost(request.RequestUri.Host))
+            return false;
+
         if (!string.IsNullOrEmpty(session.AccessToken))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         else if (!string.IsNullOrEmpty(session.SessionCookie))
             request.Headers.TryAddWithoutValidation("Cookie", session.SessionCookie);
+        return true;
     }
 
     private static async Task<bool> IsNativeAuthAvailableAsync(string baseUrl, CancellationToken cancellationToken)
@@ -162,9 +176,9 @@ public sealed class AccountSessionService
         }
     }
 
-    private void SignInWithWebView()
+    private void SignInWithWebView(string baseUrl)
     {
-        var window = new Views.NlibLoginWindow();
+        var window = new Views.NlibLoginWindow(baseUrl);
         if (window.ShowDialog() == true && window.Session != null)
         {
             _store.Save(window.Session);

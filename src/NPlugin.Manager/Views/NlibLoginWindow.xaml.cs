@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using NPlugin.Core;
 using NPlugin.Core.Remote;
+using NPlugin.Manager.Services;
 using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.Manager.Views;
@@ -15,6 +16,7 @@ namespace NPlugin.Manager.Views;
 public partial class NlibLoginWindow : NPluginWindow
 {
     private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly string _apiBaseUrl;
     private readonly DispatcherTimer _pollTimer;
     private bool _completed;
     private bool _polling;
@@ -22,8 +24,9 @@ public partial class NlibLoginWindow : NPluginWindow
 
     public AccountSession Session { get; private set; }
 
-    public NlibLoginWindow()
+    public NlibLoginWindow(string apiBaseUrl = null)
     {
+        _apiBaseUrl = ApiEndpointValidator.NormalizeOrDefault(apiBaseUrl);
         InitializeComponent();
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _pollTimer.Tick += async (s, e) => await PollSessionAsync();
@@ -40,10 +43,8 @@ public partial class NlibLoginWindow : NPluginWindow
 
             Browser.CoreWebView2.NewWindowRequested += (s, args) =>
             {
-                // Всплывающие окна Google и nbim.pro должны открываться штатно (window.opener нужен для GSI).
-                if (args.Uri.Contains("google.com", StringComparison.OrdinalIgnoreCase) ||
-                    args.Uri.Contains("googleusercontent.com", StringComparison.OrdinalIgnoreCase) ||
-                    args.Uri.Contains("nbim.pro", StringComparison.OrdinalIgnoreCase))
+                // Попапы настроенного сервера и Google (GSI) открываются штатно для сохранения window.opener.
+                if (ApiEndpointValidator.IsTrustedAuthPopup(args.Uri, _apiBaseUrl))
                 {
                     args.Handled = false;
                     return;
@@ -56,7 +57,7 @@ public partial class NlibLoginWindow : NPluginWindow
 
             Browser.CoreWebView2.Settings.UserAgent =
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
-            Browser.CoreWebView2.Navigate(AccountSession.DefaultApiBaseUrl + "/");
+            Browser.CoreWebView2.Navigate(_apiBaseUrl + "/");
             _pollTimer.Start();
         }
         catch (Exception ex)
@@ -75,13 +76,16 @@ public partial class NlibLoginWindow : NPluginWindow
         _polling = true;
         try
         {
-            var cookies = await Browser.CoreWebView2.CookieManager.GetCookiesAsync(AccountSession.DefaultApiBaseUrl + "/");
+            var cookies = await Browser.CoreWebView2.CookieManager.GetCookiesAsync(_apiBaseUrl + "/");
             var cookieHeader = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, AccountSession.DefaultApiBaseUrl + "/index?lang=ru");
+            using var request = new HttpRequestMessage(HttpMethod.Get, _apiBaseUrl + "/index?lang=ru");
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0");
-            if (!string.IsNullOrEmpty(cookieHeader))
-                request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
+            AccountSessionService.ApplyAuthHeader(request, new AccountSession
+            {
+                ApiBaseUrl = _apiBaseUrl,
+                SessionCookie = cookieHeader,
+            });
 
             using var response = await Http.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -95,7 +99,7 @@ public partial class NlibLoginWindow : NPluginWindow
             if (profile == null)
             {
                 if (cookieHeader.Length > 0 && ++_guestPollCount % 8 == 1)
-                    Log.Info($"Nlib poll: cookies present ({cookies.Count}), user is null. Payload: {rawJson.Substring(0, Math.Min(300, rawJson.Length))}");
+                    Log.Info($"Nlib poll: cookies present ({cookies.Count}), user is null (payload {rawJson.Length} chars).");
                 return;
             }
 
@@ -104,7 +108,7 @@ public partial class NlibLoginWindow : NPluginWindow
 
             Session = new AccountSession
             {
-                ApiBaseUrl = AccountSession.DefaultApiBaseUrl,
+                ApiBaseUrl = _apiBaseUrl,
                 AuthKind = "NlibCookie",
                 SessionCookie = cookieHeader,
                 ExpiresAtUtc = DateTime.UtcNow.AddDays(30),

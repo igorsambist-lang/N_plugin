@@ -1342,5 +1342,10 @@
   "Account_SignInCanceled": "Connexion annulée.",
   "Account_Pending": "En attente",
   "NlibLogin_Title": "N Plugin — Connexion à nbim.pro",
-  "NlibLogin_Hint": "Connectez-vous à nbim.pro via le bouton de profil en haut à droite du site. Cette fenêtre se fermera automatiquement une fois connecté."
+  "NlibLogin_Hint": "Connectez-vous à nbim.pro via le bouton de profil en haut à droite du site. Cette fenêtre se fermera automatiquement une fois connecté.",
+  "Account_ApiUrlLabel": "URL du serveur NBIM",
+  "Account_ApiUrlHint": "Par défaut : {0}. Pour un serveur de test ou auto-hébergé, saisissez une URL HTTPS (HTTP autorisé uniquement sur localhost). Appliqué aux nouvelles connexions.",
+  "Account_ApiUrlInvalid": "URL de serveur non valide. Saisissez une URL HTTPS (par exemple https://nbim.pro) ou http://localhost pour le développement.",
+  "Account_ApiUrlSaved": "URL du serveur enregistrée dans les paramètres du gestionnaire.",
+  "Account_ApiUrlReset": "Réinitialiser"
 }

@@ -33,12 +33,21 @@ public sealed class NavItemVm : ViewModelBase
 
 public sealed class AccountPageVm : ViewModelBase
 {
+    private readonly ManagerSettings _settings;
     private bool _isBusy;
     private string _status = "";
+    private string _apiBaseUrl;
     private System.Threading.CancellationTokenSource _signInCts;
 
     public string Title => Loc.Get("Manager_AccountTitle");
-    public string SiteUrl => AccountSession.DefaultApiBaseUrl;
+    public string SiteUrl => AccountSessionService.Default.ActiveApiBaseUrl;
+    public string DefaultApiUrlHint => Loc.Format("Account_ApiUrlHint", AccountSession.DefaultApiBaseUrl);
+
+    public string ApiBaseUrl
+    {
+        get => _apiBaseUrl;
+        set => SetProperty(ref _apiBaseUrl, value);
+    }
 
     public bool IsSignedIn => AccountSessionService.Default.IsSignedIn;
     public bool IsVerified => AccountSessionService.Default.IsVerified;
@@ -79,20 +88,27 @@ public sealed class AccountPageVm : ViewModelBase
     public RelayCommand SignOutCommand { get; }
     public RelayCommand OpenSiteCommand { get; }
     public RelayCommand OpenGitHubCommand { get; }
+    public RelayCommand SaveApiUrlCommand { get; }
+    public RelayCommand ResetApiUrlCommand { get; }
 
     public AccountPageVm()
     {
+        _settings = ManagerSettings.Load();
+        _apiBaseUrl = _settings.ApiBaseUrl ?? "";
         SignInCommand = new RelayCommand(_ => _ = SignInAsync(), _ => !IsBusy && !IsSignedIn);
         CancelSignInCommand = new RelayCommand(_ => _signInCts?.Cancel(), _ => IsBusy);
         SignOutCommand = new RelayCommand(_ => SignOut(), _ => !IsBusy && IsSignedIn);
         OpenSiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(SiteUrl));
         OpenGitHubCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(GitHubReleaseService.RepoUrl));
+        SaveApiUrlCommand = new RelayCommand(_ => SaveApiBaseUrl(showConfirmation: true), _ => !IsBusy);
+        ResetApiUrlCommand = new RelayCommand(_ => ResetApiBaseUrl(), _ => !IsBusy);
         AccountSessionService.Default.Changed += Refresh;
     }
 
     public void Refresh()
     {
         OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(SiteUrl));
         OnPropertyChanged(nameof(IsSignedIn));
         OnPropertyChanged(nameof(IsVerified));
         OnPropertyChanged(nameof(UserName));
@@ -101,12 +117,40 @@ public sealed class AccountPageVm : ViewModelBase
         OnPropertyChanged(nameof(VerificationBadge));
         OnPropertyChanged(nameof(Description));
         OnPropertyChanged(nameof(PairingRuleHint));
+        OnPropertyChanged(nameof(DefaultApiUrlHint));
         SignInCommand.RaiseCanExecuteChanged();
         SignOutCommand.RaiseCanExecuteChanged();
     }
 
+    private bool SaveApiBaseUrl(bool showConfirmation)
+    {
+        if (!_settings.TrySetApiBaseUrl(ApiBaseUrl, out _))
+        {
+            Status = Loc.Get("Account_ApiUrlInvalid");
+            return false;
+        }
+
+        ApiBaseUrl = _settings.ApiBaseUrl;
+        OnPropertyChanged(nameof(SiteUrl));
+        if (showConfirmation)
+            Status = Loc.Get("Account_ApiUrlSaved");
+        return true;
+    }
+
+    private void ResetApiBaseUrl()
+    {
+        _settings.ApiBaseUrl = "";
+        _settings.Save();
+        ApiBaseUrl = "";
+        OnPropertyChanged(nameof(SiteUrl));
+        Status = Loc.Get("Account_ApiUrlSaved");
+    }
+
     private async System.Threading.Tasks.Task SignInAsync()
     {
+        if (!SaveApiBaseUrl(showConfirmation: false))
+            return;
+
         IsBusy = true;
         Status = "";
         _signInCts = new System.Threading.CancellationTokenSource();
@@ -556,7 +600,7 @@ public sealed class ManagerMainViewModel : ViewModelBase
     public string LocalVersionText => LocalVersion.Read(Paths.VersionPath) ?? Loc.Get("Upd_NotInstalled");
     public string LatestVersionText => Updates.LatestVersion;
     public string GitHubUrl => GitHubReleaseService.RepoUrl;
-    public string WebsiteUrl => AccountSession.DefaultApiBaseUrl;
+    public string WebsiteUrl => AccountSessionService.Default.ActiveApiBaseUrl;
     public string ManagerVersionText => typeof(ManagerMainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
     public string UserDisplayName => AccountSessionService.Default.IsSignedIn
         ? AccountSessionService.Default.Current.Profile.FullName
@@ -576,7 +620,11 @@ public sealed class ManagerMainViewModel : ViewModelBase
             NavigateToAccount = () => SelectedNav = NavItems.FirstOrDefault(n => n.Key == "account"),
         };
         Updates = new UpdatesViewModel(this);
-        AccountSessionService.Default.Changed += () => OnPropertyChanged(nameof(UserDisplayName));
+        AccountSessionService.Default.Changed += () =>
+        {
+            OnPropertyChanged(nameof(UserDisplayName));
+            OnPropertyChanged(nameof(WebsiteUrl));
+        };
 
         foreach (var status in RevitVersionDetector.DetectAll())
             RevitRows.Add(new RevitVersionRowVm(status, this));

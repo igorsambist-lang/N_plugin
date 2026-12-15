@@ -9,6 +9,7 @@
                      Loaded="OnLoaded">
     <infra:NPluginWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <infra:BoolInvertConverter x:Key="InverseBool" />
 
         <Style x:Key="NavListItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
             <Setter Property="Padding" Value="10,9" />
@@ -288,7 +289,7 @@
                             <TextBlock Text="{infra:Tr Remote_DeviceHint}" Style="{StaticResource NPluginHintText}" Margin="0,4,0,8" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                                 <TextBlock Text="{infra:Tr Remote_ApiUrlLabel}" Style="{StaticResource NPluginCardTitle}" VerticalAlignment="Center" />
-                                <TextBlock Text="https://nbim.pro/" Foreground="{StaticResource NPluginAccentBrush}" VerticalAlignment="Center" Margin="6,0,8,0" />
+                                <TextBlock Text="{Binding EffectiveApiBaseUrl}" Foreground="{StaticResource NPluginAccentBrush}" VerticalAlignment="Center" Margin="6,0,8,0" />
                                 <Button Content="{infra:Tr Common_Open}" Command="{Binding OpenSiteCommand}" Style="{StaticResource NPluginGhostButton}" Padding="8,2" />
                             </StackPanel>
                             <Border CornerRadius="8" Background="#FFFFF6E5" BorderBrush="#33B25D00" BorderThickness="1"
@@ -404,6 +405,17 @@
                     <StackPanel>
                         <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="13" />
                         <TextBlock Text="{Binding PairingRuleHint}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,6,0,12" />
+                        <TextBlock Text="{infra:Tr Account_ApiUrlLabel}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBox Text="{Binding ApiBaseUrl, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="260" Margin="0,0,6,0" VerticalAlignment="Center"
+                                     IsEnabled="{Binding IsSignedIn, Converter={StaticResource InverseBool}}" />
+                            <Button Content="{infra:Tr Common_Save}" Command="{Binding SaveApiUrlCommand}"
+                                    Style="{StaticResource NPluginGhostButton}" Padding="10,4" Margin="0,0,6,0" />
+                            <Button Content="{infra:Tr Account_ApiUrlReset}" Command="{Binding ResetApiUrlCommand}"
+                                    Style="{StaticResource NPluginGhostButton}" Padding="10,4" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding DefaultApiUrlHint}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,0,0,12" />
                         <StackPanel Orientation="Horizontal">
                             <Button Content="{infra:Tr Account_SignInBrowser}" Command="{Binding SignInCommand}"
                                     Style="{StaticResource NPluginPrimaryButton}" Padding="18,6" Margin="0,0,8,0" />

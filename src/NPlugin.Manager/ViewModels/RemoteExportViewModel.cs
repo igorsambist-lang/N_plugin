@@ -103,15 +103,16 @@ public sealed class RemoteExportViewModel : ViewModelBase
         private set => SetProperty(ref _pairingExpiresText, value);
     }
 
+    public string EffectiveApiBaseUrl => AccountSessionService.Default.ActiveApiBaseUrl;
+
     public string ApiBaseUrl
     {
         get => _apiBaseUrl;
         set
         {
-            if (SetProperty(ref _apiBaseUrl, value))
+            if (SetProperty(ref _apiBaseUrl, value) && _settings.TrySetApiBaseUrl(value, out _))
             {
-                _settings.ApiBaseUrl = (value ?? "").Trim().TrimEnd('/');
-                _settings.Save();
+                OnPropertyChanged(nameof(EffectiveApiBaseUrl));
             }
         }
     }
@@ -166,7 +167,7 @@ public sealed class RemoteExportViewModel : ViewModelBase
         PairCommand = new RelayCommand(_ => StartPairing(), _ => CanPair);
         CopyPairingCodeCommand = new RelayCommand(_ => CopyPairingCode(), _ => HasPairingCode);
         GoToAccountCommand = new RelayCommand(_ => NavigateToAccount?.Invoke());
-        OpenSiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(AccountSession.DefaultApiBaseUrl));
+        OpenSiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(AccountSessionService.Default.ActiveApiBaseUrl));
         RevokeCommand = new RelayCommand(_ => _ = RevokeAsync(), _ => !IsBusy);
         SubmitDemoJobCommand = new RelayCommand(_ => _ = SubmitDemoJobAsync(), _ => !IsBusy && SelectedTemplate != null);
 
@@ -175,6 +176,7 @@ public sealed class RemoteExportViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanPair));
             OnPropertyChanged(nameof(PairingBlockedHint));
             OnPropertyChanged(nameof(ShowPairingBlockedHint));
+            OnPropertyChanged(nameof(EffectiveApiBaseUrl));
             PairCommand.RaiseCanExecuteChanged();
             UpdateConnectionStatus();
         };

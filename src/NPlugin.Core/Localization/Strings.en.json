@@ -1342,5 +1342,10 @@
   "Account_SignInCanceled": "Sign-in canceled.",
   "Account_Pending": "Pending approval",
   "NlibLogin_Title": "N Plugin — Sign in to nbim.pro",
-  "NlibLogin_Hint": "Sign in to nbim.pro using the profile button in the top-right corner of the site. This window closes automatically once you are signed in."
+  "NlibLogin_Hint": "Sign in to nbim.pro using the profile button in the top-right corner of the site. This window closes automatically once you are signed in.",
+  "Account_ApiUrlLabel": "NBIM server URL",
+  "Account_ApiUrlHint": "Defaults to {0}. For a staging or self-hosted server, enter an HTTPS URL (HTTP is allowed only for localhost). Applies to new sign-ins.",
+  "Account_ApiUrlInvalid": "Invalid server URL. Enter an HTTPS URL (for example, https://nbim.pro) or http://localhost for development.",
+  "Account_ApiUrlSaved": "Server URL saved to manager settings.",
+  "Account_ApiUrlReset": "Reset to default"
 }

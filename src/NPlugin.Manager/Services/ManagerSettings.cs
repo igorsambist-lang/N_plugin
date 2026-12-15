@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using NPlugin.Core;
+using NPlugin.Core.Remote;
 
 namespace NPlugin.Manager.Services;
 
@@ -12,6 +13,20 @@ public sealed class ManagerSettings
     public string ApiBaseUrl { get; set; } = "";
 
     public static string SettingsPath => Path.Combine(Paths.BaseDir, "manager-settings.json");
+
+    public string GetEffectiveApiBaseUrl() => ApiEndpointValidator.NormalizeOrDefault(ApiBaseUrl);
+
+    public bool TrySetApiBaseUrl(string value, out string errorCode)
+    {
+        if (!ApiEndpointValidator.TryNormalize(value, out var normalized, out errorCode))
+            return false;
+
+        ApiBaseUrl = string.Equals(normalized, AccountSession.DefaultApiBaseUrl, StringComparison.OrdinalIgnoreCase)
+            ? ""
+            : normalized;
+        Save();
+        return true;
+    }
 
     public static ManagerSettings Load()
     {

@@ -1342,5 +1342,10 @@
   "Account_SignInCanceled": "تم إلغاء تسجيل الدخول.",
   "Account_Pending": "قيد المراجعة",
   "NlibLogin_Title": "N Plugin — تسجيل الدخول إلى nbim.pro",
-  "NlibLogin_Hint": "سجل الدخول إلى nbim.pro عبر زر الملف الشخصي في الزاوية العلوية اليمنى من الموقع. ستغلق هذه النافذة تلقائيًا بعد تسجيل الدخول."
+  "NlibLogin_Hint": "سجل الدخول إلى nbim.pro عبر زر الملف الشخصي في الزاوية العلوية اليمنى من الموقع. ستغلق هذه النافذة تلقائيًا بعد تسجيل الدخول.",
+  "Account_ApiUrlLabel": "عنوان خادم NBIM",
+  "Account_ApiUrlHint": "الافتراضي هو {0}. لخادم تجريبي أو خاص بك، أدخل عنوان HTTPS (يسمح بـ HTTP على localhost فقط). يُطبق على عمليات تسجيل الدخول الجديدة.",
+  "Account_ApiUrlInvalid": "عنوان خادم غير صالح. أدخل عنوان HTTPS (مثل https://nbim.pro) أو http://localhost للتطوير.",
+  "Account_ApiUrlSaved": "تم حفظ عنوان الخادم في إعدادات المدير.",
+  "Account_ApiUrlReset": "إعادة الافتراضي"
 }

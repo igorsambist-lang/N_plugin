@@ -1342,5 +1342,10 @@
   "Account_SignInCanceled": "Inicio de sesión cancelado.",
   "Account_Pending": "En revisión",
   "NlibLogin_Title": "N Plugin — Iniciar sesión en nbim.pro",
-  "NlibLogin_Hint": "Inicia sesión en nbim.pro con el botón de perfil en la esquina superior derecha del sitio. Esta ventana se cerrará automáticamente al iniciar sesión."
+  "NlibLogin_Hint": "Inicia sesión en nbim.pro con el botón de perfil en la esquina superior derecha del sitio. Esta ventana se cerrará automáticamente al iniciar sesión.",
+  "Account_ApiUrlLabel": "URL del servidor NBIM",
+  "Account_ApiUrlHint": "Por defecto se usa {0}. Para un servidor de pruebas o propio, introduce una URL HTTPS (HTTP solo se permite en localhost). Se aplica a nuevos inicios de sesión.",
+  "Account_ApiUrlInvalid": "URL de servidor no válida. Introduce una URL HTTPS (por ejemplo, https://nbim.pro) o http://localhost para desarrollo.",
+  "Account_ApiUrlSaved": "URL del servidor guardada en la configuración del administrador.",
+  "Account_ApiUrlReset": "Restablecer"
 }
