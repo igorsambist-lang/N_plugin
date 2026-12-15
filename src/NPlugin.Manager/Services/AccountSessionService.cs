@@ -33,7 +33,8 @@ public sealed class AccountSessionService
     }
 
     public AccountSession Current { get; private set; }
-    public bool IsSignedIn => Current != null && !string.IsNullOrEmpty(Current.AccessToken);
+    public bool IsSignedIn => Current != null &&
+        (!string.IsNullOrEmpty(Current.AccessToken) || !string.IsNullOrEmpty(Current.SessionCookie));
     public bool IsVerified => IsSignedIn && Current.Profile?.IsVerified == true;
 
     public event Action Changed;
@@ -41,6 +42,15 @@ public sealed class AccountSessionService
     public async Task SignInAsync(string apiBaseUrl, IProgress<string> progress, CancellationToken cancellationToken)
     {
         var baseUrl = (string.IsNullOrWhiteSpace(apiBaseUrl) ? AccountSession.DefaultApiBaseUrl : apiBaseUrl).Trim().TrimEnd('/');
+
+        progress?.Report("Проверка способа входа на " + baseUrl + "…");
+        if (!await IsNativeAuthAvailableAsync(baseUrl, cancellationToken))
+        {
+            progress?.Report("Открытие окна входа nbim.pro…");
+            SignInWithWebView();
+            return;
+        }
+
         var pkce = DevicePairingService.CreatePkce();
         var port = GetFreeLoopbackPort();
         var redirectUri = $"http://127.0.0.1:{port}/nbim-auth/";
@@ -56,11 +66,11 @@ public sealed class AccountSessionService
             Process.Start(new ProcessStartInfo { FileName = loginUrl, UseShellExecute = true });
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromMinutes(3));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(90));
             var contextTask = listener.GetContextAsync();
             var completed = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, timeoutCts.Token));
             if (completed != contextTask)
-                throw new OperationCanceledException("Время ожидания входа в браузере истекло.");
+                throw new OperationCanceledException("Время ожидания входа истекло (90 с). Повторите вход.");
 
             var context = await contextTask;
             var query = ParseQuery(context.Request.Url?.Query);
@@ -96,9 +106,74 @@ public sealed class AccountSessionService
 
     public void SignOut()
     {
+        var session = Current;
+        if (session != null)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Post, session.ApiBaseUrl.TrimEnd('/') + "/logout")
+                    {
+                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                    };
+                    if (!string.IsNullOrEmpty(session.SessionCookie))
+                        request.Headers.TryAddWithoutValidation("Cookie", session.SessionCookie);
+                    using var _ = await Http.SendAsync(request);
+                }
+                catch
+                {
+                    // локальный выход не зависит от доступности сервера
+                }
+            });
+        }
+
         _store.Clear();
         Current = null;
         Changed?.Invoke();
+    }
+
+    public static void ApplyAuthHeader(HttpRequestMessage request, AccountSession session)
+    {
+        if (session == null)
+            return;
+        if (!string.IsNullOrEmpty(session.AccessToken))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        else if (!string.IsNullOrEmpty(session.SessionCookie))
+            request.Headers.TryAddWithoutValidation("Cookie", session.SessionCookie);
+    }
+
+    private static async Task<bool> IsNativeAuthAvailableAsync(string baseUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/auth/native?client_id=nbim-windows&response_type=code");
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            return response.StatusCode != HttpStatusCode.NotFound && response.StatusCode != HttpStatusCode.MethodNotAllowed;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Native auth probe failed: " + ex.Message);
+            return false;
+        }
+    }
+
+    private void SignInWithWebView()
+    {
+        var window = new Views.NlibLoginWindow();
+        if (window.ShowDialog() == true && window.Session != null)
+        {
+            _store.Save(window.Session);
+            Current = window.Session;
+            Changed?.Invoke();
+            return;
+        }
+
+        throw new OperationCanceledException("Вход отменён.");
     }
 
     private static async Task<AccountSession> ExchangeCodeAsync(

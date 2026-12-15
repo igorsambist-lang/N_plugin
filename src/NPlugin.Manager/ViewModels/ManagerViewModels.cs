@@ -35,6 +35,7 @@ public sealed class AccountPageVm : ViewModelBase
 {
     private bool _isBusy;
     private string _status = "";
+    private System.Threading.CancellationTokenSource _signInCts;
 
     public string Title => Loc.Get("Manager_AccountTitle");
     public string SiteUrl => AccountSession.DefaultApiBaseUrl;
@@ -47,7 +48,10 @@ public sealed class AccountPageVm : ViewModelBase
         private set
         {
             if (SetProperty(ref _isBusy, value))
+            {
                 SignInCommand.RaiseCanExecuteChanged();
+                CancelSignInCommand.RaiseCanExecuteChanged();
+            }
         }
     }
 
@@ -63,12 +67,15 @@ public sealed class AccountPageVm : ViewModelBase
 
     public string VerificationBadge => IsVerified
         ? Loc.Get("Account_Verified")
-        : IsSignedIn ? Loc.Get("Account_NotVerified") : Loc.Get("Account_GuestBadge");
+        : IsSignedIn && AccountSessionService.Default.Current?.Profile?.Status == "pending"
+            ? Loc.Get("Account_Pending")
+            : IsSignedIn ? Loc.Get("Account_NotVerified") : Loc.Get("Account_GuestBadge");
 
     public string Description => Loc.Get("Manager_AccountDescription");
     public string PairingRuleHint => Loc.Get("Account_PairingRuleHint");
 
     public RelayCommand SignInCommand { get; }
+    public RelayCommand CancelSignInCommand { get; }
     public RelayCommand SignOutCommand { get; }
     public RelayCommand OpenSiteCommand { get; }
     public RelayCommand OpenGitHubCommand { get; }
@@ -76,6 +83,7 @@ public sealed class AccountPageVm : ViewModelBase
     public AccountPageVm()
     {
         SignInCommand = new RelayCommand(_ => _ = SignInAsync(), _ => !IsBusy && !IsSignedIn);
+        CancelSignInCommand = new RelayCommand(_ => _signInCts?.Cancel(), _ => IsBusy);
         SignOutCommand = new RelayCommand(_ => SignOut(), _ => !IsBusy && IsSignedIn);
         OpenSiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(SiteUrl));
         OpenGitHubCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(GitHubReleaseService.RepoUrl));
@@ -101,11 +109,16 @@ public sealed class AccountPageVm : ViewModelBase
     {
         IsBusy = true;
         Status = "";
+        _signInCts = new System.Threading.CancellationTokenSource();
         try
         {
             var progress = new System.Progress<string>(msg => Status = msg);
-            await AccountSessionService.Default.SignInAsync(SiteUrl, progress, System.Threading.CancellationToken.None);
+            await AccountSessionService.Default.SignInAsync(SiteUrl, progress, _signInCts.Token);
             Status = Loc.Get("Account_SignInSuccess");
+        }
+        catch (OperationCanceledException)
+        {
+            Status = Loc.Get("Account_SignInCanceled");
         }
         catch (Exception ex)
         {
@@ -113,6 +126,8 @@ public sealed class AccountPageVm : ViewModelBase
         }
         finally
         {
+            _signInCts?.Dispose();
+            _signInCts = null;
             IsBusy = false;
             Refresh();
         }

@@ -407,6 +407,8 @@
                         <StackPanel Orientation="Horizontal">
                             <Button Content="{infra:Tr Account_SignInBrowser}" Command="{Binding SignInCommand}"
                                     Style="{StaticResource NPluginPrimaryButton}" Padding="18,6" Margin="0,0,8,0" />
+                            <Button Content="{infra:Tr Common_Cancel}" Command="{Binding CancelSignInCommand}"
+                                    Margin="0,0,8,0" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
                             <Button Content="{infra:Tr Account_SignOut}" Command="{Binding SignOutCommand}"
                                     Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
                             <Button Content="{infra:Tr Account_OpenSite}" Command="{Binding OpenSiteCommand}" Padding="14,6" />

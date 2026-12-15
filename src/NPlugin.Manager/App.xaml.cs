@@ -47,6 +47,14 @@ public partial class App : Application
             return;
         }
 
+        if (isExit)
+        {
+            _mutex.Dispose();
+            _mutex = null;
+            Shutdown();
+            return;
+        }
+
         Paths.EnsureBaseDirs();
         Log.Init(System.IO.Path.Combine(Paths.LogsDir, "manager.log"));
         LocalizationManager.Instance.Initialize(CultureInfo.CurrentUICulture.Name);

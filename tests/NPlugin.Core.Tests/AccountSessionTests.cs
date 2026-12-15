@@ -73,4 +73,37 @@ public class AccountSessionTests : IDisposable
         Assert.Equal("u-42", empty.FullName);
         Assert.Equal("N", empty.Initials);
     }
+
+    [Fact]
+    public void NlibParser_ГостьБезUserВозвращаетNull()
+    {
+        var json = "{\"photoUpload\":true,\"list\":[],\"preview\":false,\"admin\":false,\"client\":\"abc.apps.googleusercontent.com\",\"translation\":true}";
+        var profile = NlibSessionParser.ParseUser(json, out var isAdmin);
+        Assert.Null(profile);
+        Assert.False(isAdmin);
+    }
+
+    [Theory]
+    [InlineData("new", false)]
+    [InlineData("pending", false)]
+    [InlineData("approved", true)]
+    public void NlibParser_ОпределяетВерификациюПоСтатусуNlib(string status, bool expectedVerified)
+    {
+        var json = "{\"admin\":false,\"user\":{\"id\":\"u-7\",\"email\":\"user@nbim.pro\",\"status\":\"" + status + "\"}}";
+        var profile = NlibSessionParser.ParseUser(json, out _);
+        Assert.NotNull(profile);
+        Assert.Equal(expectedVerified, profile.IsVerified);
+        Assert.Equal("user@nbim.pro", profile.Email);
+        Assert.Equal("user@nbim.pro", profile.FullName);
+    }
+
+    [Fact]
+    public void NlibParser_АдминистраторИИмяПрофиля()
+    {
+        var json = "{\"admin\":true,\"user\":{\"id\":\"u-1\",\"email\":\"admin@nbim.pro\",\"name\":\"Игорь Самбист\"}}";
+        var profile = NlibSessionParser.ParseUser(json, out var isAdmin);
+        Assert.True(isAdmin);
+        Assert.True(profile.IsVerified);
+        Assert.Equal("Игорь Самбист", profile.FullName);
+    }
 }

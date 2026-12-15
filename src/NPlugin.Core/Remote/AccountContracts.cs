@@ -8,14 +8,18 @@ public sealed class UserProfile
     public string Id { get; set; } = "";
     public string FirstName { get; set; } = "";
     public string LastName { get; set; } = "";
+    public string DisplayName { get; set; } = "";
     public string Email { get; set; } = "";
     public bool IsVerified { get; set; }
+    public string Status { get; set; } = "";
     public string AvatarUrl { get; set; } = "";
 
     public string FullName
     {
         get
         {
+            if (!string.IsNullOrWhiteSpace(DisplayName))
+                return DisplayName.Trim();
             var name = (FirstName + " " + LastName).Trim();
             return name.Length > 0 ? name : (Email.Length > 0 ? Email : Id);
         }
@@ -39,8 +43,10 @@ public sealed class AccountSession
     public const string DefaultApiBaseUrl = "https://nbim.pro";
 
     public string ApiBaseUrl { get; set; } = DefaultApiBaseUrl;
+    public string AuthKind { get; set; } = "Pkce";
     public string AccessToken { get; set; } = "";
     public string RefreshToken { get; set; } = "";
+    public string SessionCookie { get; set; } = "";
     public DateTime ExpiresAtUtc { get; set; }
     public UserProfile Profile { get; set; } = new UserProfile();
 }

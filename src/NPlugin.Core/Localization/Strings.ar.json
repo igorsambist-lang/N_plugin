@@ -1336,5 +1336,9 @@
   "Account_SignOut": "تسجيل الخروج",
   "Account_OpenSite": "فتح nbim.pro",
   "Account_SignInSuccess": "تم تسجيل الدخول. تمت مزامنة الملف الشخصي مع nbim.pro.",
-  "Account_SignedOut": "تم تسجيل الخروج. ربط الجهاز غير متاح حتى تسجيل الدخول مجددًا."
+  "Account_SignedOut": "تم تسجيل الخروج. ربط الجهاز غير متاح حتى تسجيل الدخول مجددًا.",
+  "Account_SignInCanceled": "تم إلغاء تسجيل الدخول.",
+  "Account_Pending": "قيد المراجعة",
+  "NlibLogin_Title": "N Plugin — تسجيل الدخول إلى nbim.pro",
+  "NlibLogin_Hint": "سجل الدخول إلى nbim.pro عبر زر الملف الشخصي في الزاوية العلوية اليمنى من الموقع. ستغلق هذه النافذة تلقائيًا بعد تسجيل الدخول."
 }

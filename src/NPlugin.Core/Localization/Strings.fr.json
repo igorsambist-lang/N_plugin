@@ -1336,5 +1336,9 @@
   "Account_SignOut": "Se déconnecter",
   "Account_OpenSite": "Ouvrir nbim.pro",
   "Account_SignInSuccess": "Connecté. Profil synchronisé avec nbim.pro.",
-  "Account_SignedOut": "Déconnecté. L'association de l'appareil est indisponible jusqu'à la prochaine connexion."
+  "Account_SignedOut": "Déconnecté. L'association de l'appareil est indisponible jusqu'à la prochaine connexion.",
+  "Account_SignInCanceled": "Connexion annulée.",
+  "Account_Pending": "En attente",
+  "NlibLogin_Title": "N Plugin — Connexion à nbim.pro",
+  "NlibLogin_Hint": "Connectez-vous à nbim.pro via le bouton de profil en haut à droite du site. Cette fenêtre se fermera automatiquement une fois connecté."
 }

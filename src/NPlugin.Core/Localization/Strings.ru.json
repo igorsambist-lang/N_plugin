@@ -1336,5 +1336,9 @@
   "Account_SignOut": "Выйти",
   "Account_OpenSite": "Открыть nbim.pro",
   "Account_SignInSuccess": "Вход выполнен. Данные профиля синхронизированы с nbim.pro.",
-  "Account_SignedOut": "Вы вышли из личного кабинета. Привязка устройства недоступна до следующего входа."
+  "Account_SignedOut": "Вы вышли из личного кабинета. Привязка устройства недоступна до следующего входа.",
+  "Account_SignInCanceled": "Вход отменён.",
+  "Account_Pending": "На рассмотрении",
+  "NlibLogin_Title": "N Plugin — Вход в nbim.pro",
+  "NlibLogin_Hint": "Войдите в аккаунт nbim.pro через кнопку профиля в правом верхнем углу сайта. Окно закроется автоматически после входа."
 }

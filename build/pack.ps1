@@ -75,9 +75,14 @@ $managerDir = Join-Path $root 'dist\manager'
 $managerPayload = Join-Path $managerDir 'payload'
 if (Test-Path $managerDir) { Remove-Item $managerDir -Recurse -Force }
 New-Item -ItemType Directory -Force $managerPayload | Out-Null
-Get-ChildItem (Join-Path $root 'src\NPlugin.Manager\bin\Release\net8.0-windows') -File |
-    Where-Object { $_.Extension -ne '.pdb' } |
+$managerBin = Join-Path $root 'src\NPlugin.Manager\bin\Release\net8.0-windows'
+Get-ChildItem $managerBin -File |
+    Where-Object { $_.Extension -ne '.pdb' -and $_.Extension -ne '.xml' } |
     Copy-Item -Destination $managerDir -Force
+if (Test-Path (Join-Path $managerBin 'runtimes')) {
+    Copy-Item (Join-Path $managerBin 'runtimes') $managerDir -Recurse -Force
+    Get-ChildItem (Join-Path $managerDir 'runtimes') -Recurse -Filter '*.pdb' -ErrorAction SilentlyContinue | Remove-Item -Force
+}
 Copy-Item (Join-Path $ServerDir '*.zip') $managerPayload -Force
 Copy-Item (Join-Path $ServerDir 'manifest.json') $managerPayload -Force
 

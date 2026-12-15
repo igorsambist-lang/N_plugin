@@ -1336,5 +1336,9 @@
   "Account_SignOut": "Cerrar sesión",
   "Account_OpenSite": "Abrir nbim.pro",
   "Account_SignInSuccess": "Sesión iniciada. Perfil sincronizado con nbim.pro.",
-  "Account_SignedOut": "Sesión cerrada. La vinculación del dispositivo no está disponible hasta que vuelvas a iniciar sesión."
+  "Account_SignedOut": "Sesión cerrada. La vinculación del dispositivo no está disponible hasta que vuelvas a iniciar sesión.",
+  "Account_SignInCanceled": "Inicio de sesión cancelado.",
+  "Account_Pending": "En revisión",
+  "NlibLogin_Title": "N Plugin — Iniciar sesión en nbim.pro",
+  "NlibLogin_Hint": "Inicia sesión en nbim.pro con el botón de perfil en la esquina superior derecha del sitio. Esta ventana se cerrará automáticamente al iniciar sesión."
 }

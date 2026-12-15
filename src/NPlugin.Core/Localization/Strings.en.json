@@ -1336,5 +1336,9 @@
   "Account_SignOut": "Sign out",
   "Account_OpenSite": "Open nbim.pro",
   "Account_SignInSuccess": "Signed in. Profile synchronized with nbim.pro.",
-  "Account_SignedOut": "Signed out. Device pairing is unavailable until you sign in again."
+  "Account_SignedOut": "Signed out. Device pairing is unavailable until you sign in again.",
+  "Account_SignInCanceled": "Sign-in canceled.",
+  "Account_Pending": "Pending approval",
+  "NlibLogin_Title": "N Plugin — Sign in to nbim.pro",
+  "NlibLogin_Hint": "Sign in to nbim.pro using the profile button in the top-right corner of the site. This window closes automatically once you are signed in."
 }
