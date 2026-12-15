@@ -43,6 +43,7 @@ public class ParametrizationService
         var differences = 0;
         var errors = 0;
         Transaction transaction = null;
+        using (var scope = new CommandAnalyticsScope("Parametrization.Run"))
         try
         {
             if (!checkOnly)
@@ -134,7 +135,10 @@ public class ParametrizationService
                 }
             }
 
-            transaction?.Commit();
+            if (transaction != null)
+                scope.Transaction(transaction.Commit() == TransactionStatus.Committed);
+            if (errors == 0) scope.Succeed();
+            else if (processed > 0 || differences > 0) scope.PartiallySucceeded();
             vm.SetResults(rows, checkOnly
                 ? $"Проверка завершена: отличий {differences}; ошибок {errors}; время {watch.Elapsed:mm\\:ss}."
                 : $"Готово: записано значений {processed}; ошибок {errors}; время {watch.Elapsed:mm\\:ss}.");

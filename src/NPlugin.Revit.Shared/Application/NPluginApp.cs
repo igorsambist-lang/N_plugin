@@ -27,11 +27,13 @@ public class NPluginApp : IExternalApplication
             RibbonBuilder.Build(application);
         SelfTestTrigger.Start(application);
         ScheduledExportTrigger.Start(application);
+        RevitBridgeHost.Start(new Infrastructure.RevitActionRunner(), application.ControlledApplication);
         return Result.Succeeded;
     }
 
     public Result OnShutdown(UIControlledApplication application)
     {
+        RevitBridgeHost.Stop();
         return Result.Succeeded;
     }
 

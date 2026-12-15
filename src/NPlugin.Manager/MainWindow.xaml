@@ -182,6 +182,159 @@
             </Grid>
         </DataTemplate>
 
+        <!-- Страница «Аналитика» -->
+        <DataTemplate DataType="{x:Type vm:AnalyticsViewModel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <TextBlock Text="{infra:Tr Manager_NavAnalytics}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="{infra:Tr Analytics_Subtitle}" Style="{StaticResource NPluginMutedText}" Margin="0,2,0,12" />
+                </StackPanel>
+
+                <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="160" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Grid.Column="0" ItemsSource="{Binding PeriodOptions}" SelectedItem="{Binding SelectedPeriod}"
+                              FontSize="12" Margin="0,0,10,0" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,6,0">
+                        <Button Content="{infra:Tr Common_Refresh}" Command="{Binding RefreshCommand}" />
+                    </StackPanel>
+                    <Button Grid.Column="3" Content="{infra:Tr Analytics_ExportReport}" Command="{Binding ExportReportCommand}"
+                            Style="{StaticResource NPluginPrimaryButton}" Padding="14,5" />
+                </Grid>
+
+                <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,10">
+                    <Border Style="{StaticResource NPluginCard}" Margin="0,0,8,8" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Analytics_Launches}" Style="{StaticResource NPluginCardTitle}" />
+                            <TextBlock Text="{Binding TotalLaunches}" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource NPluginCard}" Margin="0,0,8,8" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Analytics_ErrorRate}" Style="{StaticResource NPluginCardTitle}" />
+                            <TextBlock Text="{Binding ErrorRateText}" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource NPluginCard}" Margin="0,0,0,8" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Analytics_UniqueModels}" Style="{StaticResource NPluginCardTitle}" />
+                            <TextBlock Text="{Binding UniqueModels}" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource NPluginCard}" Margin="0,0,8,8" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Analytics_CommittedTx}" Style="{StaticResource NPluginCardTitle}" />
+                            <TextBlock Text="{Binding CommittedTransactions}" FontSize="18" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource NPluginCard}" Margin="0,0,8,8" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Analytics_RolledBackTx}" Style="{StaticResource NPluginCardTitle}" />
+                            <TextBlock Text="{Binding RolledBackTransactions}" FontSize="18" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource NPluginCard}" Margin="0,0,0,8" Padding="12,8">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Analytics_Cancellations}" Style="{StaticResource NPluginCardTitle}" />
+                            <TextBlock Text="{Binding Cancellations}" FontSize="18" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <GroupBox Grid.Row="3" Header="{infra:Tr Analytics_ByCommand}" Margin="0,0,0,10">
+                    <DataGrid ItemsSource="{Binding CommandRows}" IsReadOnly="True" AutoGenerateColumns="False"
+                              CanUserAddRows="False" CanUserDeleteRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="{infra:Tr Analytics_ColCommand}" Binding="{Binding Command}" Width="*" />
+                            <DataGridTextColumn Header="{infra:Tr Analytics_Launches}" Binding="{Binding Launches}" Width="70" />
+                            <DataGridTextColumn Header="{infra:Tr Analytics_Errors}" Binding="{Binding FailedLaunches}" Width="70" />
+                            <DataGridTextColumn Header="{infra:Tr Analytics_ErrorRate}" Binding="{Binding ErrorRateText}" Width="90" />
+                            <DataGridTextColumn Header="{infra:Tr Analytics_AvgTime}" Binding="{Binding AvgDurationText}" Width="90" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </GroupBox>
+
+                <StackPanel Grid.Row="4">
+                    <Expander Header="{infra:Tr Analytics_DefinitionsTitle}" FontSize="11.5" Margin="0,0,0,6">
+                        <TextBlock Text="{Binding DefinitionsText}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="4,6,4,4" />
+                    </Expander>
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource NPluginMutedText}" FontSize="11" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Страница «Удалённый экспорт» -->
+        <DataTemplate DataType="{x:Type vm:RemoteExportViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="2,0,6,0">
+                    <TextBlock Text="{infra:Tr Manager_NavRemote}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="{infra:Tr Remote_Subtitle}" Style="{StaticResource NPluginMutedText}" Margin="0,2,0,12" />
+
+                    <GroupBox Header="{infra:Tr Remote_DeviceGroup}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ConnectionStatus}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                            <TextBlock Text="{infra:Tr Remote_DeviceHint}" Style="{StaticResource NPluginHintText}" Margin="0,4,0,8" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="{infra:Tr Remote_PairButton}" Command="{Binding PairCommand}" Margin="0,0,6,0" />
+                                <Button Content="{infra:Tr Remote_ConfirmLocal}" Command="{Binding ConfirmLocalPairCommand}" Margin="0,0,6,0"
+                                        Visibility="{Binding HasPairingCode, Converter={StaticResource BoolToVis}}" />
+                                <Button Content="{infra:Tr Remote_Revoke}" Command="{Binding RevokeCommand}" Style="{StaticResource NPluginGhostButton}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding PairingCode}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
+                                       Margin="0,8,0,0" Visibility="{Binding HasPairingCode, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="{infra:Tr Remote_CatalogGroup}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="{infra:Tr Remote_SelectTemplate}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate}" Margin="0,0,0,8" />
+                            <TextBlock Text="{infra:Tr Remote_AllowedFormats}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding Formats}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Content="{Binding Title}" IsChecked="{Binding IsAllowed}" Margin="0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="{infra:Tr Remote_SaveCatalog}" Command="{Binding SaveCatalogCommand}"
+                                        Style="{StaticResource NPluginPrimaryButton}" Padding="16,5" Margin="0,0,6,0" />
+                                <Button Content="{infra:Tr Remote_DemoJob}" Command="{Binding SubmitDemoJobCommand}" Padding="14,5" />
+                            </StackPanel>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="{infra:Tr Remote_QueueGroup}" Margin="0,0,0,12">
+                        <DataGrid ItemsSource="{Binding Jobs}" IsReadOnly="True" AutoGenerateColumns="False"
+                                  CanUserAddRows="False" CanUserDeleteRows="False" MaxHeight="180">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ID" Binding="{Binding ShortId}" Width="70" />
+                                <DataGridTextColumn Header="{infra:Tr Remote_ColState}" Binding="{Binding State}" Width="120" />
+                                <DataGridTextColumn Header="{infra:Tr Common_Created}" Binding="{Binding CreatedText}" Width="110" />
+                                <DataGridTextColumn Header="{infra:Tr Remote_ColExpires}" Binding="{Binding ExpiresText}" Width="80" />
+                                <DataGridTextColumn Header="{infra:Tr Common_Result}" Binding="{Binding ResultText}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </GroupBox>
+
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="2,0,0,8" />
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
         <!-- Страница «Личный кабинет» (заготовка на будущее) -->
         <DataTemplate DataType="{x:Type vm:AccountPageVm}">
             <StackPanel Margin="2,0,6,0">

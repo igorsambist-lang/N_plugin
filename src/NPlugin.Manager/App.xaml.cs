@@ -77,6 +77,7 @@ public partial class App : Application
 
         Log.Info("N Plugin Manager started.");
         _ = _mainWindow.VM.Updates.CheckAsync();
+        RemoteExportWorker.Default.Start();
 
         if (!StartMinimized)
             ShowMainWindow(IsSetupMode ? "plugins" : null);

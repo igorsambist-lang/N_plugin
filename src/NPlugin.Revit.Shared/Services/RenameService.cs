@@ -33,6 +33,7 @@ public class RenameService
         var targets = Collect(uidoc, settings).ToList();
         var rows = new List<RenameResultRow>();
         var changed = 0;
+        using (var scope = new CommandAnalyticsScope("Rename.Replace"))
         using (var tx = new Transaction(doc, "N Plugin — переименовать"))
         {
             tx.Start();
@@ -63,7 +64,8 @@ public class RenameService
                 }
                 rows.Add(row);
             }
-            tx.Commit();
+            scope.Transaction(tx.Commit() == TransactionStatus.Committed);
+            scope.Succeed();
         }
         vm.SetResults(rows, $"Готово: переименовано {changed}; обработано {rows.Count}.");
     }

@@ -14,6 +14,7 @@ public static class ModelExportPackage
     {
         public int Links { get; set; }
         public int Missing { get; set; }
+        public List<string> Files { get; } = new List<string>();
     }
 
     public static Summary Export(string sourcePath, string outputDir, string outputName)
@@ -47,6 +48,7 @@ public static class ModelExportPackage
 
         File.Copy(fullSource, destination, true);
         copied[fullSource] = destination;
+        summary.Files.Add(destination);
         var data = TransmissionData.ReadTransmissionData(ToModelPath(fullSource));
         if (data == null)
             return;
@@ -83,6 +85,7 @@ public static class ModelExportPackage
                         {
                             File.Copy(linkSource, linkDestination, true);
                             copied[linkSource] = linkDestination;
+                            summary.Files.Add(linkDestination);
                         }
                     }
 

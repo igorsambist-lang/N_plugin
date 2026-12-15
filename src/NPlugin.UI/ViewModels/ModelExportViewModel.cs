@@ -149,9 +149,18 @@ public class ModelExportSettings
     public List<ModelExportProjectSettings> Projects { get; set; } = new List<ModelExportProjectSettings>();
 }
 
+public class ExportSummaryRow
+{
+    public string Model { get; set; }
+    public string Format { get; set; }
+    public string Outcome { get; set; }
+    public string Reason { get; set; }
+}
+
 public class ModelExportProjectSettings
 {
     public string Id { get; set; }
+    public int TemplateVersion { get; set; } = 1;
     public string Name { get; set; }
     public string OutputDir { get; set; }
     public bool IsScheduled { get; set; }
@@ -210,11 +219,21 @@ public class ModelExportViewModel : ViewModelBase
     public bool Busy
     {
         get => _busy;
-        set => SetProperty(ref _busy, value);
+        set
+        {
+            if (SetProperty(ref _busy, value))
+            {
+                CancelCommand.RaiseCanExecuteChanged();
+                ExportCommand.RaiseCanExecuteChanged();
+            }
+        }
     }
+
+    public ObservableCollection<ExportSummaryRow> SummaryItems { get; } = new ObservableCollection<ExportSummaryRow>();
 
     public event Action<ModelExportSettings> ExportRequested;
     public event Action<ModelRow> LoadViewsRequested;
+    public event Action CancelRequested;
 
     public RelayCommand AddProjectCommand { get; }
     public RelayCommand RemoveProjectCommand { get; }
@@ -227,6 +246,7 @@ public class ModelExportViewModel : ViewModelBase
     public RelayCommand ImportSettingsCommand { get; }
     public RelayCommand ExportSettingsCommand { get; }
     public RelayCommand ExportCommand { get; }
+    public RelayCommand CancelCommand { get; }
 
     public ModelExportViewModel()
     {
@@ -244,6 +264,7 @@ public class ModelExportViewModel : ViewModelBase
         ImportSettingsCommand = new RelayCommand(_ => ImportSettings(), _ => !Busy);
         ExportSettingsCommand = new RelayCommand(_ => ExportSettings(), _ => !Busy && Projects.Count > 0);
         ExportCommand = new RelayCommand(_ => ExportRequested?.Invoke(CaptureSettings()), _ => CanExport());
+        CancelCommand = new RelayCommand(_ => CancelRequested?.Invoke(), _ => Busy);
         AddProject();
     }
 
@@ -382,6 +403,13 @@ public class ModelExportViewModel : ViewModelBase
             .FirstOrDefault(m => string.Equals(m.Path, path, StringComparison.OrdinalIgnoreCase));
         if (model != null)
             model.Status = status;
+    }
+
+    public void SetSummary(IEnumerable<ExportSummaryRow> rows)
+    {
+        SummaryItems.Clear();
+        foreach (var row in rows ?? Enumerable.Empty<ExportSummaryRow>())
+            SummaryItems.Add(row);
     }
 
     public void SetAvailableViews(ModelRow model, IEnumerable<string> views)

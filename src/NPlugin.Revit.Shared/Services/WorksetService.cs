@@ -118,6 +118,7 @@ public class WorksetService
             return;
 
         vm.Busy = true;
+        using (var scope = new CommandAnalyticsScope("Worksets.Create"))
         try
         {
             var results = new List<WorksetResultRow>();
@@ -202,6 +203,7 @@ public class WorksetService
                     }
 
                     var status = tx.Commit();
+                    scope.Transaction(status == TransactionStatus.Committed);
                     if (status != TransactionStatus.Committed)
                     {
                         foreach (var name in candidates)
@@ -235,6 +237,8 @@ public class WorksetService
             var summary = Loc.Format("Worksets_CreateSummary", createdCount, skippedExisting, invalidOrFailed);
             var hint = BuildHint(createdCount, needsSync, hasForeignOwner, invalidOrFailed);
             vm.SetResults(results, summary, hint);
+            if (invalidOrFailed == 0) scope.Succeed();
+            else if (createdCount > 0 || skippedExisting > 0) scope.PartiallySucceeded();
         }
         finally
         {

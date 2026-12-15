@@ -407,6 +407,8 @@ public sealed class ManagerMainViewModel : ViewModelBase
     {
         new NavItemVm("plugins", "Manager_NavPlugins", "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"),
         new NavItemVm("updates", "Manager_NavUpdates", "M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3M4 4v4h4M20 20v-4h-4"),
+        new NavItemVm("analytics", "Manager_NavAnalytics", "M4 20v-9M10 20V4M16 20v-6M2 20h20"),
+        new NavItemVm("remote", "Manager_NavRemote", "M6 18a4 4 0 0 1 0-8 5.5 5.5 0 0 1 10.6-1.5A3.8 3.8 0 0 1 18 18H6ZM12 12v7M9 15l3-3 3 3"),
         new NavItemVm("account", "Manager_NavAccount", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.6-6 8-6s8 2 8 6"),
     };
 
@@ -430,6 +432,8 @@ public sealed class ManagerMainViewModel : ViewModelBase
     public ObservableCollection<RevitVersionRowVm> RevitRows { get; } = new ObservableCollection<RevitVersionRowVm>();
 
     public UpdatesViewModel Updates { get; }
+    public AnalyticsViewModel AnalyticsPage { get; }
+    public RemoteExportViewModel RemotePage { get; }
     public AccountPageVm AccountPage { get; }
 
     public NavItemVm SelectedNav
@@ -449,6 +453,8 @@ public sealed class ManagerMainViewModel : ViewModelBase
             switch (SelectedNav?.Key)
             {
                 case "updates": return Updates;
+                case "analytics": return AnalyticsPage;
+                case "remote": return RemotePage;
                 case "account": return AccountPage;
                 default: return this;
             }
@@ -478,6 +484,8 @@ public sealed class ManagerMainViewModel : ViewModelBase
     public ManagerMainViewModel()
     {
         AccountPage = new AccountPageVm();
+        AnalyticsPage = new AnalyticsViewModel();
+        RemotePage = new RemoteExportViewModel();
         Updates = new UpdatesViewModel(this);
 
         foreach (var status in RevitVersionDetector.DetectAll())
@@ -554,6 +562,8 @@ public sealed class ManagerMainViewModel : ViewModelBase
         foreach (var row in RevitRows)
             row.RefreshTexts();
         AccountPage.Refresh();
+        AnalyticsPage.RefreshTexts();
+        RemotePage.RefreshTexts();
         RebuildLanguageOptions();
         OnPropertyChanged(nameof(LanguageLabel));
         OnPropertyChanged(nameof(LocalVersionText));

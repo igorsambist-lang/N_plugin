@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NPlugin.Core;
+using NPlugin.Core.Analytics;
+using NPlugin.Core.Exporting;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
@@ -14,7 +18,9 @@ namespace NPlugin.Services;
 
 public class ModelExportService
 {
+    private const string AnalyticsCommand = "ModelExport";
     private readonly RevitActionRunner _runner;
+    private CancellationTokenSource _activeCancellation;
 
     public ModelExportService(RevitActionRunner runner)
     {
@@ -23,15 +29,21 @@ public class ModelExportService
 
     public void Attach(ModelExportViewModel vm)
     {
-        vm.ExportRequested += settings => _runner.Run(ui => ExportAll(ui, settings, vm));
+        vm.ExportRequested += settings =>
+        {
+            _activeCancellation = new CancellationTokenSource();
+            _runner.Run(ui => ExportAll(ui, settings, vm, _activeCancellation.Token));
+        };
+        vm.CancelRequested += () => _activeCancellation?.Cancel();
         vm.LoadViewsRequested += model => _runner.Run(ui => LoadViews(ui, model, vm));
     }
 
-    private static void ExportAll(UIApplication ui, ModelExportSettings settings, ModelExportViewModel vm)
+    private void ExportAll(UIApplication ui, ModelExportSettings settings, ModelExportViewModel vm, CancellationToken cancellationToken)
     {
         vm.Busy = true;
+        var summaryRows = new List<ExportSummaryRow>();
         var scheduled = 0;
-        var failed = 0;
+        var scheduleFailed = 0;
         try
         {
             foreach (var project in settings.Projects.Where(p => p.Models.Count > 0))
@@ -48,17 +60,41 @@ public class ModelExportService
                     }
                     catch (Exception ex)
                     {
-                        failed++;
+                        scheduleFailed++;
                         if (projectVm != null)
                             projectVm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
                     }
                     continue;
                 }
 
-                failed += ExportProject(ui, project, vm.UpdateModelStatus);
+                var request = ModelExportJobAdapter.FromProject(project, ExportJobSource.Manual);
+                var result = ExecuteJob(ui, request, item =>
+                {
+                    vm.UpdateModelStatus(project.Id, item.ModelPath, FormatItemStatus(item));
+                    summaryRows.Add(new ExportSummaryRow
+                    {
+                        Model = Path.GetFileName(item.ModelPath),
+                        Format = item.Format,
+                        Outcome = item.Outcome.ToString(),
+                        Reason = item.Outcome == ExportItemOutcome.Succeeded ? item.ErrorMessage : $"[{item.ErrorCode}] {item.ErrorMessage}",
+                    });
+                }, cancellationToken);
+
+                if (projectVm != null)
+                {
+                    projectVm.Status = Loc.Format("Export_RunSummary",
+                        result.SucceededCount, result.FailedCount, result.SkippedCount, result.CanceledCount);
+                }
             }
 
-            vm.Status = Loc.Format("Export_ScheduledDone", scheduled, failed);
+            vm.SetSummary(summaryRows);
+            vm.Status = summaryRows.Count == 0
+                ? Loc.Format("Export_ScheduledDone", scheduled, scheduleFailed)
+                : Loc.Format("Export_RunSummary",
+                    summaryRows.Count(r => r.Outcome == "Succeeded"),
+                    summaryRows.Count(r => r.Outcome == "Failed"),
+                    summaryRows.Count(r => r.Outcome == "Skipped"),
+                    summaryRows.Count(r => r.Outcome == "Canceled"));
         }
         finally
         {
@@ -69,38 +105,179 @@ public class ModelExportService
     public static int ExportProject(UIApplication ui, ModelExportProjectSettings project,
         Action<string, string, string> statusChanged = null)
     {
-        if (string.IsNullOrWhiteSpace(project.OutputDir))
-            throw new InvalidOperationException(Loc.Get("Export_OutputDirMissing"));
-        if (!IsServerPath(project.OutputDir))
-            Directory.CreateDirectory(project.OutputDir);
-
-        var failed = 0;
-        foreach (var model in project.Models)
-        {
-            statusChanged?.Invoke(project.Id, model.Path, Loc.Get("Status_Processing"));
-            try
-            {
-                var result = ExportModel(ui, model, project.OutputDir);
-                statusChanged?.Invoke(project.Id, model.Path, result);
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                statusChanged?.Invoke(project.Id, model.Path, Loc.Get("Common_ErrorPrefix") + ex.Message);
-                Log.Error(Loc.Get("Export_ModelPrefix") + model.Path + ": " + ex);
-            }
-        }
-        return failed;
+        var request = ModelExportJobAdapter.FromProject(project, ExportJobSource.Scheduled);
+        var result = ExecuteJob(ui, request, item => statusChanged?.Invoke(project.Id, item.ModelPath, FormatItemStatus(item)));
+        return result.FailedCount + result.CanceledCount;
     }
 
-    private static string ExportModel(UIApplication ui, ModelExportModelSettings model, string outputDir)
+    /// <summary>
+    /// Выполняет явное задание экспорта в контексте Revit (UI-поток / ExternalEvent).
+    /// Возвращает исход по каждой модели и формату и пишет события в локальную аналитику.
+    /// </summary>
+    public static ExportRunResult ExecuteJob(
+        UIApplication ui,
+        ExportJobRequest request,
+        Action<ExportItemResult> itemCompleted = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null)
+            throw new ArgumentNullException(nameof(request));
+
+        var analytics = AnalyticsStore.Default;
+        var watch = Stopwatch.StartNew();
+        var result = new ExportRunResult
+        {
+            JobId = request.JobId,
+            TemplateId = request.TemplateId,
+            TemplateVersion = request.TemplateVersion,
+            Source = request.Source,
+            StartedAtUtc = DateTime.UtcNow,
+        };
+
+        analytics.CommandStarted(AnalyticsCommand, request.JobId);
+        try
+        {
+            PrepareOutputDirectory(request.OutputDir);
+            foreach (var model in request.Models ?? new List<ExportJobModel>())
+            {
+                var formats = model.Formats != null && model.Formats.Count > 0
+                    ? model.Formats
+                    : new List<string> { ModelExportFormats.RvtDetached };
+
+                foreach (var format in formats)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        var skipped = new ExportItemResult
+                        {
+                            ModelId = string.IsNullOrEmpty(model.ModelId) ? ModelIdentity.HashPath(model.Path) : model.ModelId,
+                            ModelPath = model.Path,
+                            Format = format,
+                            Outcome = ExportItemOutcome.Skipped,
+                            ErrorCode = ExportErrorCode.Canceled,
+                            ErrorMessage = Loc.Get("Export_SkippedCanceled"),
+                        };
+                        result.Items.Add(skipped);
+                        itemCompleted?.Invoke(skipped);
+                        continue;
+                    }
+
+                    var item = ExecuteSingle(ui, model, format, request.OutputDir, cancellationToken);
+                    result.Items.Add(item);
+                    analytics.ModelProcessed(AnalyticsCommand, request.JobId, item.ModelId, format,
+                        item.Outcome.ToString(), item.ErrorCode.ToString(), item.DurationMs);
+                    itemCompleted?.Invoke(item);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            var code = ExportErrorClassifier.Classify(ex);
+            Log.Error($"Export job {request.JobId} failed: {ex}");
+            foreach (var model in request.Models ?? new List<ExportJobModel>())
+            {
+                var formats = model.Formats != null && model.Formats.Count > 0
+                    ? model.Formats
+                    : new List<string> { ModelExportFormats.RvtDetached };
+                foreach (var format in formats)
+                {
+                    if (result.Items.Any(i => i.ModelPath == model.Path && i.Format == format))
+                        continue;
+                    var failedItem = new ExportItemResult
+                    {
+                        ModelId = string.IsNullOrEmpty(model.ModelId) ? ModelIdentity.HashPath(model.Path) : model.ModelId,
+                        ModelPath = model.Path,
+                        Format = format,
+                        Outcome = ExportItemOutcome.Failed,
+                        ErrorCode = code,
+                        ErrorMessage = ex.Message,
+                    };
+                    result.Items.Add(failedItem);
+                    analytics.ModelProcessed(AnalyticsCommand, request.JobId, failedItem.ModelId, format,
+                        failedItem.Outcome.ToString(), code.ToString(), 0);
+                    itemCompleted?.Invoke(failedItem);
+                }
+            }
+        }
+
+        result.FinishedAtUtc = DateTime.UtcNow;
+        result.Status = result.ComputeStatus();
+        if (result.Status == ExportRunStatus.Canceled)
+            analytics.Canceled(AnalyticsCommand, request.JobId);
+        analytics.CommandFinished(AnalyticsCommand, request.JobId, result.Status.ToString(),
+            result.Status == ExportRunStatus.Succeeded ? "None" : result.Items.FirstOrDefault(i => i.ErrorCode != ExportErrorCode.None)?.ErrorCode.ToString() ?? "None",
+            watch.ElapsedMilliseconds);
+        return result;
+    }
+
+    private static ExportItemResult ExecuteSingle(UIApplication ui, ExportJobModel model, string format, string outputDir, CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        var item = new ExportItemResult
+        {
+            ModelId = string.IsNullOrEmpty(model.ModelId) ? ModelIdentity.HashPath(model.Path) : model.ModelId,
+            ModelPath = model.Path,
+            Format = format,
+        };
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (message, files) = ExportModel(ui, model, format, outputDir, item.ModelId);
+            item.Outcome = ExportItemOutcome.Succeeded;
+            item.ErrorCode = ExportErrorCode.None;
+            item.ErrorMessage = message;
+            item.OutputFiles = files;
+        }
+        catch (OperationCanceledException)
+        {
+            item.Outcome = ExportItemOutcome.Canceled;
+            item.ErrorCode = ExportErrorCode.Canceled;
+            item.ErrorMessage = Loc.Get("Common_Canceled");
+        }
+        catch (Exception ex)
+        {
+            item.Outcome = ExportItemOutcome.Failed;
+            item.ErrorCode = ExportErrorClassifier.Classify(ex);
+            item.ErrorMessage = ex.Message;
+            Log.Error(Loc.Get("Export_ModelPrefix") + model.Path + " [" + format + "]: " + ex);
+        }
+
+        item.DurationMs = watch.ElapsedMilliseconds;
+        return item;
+    }
+
+    private static void PrepareOutputDirectory(string outputDir)
+    {
+        if (string.IsNullOrWhiteSpace(outputDir))
+            throw new InvalidOperationException(Loc.Get("Export_OutputDirMissing"));
+        if (!IsServerPath(outputDir))
+            Directory.CreateDirectory(outputDir);
+    }
+
+    private static string FormatItemStatus(ExportItemResult item)
+    {
+        switch (item.Outcome)
+        {
+            case ExportItemOutcome.Succeeded:
+                return item.ErrorMessage;
+            case ExportItemOutcome.Skipped:
+                return Loc.Get("Export_SkippedPrefix") + item.ErrorMessage;
+            case ExportItemOutcome.Canceled:
+                return Loc.Get("Common_Canceled");
+            default:
+                return $"[{item.ErrorCode}] {item.ErrorMessage}";
+        }
+    }
+
+    private static (string message, List<string> files) ExportModel(UIApplication ui, ExportJobModel model, string format, string outputDir, string runId)
     {
         if (string.IsNullOrWhiteSpace(model.Path))
             throw new InvalidOperationException(Loc.Get("Export_ModelPathMissing"));
         if (model.Path.IndexOf("://", StringComparison.Ordinal) < 0 && !File.Exists(model.Path))
             throw new FileNotFoundException(Loc.Get("Error_FileNotFound"), model.Path);
 
-        var format = string.IsNullOrWhiteSpace(model.Format) ? ModelExportFormats.RvtDetached : model.Format;
+        format = string.IsNullOrWhiteSpace(format) ? ModelExportFormats.RvtDetached : format;
         var outputName = FileNameTemplate.Sanitize(string.IsNullOrWhiteSpace(model.OutputName)
             ? Path.GetFileNameWithoutExtension(model.Path)
             : model.OutputName);
@@ -109,7 +286,7 @@ public class ModelExportService
         if (format == ModelExportFormats.RvtPackage)
         {
             var summary = ModelExportPackage.Export(model.Path, outputDir, outputName);
-            return Loc.Format("Export_DoneRvtPackage", summary.Links, summary.Missing);
+            return (Loc.Format("Export_DoneRvtPackage", summary.Links, summary.Missing), summary.Files);
         }
 
         if (IsRvt(format) && FindOpenDocument(ui, model.Path) != null)
@@ -125,24 +302,26 @@ public class ModelExportService
                 case ModelExportFormats.RvtAudit:
                 case ModelExportFormats.RvtCleanup:
                     if (format == ModelExportFormats.RvtCleanup)
-                        Cleanup(doc);
+                        Cleanup(doc, runId);
                     var target = CombineOutputPath(outputDir, outputName + ".rvt");
                     SaveRvt(doc, target, format == ModelExportFormats.RvtCentral);
+                    var files = new List<string> { target };
                     if (format == ModelExportFormats.RvtAudit)
                     {
                         var report = Path.Combine(outputDir, outputName + "_проверка.xlsx");
                         ModelExportReport.Write(doc, model.Path, report);
-                        return Loc.Get("Export_DoneRvtAudit");
+                        files.Add(report);
+                        return (Loc.Get("Export_DoneRvtAudit"), files);
                     }
-                    return format == ModelExportFormats.RvtCleanup ? Loc.Get("Export_DoneRvtCleanup") : Loc.Get("Export_DoneRvt");
+                    return (format == ModelExportFormats.RvtCleanup ? Loc.Get("Export_DoneRvtCleanup") : Loc.Get("Export_DoneRvt"), files);
                 case ModelExportFormats.Nwc:
-                    var nwcCount = ExportNwc(doc, model, outputDir, outputName);
-                    return Loc.Format("Export_DoneNwc", nwcCount);
+                    var nwc = ExportNwc(doc, model, outputDir, outputName);
+                    return (Loc.Format("Export_DoneNwc", nwc.count), nwc.files);
                 case ModelExportFormats.Ifc:
-                    var ifcCount = ExportIfc(doc, model, outputDir, outputName);
-                    return Loc.Format("Export_DoneIfc", ifcCount);
+                    var ifc = ExportIfc(doc, model, outputDir, outputName);
+                    return (Loc.Format("Export_DoneIfc", ifc.count), ifc.files);
                 default:
-                    throw new InvalidOperationException(Loc.Get("Export_UnknownFormat") + format);
+                    throw new InvalidDataException(Loc.Get("Export_UnknownFormat") + format);
             }
         }
     }
@@ -212,9 +391,10 @@ public class ModelExportService
         }
     }
 
-    private static int ExportNwc(Document doc, ModelExportModelSettings model, string outputDir, string outputName)
+    private static (int count, List<string> files) ExportNwc(Document doc, ExportJobModel model, string outputDir, string outputName)
     {
         var exports = ViewExports(doc, model, outputName, true);
+        var files = new List<string>();
         foreach (var export in exports)
         {
             var options = new NavisworksExportOptions
@@ -235,13 +415,15 @@ public class ModelExportService
                 doc.Export(stage, export.OutputName, options);
                 return true;
             }, Loc.Get("Error_NwcNotCreated"));
+            files.Add(Path.Combine(outputDir, export.OutputName + ".nwc"));
         }
-        return exports.Count;
+        return (exports.Count, files);
     }
 
-    private static int ExportIfc(Document doc, ModelExportModelSettings model, string outputDir, string outputName)
+    private static (int count, List<string> files) ExportIfc(Document doc, ExportJobModel model, string outputDir, string outputName)
     {
         var exports = ViewExports(doc, model, outputName, false);
+        var files = new List<string>();
         foreach (var export in exports)
         {
             var options = new IFCExportOptions
@@ -272,13 +454,15 @@ public class ModelExportService
                         rollbackStatus = tx.RollBack();
                     }
 
+                    AnalyticsStore.Default.Transaction(AnalyticsCommand, outputName, rollbackStatus == TransactionStatus.RolledBack);
                     if (rollbackStatus != TransactionStatus.RolledBack)
                         throw new InvalidOperationException(error);
                     return exported;
                 }
             }, Loc.Get("Error_IfcNotCreated"));
+            files.Add(Path.Combine(outputDir, export.OutputName + ".ifc"));
         }
-        return exports.Count;
+        return (exports.Count, files);
     }
 
     private class ViewExport
@@ -287,13 +471,13 @@ public class ModelExportService
         public string OutputName;
     }
 
-    private static List<ViewExport> ViewExports(Document doc, ModelExportModelSettings model,
+    private static List<ViewExport> ViewExports(Document doc, ExportJobModel model,
         string outputName, bool requireView)
     {
         var views = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
             .Where(v => !v.IsTemplate).ToList();
         var result = new List<ViewExport>();
-        foreach (var configured in model.Views ?? new List<ModelExportViewSettings>())
+        foreach (var configured in model.Views ?? new List<ExportJobView>())
         {
             var view = views.FirstOrDefault(v => string.Equals(v.Name, configured.ViewName, StringComparison.OrdinalIgnoreCase));
             if (view == null)
@@ -317,7 +501,7 @@ public class ModelExportService
         return result;
     }
 
-    private static void Cleanup(Document doc)
+    private static void Cleanup(Document doc, string runId)
     {
         var viewsOnSheets = new HashSet<long>(new FilteredElementCollector(doc).OfClass(typeof(Viewport)).Cast<Viewport>()
             .Select(v => Ids.GetValue(v.ViewId)));
@@ -343,7 +527,8 @@ public class ModelExportService
             }
             DeleteBatch(doc, unusedSpaces);
             DeleteBatch(doc, unusedSymbols);
-            tx.Commit();
+            var status = tx.Commit();
+            AnalyticsStore.Default.Transaction(AnalyticsCommand, runId, status == TransactionStatus.Committed);
         }
     }
 

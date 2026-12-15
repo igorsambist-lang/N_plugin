@@ -2,15 +2,17 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:infrastructure="clr-namespace:NPlugin.UI.Infrastructure"
-        Title="{infrastructure:Tr Title_ModelExport}" Width="1200" Height="740" MinWidth="980" MinHeight="600"
+        Title="{infrastructure:Tr Title_ModelExport}" Width="1200" Height="780" MinWidth="980" MinHeight="640"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
     <infrastructure:NPluginWindow.Resources>
         <infrastructure:BoolInvertConverter x:Key="BooleanNegationConverter" />
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
     </infrastructure:NPluginWindow.Resources>
     <Grid Margin="14,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -146,8 +148,23 @@
             </TabControl.ContentTemplate>
         </TabControl>
 
-        <TextBlock Grid.Row="2" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="0,10,0,8" />
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+        <GroupBox Grid.Row="2" Header="{infrastructure:Tr Export_SummaryGroup}" Margin="0,10,0,8" MaxHeight="170">
+            <DataGrid ItemsSource="{Binding SummaryItems}" IsReadOnly="True" AutoGenerateColumns="False"
+                      CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{infrastructure:Tr ModelExport_FileOrRsn}" Binding="{Binding Model}" Width="1.2*" />
+                    <DataGridTextColumn Header="{infrastructure:Tr Common_Format}" Binding="{Binding Format}" Width="100" />
+                    <DataGridTextColumn Header="{infrastructure:Tr Common_Result}" Binding="{Binding Outcome}" Width="130" />
+                    <DataGridTextColumn Header="{infrastructure:Tr Export_ReasonColumn}" Binding="{Binding Reason}" Width="2.5*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </GroupBox>
+
+        <TextBlock Grid.Row="3" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="0,0,0,8" />
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="{infrastructure:Tr Common_Cancel}" Command="{Binding CancelCommand}" Margin="0,0,8,0"
+                    Style="{StaticResource NPluginGhostButton}"
+                    Visibility="{Binding Busy, Converter={StaticResource BoolToVis}}" />
             <Button Content="{infrastructure:Tr ModelExport_Publish}" Command="{Binding ExportCommand}" Padding="22,6" IsDefault="True" />
         </StackPanel>
     </Grid>
