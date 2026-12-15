@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
 using NPlugin.Core.Naming;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
@@ -43,42 +44,78 @@ public class SheetCopyService
     {
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null) return;
-        var created = 0;
+        var createdSheets = new List<ElementId>();
         var errors = new List<string>();
         var viewNames = ViewUtils.GetViewNames(doc);
-        using (var tx = new Transaction(doc, "N Plugin — копирование листов"))
+
+        EventHandler<DialogBoxShowingEventArgs> dialogGuard = (s, e) =>
         {
-            tx.Start();
-            foreach (var id in settings.SheetIds)
+            if (e is TaskDialogShowingEventArgs taskDialog)
             {
-                var sheet = doc.GetElement(Ids.Of(id)) as ViewSheet;
-                if (sheet == null) continue;
-                for (var index = 1; index <= settings.Copies; index++)
+                NPlugin.Core.Log.Warn("SheetCopy suppressed Revit dialog: " + taskDialog.Message);
+                taskDialog.OverrideResult((int)TaskDialogResult.Cancel);
+            }
+            else
+            {
+                e.OverrideResult(0);
+            }
+        };
+
+        ui.DialogBoxShowing += dialogGuard;
+        try
+        {
+            using (var tx = new Transaction(doc, "N Plugin — копирование листов"))
+            {
+                tx.Start();
+                foreach (var id in settings.SheetIds)
                 {
-                    using (var sub = new SubTransaction(doc))
+                    var sheet = doc.GetElement(Ids.Of(id)) as ViewSheet;
+                    if (sheet == null) continue;
+                    for (var index = 1; index <= settings.Copies; index++)
                     {
-                        sub.Start();
-                        try
+                        using (var sub = new SubTransaction(doc))
                         {
-                            CopySheet(doc, sheet, index, settings, viewNames);
-                            sub.Commit();
-                            created++;
-                        }
-                        catch (Exception ex)
-                        {
-                            if (sub.HasStarted()) sub.RollBack();
-                            errors.Add(sheet.SheetNumber + ": " + ex.Message);
+                            sub.Start();
+                            try
+                            {
+                                var newSheetId = CopySheet(doc, sheet, index, settings, viewNames);
+                                if (sub.Commit() == TransactionStatus.Committed)
+                                    createdSheets.Add(newSheetId);
+                                else
+                                    errors.Add(sheet.SheetNumber + ": подтранзакция копирования не зафиксирована.");
+                            }
+                            catch (Exception ex)
+                            {
+                                if (sub.HasStarted()) sub.RollBack();
+                                errors.Add(sheet.SheetNumber + ": " + ex.Message);
+                            }
                         }
                     }
                 }
+
+                var commitStatus = tx.Commit();
+                if (commitStatus != TransactionStatus.Committed)
+                {
+                    errors.Add("Общая транзакция копирования листов отменена Revit (" + commitStatus + ").");
+                    createdSheets.Clear();
+                }
             }
-            tx.Commit();
         }
-        vm.Status = $"Создано листов: {created}." + (errors.Count > 0 ? " " + string.Join("; ", errors.Take(4)) : "");
+        finally
+        {
+            ui.DialogBoxShowing -= dialogGuard;
+        }
+
+        // Сверяем счётчик с реально существующими листами в модели после фиксации транзакции.
+        var actualCreated = createdSheets.Count(sheetId => doc.GetElement(sheetId) is ViewSheet);
+        if (createdSheets.Count > 0 && actualCreated == 0)
+            errors.Add("Revit откатил создание листов при завершении операции.");
+
+        vm.Status = $"Создано листов: {actualCreated}." + (errors.Count > 0 ? " " + string.Join("; ", errors.Take(4)) : "");
         Load(ui, vm);
     }
 
-    private static void CopySheet(Document doc, ViewSheet source, int index, SheetCopySettings settings, HashSet<string> viewNames)
+    private static ElementId CopySheet(Document doc, ViewSheet source, int index, SheetCopySettings settings, HashSet<string> viewNames)
     {
         var titleBlock = new FilteredElementCollector(doc, source.Id).OfCategory(BuiltInCategory.OST_TitleBlocks)
             .WhereElementIsNotElementType().FirstOrDefault()?.GetTypeId() ?? ElementId.InvalidElementId;
@@ -138,15 +175,25 @@ public class SheetCopyService
             {
                 var schedule = doc.GetElement(oldInstance.ScheduleId) as ViewSchedule;
                 if (schedule == null) continue;
+
+                var alreadyOnOtherSheet = new FilteredElementCollector(doc).OfClass(typeof(ScheduleSheetInstance))
+                    .Cast<ScheduleSheetInstance>()
+                    .Any(s => s.ScheduleId == schedule.Id && s.OwnerViewId != sheet.Id && s.Id != oldInstance.Id);
+
                 ElementId scheduleId;
                 if (!settings.DuplicateSchedules)
                 {
+                    if (alreadyOnOtherSheet && !CanPlaceScheduleOnMultipleSheets(schedule))
+                        throw new InvalidOperationException(
+                            $"Спецификация «{schedule.Name}» (ведомость листов/видов, ключевая или ревизионная) уже размещена на листе и не поддерживает повторное размещение. Включите «Дублировать спецификации».");
                     scheduleId = schedule.Id;
                 }
                 else
                 {
                     if (!schedule.CanViewBeDuplicated(ViewDuplicateOption.Duplicate))
-                        throw new InvalidOperationException($"Спецификация «{schedule.Name}» не поддерживает дублирование.");
+                        throw new InvalidOperationException(
+                            $"Спецификация «{schedule.Name}» не поддерживает дублирование в Revit (ведомости листов/видов и ключевые спецификации дублируются только вручную).");
+
                     scheduleId = schedule.Duplicate(ViewDuplicateOption.Duplicate);
                     var copy = scheduleId == null || scheduleId == ElementId.InvalidElementId ? null : doc.GetElement(scheduleId) as ViewSchedule;
                     if (copy == null || copy.Id == schedule.Id)
@@ -166,6 +213,28 @@ public class SheetCopyService
             if (notes.Count > 0)
                 ElementTransformUtils.CopyElements(source, notes, sheet, Autodesk.Revit.DB.Transform.CreateTranslation(XYZ.Zero), new CopyPasteOptions());
         }
+
+        return sheet.Id;
+    }
+
+    private static bool CanPlaceScheduleOnMultipleSheets(ViewSchedule schedule)
+    {
+        if (schedule.IsTitleblockRevisionSchedule)
+            return false;
+
+        var definition = schedule.Definition;
+        if (definition == null)
+            return true;
+        if (definition.IsKeySchedule)
+            return false;
+
+        // Ведомость листов не имеет категории модели; ведомость видов относится к OST_Views.
+        if (definition.CategoryId == null || definition.CategoryId == ElementId.InvalidElementId)
+            return false;
+        if (Ids.GetValue(definition.CategoryId) == (long)BuiltInCategory.OST_Views)
+            return false;
+
+        return true;
     }
 
     private static string Transform(string source, string find, string replacement, int index, string defaultSuffix)
@@ -183,10 +252,10 @@ public class SheetCopyService
         foreach (Parameter sourceParameter in source.Parameters)
         {
             if (sourceParameter.IsReadOnly || !sourceParameter.HasValue) continue;
-            var targetParameter = target.get_Parameter(sourceParameter.Definition);
-            if (targetParameter == null || targetParameter.IsReadOnly) continue;
             try
             {
+                var targetParameter = target.get_Parameter(sourceParameter.Definition);
+                if (targetParameter == null || targetParameter.IsReadOnly) continue;
                 switch (sourceParameter.StorageType)
                 {
                     case StorageType.Double: targetParameter.Set(sourceParameter.AsDouble()); break;

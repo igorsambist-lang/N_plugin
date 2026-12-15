@@ -96,6 +96,8 @@ public class ScheduleExportService
         var row = 1;
         var headerRows = 0;
         var maxColumns = 1;
+        List<ScheduleField> visibleFields = null;
+        List<Element> scheduledElements = null;
         foreach (var sectionType in new[] { SectionType.Header, SectionType.Body, SectionType.Summary, SectionType.Footer })
         {
             var section = table.GetSectionData(sectionType);
@@ -104,7 +106,6 @@ public class ScheduleExportService
             try { if (section.IsDataOutOfDate()) section.RefreshData(); } catch { }
             maxColumns = Math.Max(maxColumns, section.NumberOfColumns);
             var merged = new HashSet<string>();
-            var mergedLookup = new Dictionary<string, TableMergedCell>();
             for (var r = 0; r < section.NumberOfRows; r++)
             {
                 for (var c = 0; c < section.NumberOfColumns; c++)
@@ -121,11 +122,21 @@ public class ScheduleExportService
                     {
                         string text;
                         try { text = section.GetCellText(r, c) ?? ""; }
-                        catch
+                        catch { text = ""; }
+
+                        if (string.IsNullOrEmpty(text) && sectionType == SectionType.Body)
                         {
-                            try { section.RefreshData(); text = section.GetCellText(r, c) ?? ""; }
-                            catch { text = ""; }
+                            try
+                            {
+                                text = ReadBodyCellFromElements(schedule, section, r, c,
+                                    ref visibleFields, ref scheduledElements) ?? "";
+                            }
+                            catch (Exception ex)
+                            {
+                                NPlugin.Core.Log.Warn($"Schedule export fallback ({schedule.Name}, r={r}, c={c}): {ex.Message}");
+                            }
                         }
+
                         worksheet.Cell(row + r, c + 1).Value = text;
                     }
 
@@ -133,10 +144,7 @@ public class ScheduleExportService
                     {
                         var key = $"{mergedCell.Top}:{mergedCell.Bottom}:{mergedCell.Left}:{mergedCell.Right}";
                         if (merged.Add(key))
-                        {
-                            mergedLookup[key] = mergedCell;
                             worksheet.Range(row + mergedCell.Top, mergedCell.Left + 1, row + mergedCell.Bottom, mergedCell.Right + 1).Merge();
-                        }
                     }
                 }
             }
@@ -154,6 +162,72 @@ public class ScheduleExportService
         worksheet.Columns(1, maxColumns).AdjustToContents(1, Math.Max(1, row - 1), 10, 60);
         if (headerRows > 0)
             worksheet.SheetView.FreezeRows(headerRows);
+    }
+
+    private static string ReadBodyCellFromElements(
+        ViewSchedule schedule,
+        TableSectionData bodySection,
+        int row,
+        int column,
+        ref List<ScheduleField> visibleFields,
+        ref List<Element> scheduledElements)
+    {
+        var doc = schedule.Document;
+        var definition = schedule.Definition;
+        if (definition == null || definition.CategoryId == null || definition.CategoryId == ElementId.InvalidElementId)
+            return "";
+
+        visibleFields ??= definition.GetFieldOrder()
+            .Select(definition.GetField)
+            .Where(f => !f.IsHidden)
+            .ToList();
+        if (column < 0 || column >= visibleFields.Count)
+            return "";
+
+        scheduledElements ??= new FilteredElementCollector(doc)
+            .OfCategoryId(definition.CategoryId)
+            .WhereElementIsNotElementType()
+            .ToList();
+
+        var field = visibleFields[column];
+        if (field.FieldType == ScheduleFieldType.Count)
+            return scheduledElements.Count.ToString();
+
+        if (definition.IsItemized)
+        {
+            if (row < 0 || row >= scheduledElements.Count)
+                return "";
+            return ReadElementFieldValue(doc, scheduledElements[row], field);
+        }
+
+        var distinct = scheduledElements
+            .Select(e => ReadElementFieldValue(doc, e, field))
+            .Where(v => !string.IsNullOrEmpty(v))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(2)
+            .ToList();
+        if (distinct.Count == 1)
+            return distinct[0];
+        return distinct.Count > 1 ? (field.MultipleValuesText ?? "<разные>") : "";
+    }
+
+    private static string ReadElementFieldValue(Document doc, Element element, ScheduleField field)
+    {
+        var target = field.FieldType == ScheduleFieldType.ElementType
+            ? doc.GetElement(element.GetTypeId())
+            : element;
+        if (target == null)
+            return "";
+
+        var parameter = target.Parameters.Cast<Parameter>()
+            .FirstOrDefault(p => p.Id == field.ParameterId);
+        if (parameter == null || !parameter.HasValue)
+            return "";
+
+        var value = parameter.AsValueString();
+        if (string.IsNullOrEmpty(value) && parameter.StorageType == StorageType.String)
+            value = parameter.AsString();
+        return value ?? "";
     }
 
     private static string BaseSheetName(string source)
