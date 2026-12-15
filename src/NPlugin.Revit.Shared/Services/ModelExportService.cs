@@ -162,7 +162,7 @@ public class ModelExportService
                         continue;
                     }
 
-                    var item = ExecuteSingle(ui, model, format, request.OutputDir, cancellationToken);
+                    var item = ExecuteSingle(ui, model, format, request.OutputDir, cancellationToken, request.Preset);
                     result.Items.Add(item);
                     analytics.ModelProcessed(AnalyticsCommand, request.JobId, item.ModelId, format,
                         item.Outcome.ToString(), item.ErrorCode.ToString(), item.DurationMs);
@@ -210,7 +210,7 @@ public class ModelExportService
         return result;
     }
 
-    private static ExportItemResult ExecuteSingle(UIApplication ui, ExportJobModel model, string format, string outputDir, CancellationToken cancellationToken)
+    private static ExportItemResult ExecuteSingle(UIApplication ui, ExportJobModel model, string format, string outputDir, CancellationToken cancellationToken, NPlugin.Core.Catalog.ExportPreset preset)
     {
         var watch = Stopwatch.StartNew();
         var item = new ExportItemResult
@@ -223,7 +223,7 @@ public class ModelExportService
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (message, files) = ExportModel(ui, model, format, outputDir, item.ModelId);
+            var (message, files) = ExportModel(ui, model, format, outputDir, item.ModelId, preset);
             item.Outcome = ExportItemOutcome.Succeeded;
             item.ErrorCode = ExportErrorCode.None;
             item.ErrorMessage = message;
@@ -270,7 +270,7 @@ public class ModelExportService
         }
     }
 
-    private static (string message, List<string> files) ExportModel(UIApplication ui, ExportJobModel model, string format, string outputDir, string runId)
+    private static (string message, List<string> files) ExportModel(UIApplication ui, ExportJobModel model, string format, string outputDir, string runId, NPlugin.Core.Catalog.ExportPreset preset)
     {
         if (string.IsNullOrWhiteSpace(model.Path))
             throw new InvalidOperationException(Loc.Get("Export_ModelPathMissing"));
@@ -295,6 +295,12 @@ public class ModelExportService
         using (var opened = OpenDocument(ui, model.Path, format == ModelExportFormats.RvtAudit))
         {
             var doc = opened.Document;
+            if (preset != null && !string.IsNullOrWhiteSpace(preset.NameTemplate) && string.IsNullOrWhiteSpace(model.OutputName))
+            {
+                var snapshot = ReadModelSnapshot(doc, model.Path, ui.Application.VersionNumber);
+                outputName = NPlugin.Core.Catalog.ProjectDisplayNameService.Resolve(preset, snapshot);
+            }
+
             switch (format)
             {
                 case ModelExportFormats.RvtDetached:
@@ -565,6 +571,34 @@ public class ModelExportService
         {
             vm.Status = Loc.Get("Export_ErrorLoadingViews") + ex.Message;
         }
+    }
+
+    public static NPlugin.Core.Catalog.ModelParameterSnapshot ReadModelSnapshot(Document doc, string path, string revitVersion)
+    {
+        var snapshot = new NPlugin.Core.Catalog.ModelParameterSnapshot
+        {
+            ModelFileName = Path.GetFileName(path ?? ""),
+            RevitVersion = revitVersion ?? "",
+            ModelGuid = doc?.WorksharingCentralGUID.ToString() ?? "",
+        };
+
+        if (doc != null)
+        {
+            var projectInfo = new FilteredElementCollector(doc).OfClass(typeof(ProjectInfo)).FirstElement() as ProjectInfo;
+            if (projectInfo != null)
+            {
+                foreach (Parameter p in projectInfo.Parameters)
+                {
+                    if (p?.Definition?.Name == null || !p.HasValue)
+                        continue;
+                    var value = p.AsString() ?? p.AsValueString();
+                    if (!string.IsNullOrWhiteSpace(value))
+                        snapshot.Parameters[p.Definition.Name] = value;
+                }
+            }
+        }
+
+        return snapshot;
     }
 
     private static Document FindOpenDocument(UIApplication ui, string path)

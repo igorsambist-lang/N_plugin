@@ -1324,6 +1324,7 @@
   "Remote_QueueGroup": "قائمة انتظار المهام",
   "Remote_ColState": "الحالة",
   "Remote_ColExpires": "ينتهي",
+  "Remote_ManifestUploaded": "تم رفع الكتالوج إلى الخادم (الإصدار {0}).",
   "Common_Open": "فتح",
   "Remote_GoToAccount": "الانتقال إلى الحساب",
   "Remote_PairingRequiresVerifiedAccount": "ربط الجهاز للوصول عن بُعد متاح فقط بعد تسجيل الدخول على nbim.pro والتحقق من الحساب.",

@@ -69,6 +69,7 @@ public sealed class ExportJobRequest
     public string TemplateId { get; set; } = "";
     public int TemplateVersion { get; set; } = 1;
     public ExportJobSource Source { get; set; } = ExportJobSource.Manual;
+    public Catalog.ExportPreset Preset { get; set; }
     public string OutputDir { get; set; } = "";
     public List<ExportJobModel> Models { get; set; } = new List<ExportJobModel>();
     public DateTime RequestedAtUtc { get; set; } = DateTime.UtcNow;

@@ -381,17 +381,49 @@ public sealed class RemoteExportViewModel : ViewModelBase
 
             RemoteCatalogStore.Default.Save(catalog);
             var creds = DevicePairingService.Default.LoadCredentials();
-            if (creds != null && !creds.ApiBaseUrl.StartsWith("loopback", StringComparison.OrdinalIgnoreCase))
+            if (creds != null && !string.IsNullOrEmpty(creds.AccessToken) &&
+                !creds.ApiBaseUrl.StartsWith("loopback", StringComparison.OrdinalIgnoreCase))
             {
                 RemoteExportWorker.Default.SetTransport(new HttpRemoteExportTransport(creds));
                 await RemoteExportWorker.Default.Transport.PublishCatalogAsync(catalog.ToPublicCatalog(), System.Threading.CancellationToken.None);
+
+                var preset = new NPlugin.Core.Catalog.ExportPreset
+                {
+                    Id = string.IsNullOrWhiteSpace(settings.PresetId) ? "default" : settings.PresetId,
+                    Version = settings.PresetVersion > 0 ? settings.PresetVersion : 1,
+                    NameTemplate = settings.NameTemplate ?? "{Модель}",
+                };
+                var manifest = NPlugin.Core.Catalog.SharedCatalogBuilder.Build(
+                    creds.DeviceId,
+                    1,
+                    LocalVersion.Read(Paths.VersionPath) ?? "",
+                    "",
+                    models.Select(m => new NPlugin.Core.Catalog.CatalogProject
+                    {
+                        Id = m.ModelId,
+                        DisplayName = NPlugin.Core.Catalog.ProjectDisplayNameService.Resolve(preset,
+                            new NPlugin.Core.Catalog.ModelParameterSnapshot { ModelFileName = m.Path, RevitVersion = settings.RevitVersion ?? "" }),
+                        ModelGuid = m.ModelId,
+                        RevitVersion = settings.RevitVersion ?? "",
+                        ExportPreset = new NPlugin.Core.Catalog.CatalogExportPreset
+                        {
+                            Id = preset.Id,
+                            Version = preset.Version,
+                            NameTemplate = preset.NameTemplate,
+                        },
+                    }));
+
+                var sync = NPlugin.Core.Catalog.CatalogSyncService.CreateHttp(creds.ApiBaseUrl);
+                var syncError = await sync.SyncAsync(manifest, creds.AccessToken, System.Threading.CancellationToken.None);
+                Status = syncError != null
+                    ? Loc.Get("Common_ErrorPrefix") + syncError.Error.Message
+                    : Loc.Format("Remote_ManifestUploaded", manifest.Revision);
             }
             else
             {
                 await RemoteExportWorker.Default.Transport.PublishCatalogAsync(catalog.ToPublicCatalog(), System.Threading.CancellationToken.None);
+                Status = Loc.Format("Remote_CatalogSaved", models.Count, allowedFormats.Count);
             }
-
-            Status = Loc.Format("Remote_CatalogSaved", models.Count, allowedFormats.Count);
         }
         catch (Exception ex)
         {

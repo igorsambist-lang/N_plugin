@@ -1324,6 +1324,7 @@
   "Remote_QueueGroup": "Cola de trabajos",
   "Remote_ColState": "Estado",
   "Remote_ColExpires": "Expira",
+  "Remote_ManifestUploaded": "Catálogo subido al servidor (revisión {0}).",
   "Common_Open": "Abrir",
   "Remote_GoToAccount": "Ir a la cuenta",
   "Remote_PairingRequiresVerifiedAccount": "La vinculación del dispositivo para acceso remoto solo está disponible tras iniciar sesión en nbim.pro y verificar tu cuenta.",

@@ -1324,6 +1324,7 @@
   "Remote_QueueGroup": "Очередь заданий",
   "Remote_ColState": "Состояние",
   "Remote_ColExpires": "До",
+  "Remote_ManifestUploaded": "Каталог выгружен на сервер (revision {0}).",
   "Common_Open": "Открыть",
   "Remote_GoToAccount": "Перейти в личный кабинет",
   "Remote_PairingRequiresVerifiedAccount": "Привязка устройства для удалённого доступа доступна только после входа в личный кабинет nbim.pro и верификации аккаунта.",

@@ -1324,6 +1324,7 @@
   "Remote_QueueGroup": "File de travaux",
   "Remote_ColState": "État",
   "Remote_ColExpires": "Expire",
+  "Remote_ManifestUploaded": "Catalogue envoyé au serveur (révision {0}).",
   "Common_Open": "Ouvrir",
   "Remote_GoToAccount": "Aller au compte",
   "Remote_PairingRequiresVerifiedAccount": "L'association de l'appareil pour l'accès à distance est disponible uniquement après connexion sur nbim.pro et vérification du compte.",

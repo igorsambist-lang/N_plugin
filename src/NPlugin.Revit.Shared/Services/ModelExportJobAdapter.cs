@@ -26,6 +26,12 @@ public static class ModelExportJobAdapter
             TemplateId = project.Id ?? "",
             TemplateVersion = project.TemplateVersion > 0 ? project.TemplateVersion : CurrentTemplateVersion,
             Source = source,
+            Preset = new NPlugin.Core.Catalog.ExportPreset
+            {
+                Id = string.IsNullOrWhiteSpace(project.PresetId) ? "default" : project.PresetId,
+                Version = project.PresetVersion > 0 ? project.PresetVersion : 1,
+                NameTemplate = project.NameTemplate ?? "",
+            },
             OutputDir = project.OutputDir ?? "",
             Models = (project.Models ?? new List<ModelExportModelSettings>())
                 .Where(m => m != null)

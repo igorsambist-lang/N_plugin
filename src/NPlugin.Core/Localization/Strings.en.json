@@ -1324,6 +1324,7 @@
   "Remote_QueueGroup": "Job queue",
   "Remote_ColState": "State",
   "Remote_ColExpires": "Expires",
+  "Remote_ManifestUploaded": "Catalog uploaded to the server (revision {0}).",
   "Common_Open": "Open",
   "Remote_GoToAccount": "Go to account",
   "Remote_PairingRequiresVerifiedAccount": "Device pairing for remote access is available only after signing in at nbim.pro and verifying your account.",

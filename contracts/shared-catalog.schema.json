@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nbim.pro/contracts/shared-catalog.schema.json",
+  "title": "NBIM Shared Catalog Manifest (draft v1.0 — pending official owner contract)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "device_id",
+    "revision",
+    "exported_at",
+    "plugin_version",
+    "plugin_build_hash",
+    "projects",
+    "job_templates"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "device_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "exported_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "plugin_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "plugin_build_hash": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "display_name", "model_guid", "revit_version", "export_preset"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "display_name": { "type": "string", "minLength": 1, "maxLength": 180 },
+          "model_guid": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "revit_version": { "type": "string", "enum": ["2022", "2023", "2024", "2025", "2026"] },
+          "export_preset": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "version", "name_template"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "version": { "type": "integer", "minimum": 1 },
+              "name_template": { "type": "string", "minLength": 1, "maxLength": 256 }
+            }
+          }
+        }
+      }
+    },
+    "job_templates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version", "name", "description", "arguments_schema", "timeout_seconds", "enabled"],
+        "properties": {
+          "id": { "type": "string", "enum": ["model.export", "model.export.json"] },
+          "version": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "description": { "type": "string", "maxLength": 512 },
+          "arguments_schema": { "type": "object" },
+          "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 7200 },
+          "enabled": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

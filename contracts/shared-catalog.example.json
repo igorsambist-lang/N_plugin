@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "device_id": "dev_example_0001",
+  "revision": 1,
+  "exported_at": "2026-12-15T12:23:33.237Z",
+  "plugin_version": "0.17.0",
+  "plugin_build_hash": "example-build-sha256",
+  "projects": [
+    {
+      "id": "proj_example_0001",
+      "display_name": "NBIM_\u0416\u041A-\u041F\u0440\u0438\u043C\u0435\u0440_\u041F_Korpus1_AR",
+      "model_guid": "8f3a91c2-4b7d-4e1a-9c2f-6d5e8a0b1c2d",
+      "revit_version": "2024",
+      "export_preset": {
+        "id": "bim-standard-v1",
+        "version": 1,
+        "name_template": "{\u041E\u0440\u0433\u0430\u043D\u0438\u0437\u0430\u0446\u0438\u044F}_{\u041F\u0440\u043E\u0435\u043A\u0442}_{\u0421\u0442\u0430\u0434\u0438\u044F}_{\u041C\u043E\u0434\u0435\u043B\u044C}"
+      }
+    }
+  ],
+  "job_templates": [
+    {
+      "id": "model.export",
+      "version": 1,
+      "name": "\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043C\u043E\u0434\u0435\u043B\u0438",
+      "description": "\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043C\u043E\u0434\u0435\u043B\u0438 Revit \u0432 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0444\u043E\u0440\u043C\u0430\u0442\u044B (RVT, NWC, IFC) \u043F\u043E \u043F\u0440\u0435\u0441\u0435\u0442\u0443 \u043F\u0440\u043E\u0435\u043A\u0442\u0430.",
+      "arguments_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "formats"
+        ],
+        "properties": {
+          "formats": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "enum": [
+                "RvtDetached",
+                "RvtAudit",
+                "RvtPackage",
+                "NWC",
+                "IFC"
+              ]
+            }
+          }
+        }
+      },
+      "timeout_seconds": 1800,
+      "enabled": true
+    },
+    {
+      "id": "model.export.json",
+      "version": 1,
+      "name": "\u042D\u043A\u0441\u043F\u043E\u0440\u0442 \u043C\u043E\u0434\u0435\u043B\u0438 \u0432 JSON",
+      "description": "\u0412\u044B\u0433\u0440\u0443\u0437\u043A\u0430 \u043C\u0435\u0442\u0430\u0434\u0430\u043D\u043D\u044B\u0445 \u0438 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u043E\u0432 \u043C\u043E\u0434\u0435\u043B\u0438 Revit \u0432 JSON \u043F\u043E \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C\u0443 \u043F\u0440\u0435\u0441\u0435\u0442\u0443.",
+      "arguments_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "include_parameters": {
+            "type": "boolean"
+          },
+          "parameter_names": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        }
+      },
+      "timeout_seconds": 900,
+      "enabled": true
+    }
+  ]
+}

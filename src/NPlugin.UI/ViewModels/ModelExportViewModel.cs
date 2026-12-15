@@ -161,6 +161,9 @@ public class ModelExportProjectSettings
 {
     public string Id { get; set; }
     public int TemplateVersion { get; set; } = 1;
+    public string PresetId { get; set; } = "default";
+    public int PresetVersion { get; set; } = 1;
+    public string NameTemplate { get; set; } = "";
     public string Name { get; set; }
     public string OutputDir { get; set; }
     public bool IsScheduled { get; set; }
