@@ -266,24 +266,13 @@ public sealed class RemoteExportViewModel : ViewModelBase
             return;
         }
 
-        var baseUrl = AccountSessionService.Default.Current?.ApiBaseUrl ?? AccountSession.DefaultApiBaseUrl;
-        var pkce = DevicePairingService.CreatePkce();
         var deviceId = Guid.NewGuid().ToString("N");
         var offer = DevicePairingService.Default.CreatePairingOffer(deviceId);
         PairingCode = offer.Code;
         PairingExpiresText = Loc.Format("Remote_CodeExpires", offer.ExpiresAtUtc.ToLocalTime().ToString("HH:mm:ss"));
         QrImage = RenderQrCode(offer.ToQrPayload());
 
-        var url = DevicePairingService.BuildBrowserLoginUrl(baseUrl, "nbim-windows", pkce, "nbim://pair");
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-            Status = Loc.Get("Remote_PairingBrowserOpened");
-        }
-        catch (Exception ex)
-        {
-            Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
-        }
+        Status = Loc.Get("Remote_PairingQrReady");
     }
 
     private void CopyPairingCode()
