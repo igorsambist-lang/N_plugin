@@ -1,0 +1,158 @@
+<ui:NPluginWindow x:Class="NPlugin.UI.Views.ParametrizationWindow"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
+                  Title="{ui:Tr Parametrization_Title}" Width="1220" Height="790" MinWidth="980" MinHeight="650"
+                  WindowStartupLocation="CenterScreen" ResizeMode="CanResize">
+    <ui:NPluginWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </ui:NPluginWindow.Resources>
+    <Grid Margin="14,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2.1*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Style="{StaticResource NPluginCard}" Margin="0,0,0,9">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="210" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{ui:Tr Parametrization_Configuration}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Configurations}" SelectedItem="{Binding SelectedConfiguration}"
+                          DisplayMemberPath="Name" Margin="0,0,8,0" />
+                <TextBox Grid.Column="2" Text="{Binding SelectedConfiguration.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                <Button Grid.Column="3" Content="+" Command="{Binding NewConfigurationCommand}" ToolTip="{ui:Tr Common_Add}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                <Button Grid.Column="4" Content="⧉" Command="{Binding CloneConfigurationCommand}" ToolTip="{ui:Tr Parametrization_Duplicate}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                <Button Grid.Column="5" Content="⇪" Command="{Binding ImportConfigurationCommand}" ToolTip="{ui:Tr Common_Load}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                <Button Grid.Column="6" Content="⇩" Command="{Binding ExportConfigurationCommand}" ToolTip="{ui:Tr Common_SaveReport}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                <Button Grid.Column="7" Content="✕" Command="{Binding DeleteConfigurationCommand}" ToolTip="{ui:Tr Common_Delete}" Style="{StaticResource NPluginIconButton}" />
+                <ComboBox Grid.Column="9" ItemsSource="{Binding Scopes}" SelectedItem="{Binding SelectedScope}" DisplayMemberPath="Name" />
+            </Grid>
+        </Border>
+        <TextBlock Grid.Row="1" Text="{ui:Tr Parametrization_Hint}" Style="{StaticResource NPluginMutedText}" Margin="2,0,2,9" />
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="255" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <GroupBox Grid.Column="0" Header="{ui:Tr Parametrization_Strategies}" Margin="0,0,9,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ListBox ItemsSource="{Binding Strategies}" SelectedItem="{Binding SelectedStrategy}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Width="210">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{Binding Enabled}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                        <Button Content="+" Command="{Binding AddStrategyCommand}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                        <Button Content="⧉" Command="{Binding CloneStrategyCommand}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                        <Button Content="✕" Command="{Binding DeleteStrategyCommand}" Style="{StaticResource NPluginIconButton}" />
+                    </StackPanel>
+                </Grid>
+            </GroupBox>
+            <GroupBox Grid.Column="1" Header="{ui:Tr Parametrization_Rules}" IsEnabled="{Binding HasStrategy}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                            <ColumnDefinition Width="220" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{ui:Tr Common_Name}" Style="{StaticResource NPluginMutedText}" />
+                            <TextBox Text="{Binding SelectedStrategy.Name, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                            <TextBlock Text="{ui:Tr Parametrization_StrategyKind}" Style="{StaticResource NPluginMutedText}" />
+                            <ComboBox ItemsSource="{Binding Kinds}" SelectedValue="{Binding SelectedStrategy.Kind}"
+                                      SelectedValuePath="Value" DisplayMemberPath="Name" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                            <TextBlock Text="{ui:Tr Common_Category}" Style="{StaticResource NPluginMutedText}" />
+                            <TextBox Text="{Binding SelectedStrategy.Categories, UpdateSourceTrigger=PropertyChanged}" ToolTip="{ui:Tr Parametrization_CategoriesHint}" />
+                        </StackPanel>
+                    </Grid>
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding SelectedStrategy.Rules}" SelectedItem="{Binding SelectedRule}"
+                              AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="" Binding="{Binding Enabled}" Width="32" />
+                            <DataGridTextColumn Header="{ui:Tr Common_Name}" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="120" />
+                            <DataGridTextColumn Header="{ui:Tr Common_Category}" Binding="{Binding Categories, UpdateSourceTrigger=PropertyChanged}" Width="125" />
+                            <DataGridTextColumn Header="{ui:Tr Parametrization_Filter}" Binding="{Binding ParameterFilter, UpdateSourceTrigger=PropertyChanged}" Width="160" />
+                            <DataGridTextColumn Header="{ui:Tr Calc_Formula}" Binding="{Binding Formula, UpdateSourceTrigger=PropertyChanged}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <Grid Grid.Row="2" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button Content="+" Command="{Binding AddRuleCommand}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                        <Button Grid.Column="1" Content="⧉" Command="{Binding CloneRuleCommand}" Style="{StaticResource NPluginIconButton}" Margin="0,0,5,0" />
+                        <Button Grid.Column="2" Content="✕" Command="{Binding DeleteRuleCommand}" Style="{StaticResource NPluginIconButton}" />
+                        <Button Grid.Column="4" Content="{ui:Tr Parametrization_ExcelSource}" Command="{Binding SelectSourceCommand}" />
+                    </Grid>
+                </Grid>
+            </GroupBox>
+        </Grid>
+        <StackPanel Grid.Row="3" Margin="0,9,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="260" />
+                    <ColumnDefinition Width="260" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Status}" Style="{StaticResource NPluginHintText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <TextBox Grid.Column="1" Text="{Binding SelectedStrategy.ParameterFilter, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="{ui:Tr Parametrization_FilterHint}" Margin="8,0,0,0" />
+                <TextBox Grid.Column="2" Text="{Binding SelectedStrategy.SourceWorksheet, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="{ui:Tr Parametrization_WorksheetHint}" Margin="8,0,0,0" />
+            </Grid>
+        </StackPanel>
+        <DataGrid Grid.Row="4" ItemsSource="{Binding Results}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="{ui:Tr Parametrization_Strategy}" Binding="{Binding Strategy}" Width="180" />
+                <DataGridTextColumn Header="{ui:Tr Common_Rule}" Binding="{Binding Rule}" Width="150" />
+                <DataGridTextColumn Header="{ui:Tr Common_ElementId}" Binding="{Binding ElementId}" Width="100" />
+                <DataGridTextColumn Header="{ui:Tr Common_Result}" Binding="{Binding Result}" Width="*" />
+            </DataGrid.Columns>
+        </DataGrid>
+        <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="{ui:Tr Parametrization_Check}" Command="{Binding CheckCommand}" Padding="20,6" Margin="0,0,8,0" />
+            <Button Content="{ui:Tr Common_Execute}" Command="{Binding RunCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="28,6" />
+        </StackPanel>
+    </Grid>
+</ui:NPluginWindow>

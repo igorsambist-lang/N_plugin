@@ -1,0 +1,39 @@
+<ui:NPluginWindow x:Class="NPlugin.UI.Views.ScheduleExportWindow"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
+                  Title="{ui:Tr TableExport_Title}" Width="760" Height="650" MinWidth="620" MinHeight="500"
+                  WindowStartupLocation="CenterScreen">
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <GroupBox Header="{ui:Tr TableExport_Schedules}" Grid.Row="0" Margin="0,0,0,10">
+            <ListBox ItemsSource="{Binding Schedules}">
+                <ListBox.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="2" /></DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+        </GroupBox>
+        <GroupBox Header="{ui:Tr TableExport_Output}" Grid.Row="1" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <ComboBox Grid.Row="0" Grid.ColumnSpan="2" ItemsSource="{Binding Modes}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                          SelectedValue="{Binding Mode}" Margin="0,0,0,8" />
+                <TextBox Grid.Row="1" Text="{Binding OutputPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                <Button Grid.Row="1" Grid.Column="1" Content="…" Command="{Binding BrowseCommand}" Style="{StaticResource NPluginIconButton}" />
+            </Grid>
+        </GroupBox>
+        <TextBlock Grid.Row="2" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="2,0,2,8" />
+        <Button Grid.Row="3" Content="{ui:Tr Common_ExportExcel}" Command="{Binding ExportCommand}"
+                Style="{StaticResource NPluginPrimaryButton}" HorizontalAlignment="Right" Padding="24,6" />
+    </Grid>
+</ui:NPluginWindow>

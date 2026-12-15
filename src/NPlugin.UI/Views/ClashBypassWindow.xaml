@@ -1,0 +1,48 @@
+<ui:NPluginWindow x:Class="NPlugin.UI.Views.ClashBypassWindow"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
+                  Title="{ui:Tr Bypass_Title}" Width="420" SizeToContent="Height"
+                  WindowStartupLocation="CenterScreen" ResizeMode="NoResize">
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <GroupBox Header="{ui:Tr Bypass_Settings}" Grid.Row="0" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="150" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{ui:Tr Bypass_Clearance}" VerticalAlignment="Center" Margin="0,0,8,10" />
+                <TextBox x:Name="ClearanceBox" Grid.Column="1" Text="100" Margin="0,0,0,10" />
+                <TextBlock Grid.Row="1" Text="{ui:Tr Bypass_Angle}" VerticalAlignment="Center" Margin="0,0,8,10" />
+                <ComboBox x:Name="AngleBox" Grid.Row="1" Grid.Column="1" Text="45" IsEditable="True" Margin="0,0,0,10">
+                    <ComboBoxItem Content="30" />
+                    <ComboBoxItem Content="45" />
+                    <ComboBoxItem Content="60" />
+                    <ComboBoxItem Content="90" />
+                </ComboBox>
+                <TextBlock Grid.Row="2" Text="{ui:Tr Bypass_Direction}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox x:Name="DirectionBox" Grid.Row="2" Grid.Column="1" SelectedIndex="0">
+                    <ComboBoxItem Content="{ui:Tr Bypass_Up}" Tag="Up" />
+                    <ComboBoxItem Content="{ui:Tr Bypass_Down}" Tag="Down" />
+                    <ComboBoxItem Content="{ui:Tr Bypass_Left}" Tag="Left" />
+                    <ComboBoxItem Content="{ui:Tr Bypass_Right}" Tag="Right" />
+                </ComboBox>
+            </Grid>
+        </GroupBox>
+        <TextBlock Grid.Row="1" Text="{ui:Tr Bypass_Hint}" Style="{StaticResource NPluginMutedText}" Margin="2,0,2,12" />
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="{ui:Tr Common_Cancel}" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="{ui:Tr Common_Next}" Click="Accept" Style="{StaticResource NPluginPrimaryButton}" Padding="24,6" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</ui:NPluginWindow>

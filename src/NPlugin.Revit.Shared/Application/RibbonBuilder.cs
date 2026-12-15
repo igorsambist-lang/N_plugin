@@ -25,6 +25,12 @@ public static class RibbonBuilder
         AddButton(generalSystem, "npl_language", "Ribbon_Language", "Ribbon_LanguageTip",
             "NPlugin.Commands.LanguageCommand", "language");
 
+        var generalAutomation = CreatePanel(app, PluginSection.General, "Ribbon_PanelGeneralAutomation");
+        AddButton(generalAutomation, "npl_parametrization", "Ribbon_Parametrization", "Ribbon_ParametrizationTip",
+            "NPlugin.Commands.ParametrizationCommand", "general");
+        AddButton(generalAutomation, "npl_rename", "Ribbon_Rename", "Ribbon_RenameTip",
+            "NPlugin.Commands.RenameCommand", "tag");
+
         // Раздел «Модель»
         var printExport = CreatePanel(app, PluginSection.Model, "Ribbon_PanelPrintExport");
         AddButton(printExport, "npl_batchprint", "Ribbon_BatchPrint", "Ribbon_BatchPrintTip",
@@ -39,6 +45,30 @@ public static class RibbonBuilder
             "NPlugin.Commands.ClashCommand", "clash");
         AddButton(coordination, "npl_systems3d", "Ribbon_Systems3d", "Ribbon_Systems3dTip",
             "NPlugin.Commands.Systems3dCommand", "systems");
+
+        var mep = CreatePanel(app, PluginSection.Model, "Ribbon_PanelMep");
+        AddButton(mep, "npl_connect", "Ribbon_ConnectConnectors", "Ribbon_ConnectConnectorsTip",
+            "NPlugin.Commands.ConnectConnectorsCommand", "systems");
+        AddButton(mep, "npl_rotate", "Ribbon_RotateMep", "Ribbon_RotateMepTip",
+            "NPlugin.Commands.RotateMepCommand", "aero");
+        AddButton(mep, "npl_align", "Ribbon_AlignMep", "Ribbon_AlignMepTip",
+            "NPlugin.Commands.AlignMepCommand", "model");
+        AddButton(mep, "npl_align_elevation", "Ribbon_AlignMepElevation", "Ribbon_AlignMepElevationTip",
+            "NPlugin.Commands.AlignMepElevationCommand", "model");
+        AddButton(mep, "npl_bypass", "Ribbon_ClashBypass", "Ribbon_ClashBypassTip",
+            "NPlugin.Commands.ClashBypassCommand", "clash");
+
+        var views = CreatePanel(app, PluginSection.Model, "Ribbon_PanelViews");
+        AddButton(views, "npl_copy_views", "Ribbon_CopyViews", "Ribbon_CopyViewsTip",
+            "NPlugin.Commands.CopyViewsCommand", "model");
+        AddButton(views, "npl_copy_sheets", "Ribbon_CopySheets", "Ribbon_CopySheetsTip",
+            "NPlugin.Commands.CopySheetsCommand", "print");
+
+        var tables = CreatePanel(app, PluginSection.Model, "Ribbon_PanelTables");
+        AddButton(tables, "npl_export_tables", "Ribbon_ExportTables", "Ribbon_ExportTablesTip",
+            "NPlugin.Commands.ExportTablesCommand", "export");
+        AddButton(tables, "npl_import_tables", "Ribbon_ImportTables", "Ribbon_ImportTablesTip",
+            "NPlugin.Commands.ImportTablesCommand", "export");
 
         var tagging = CreatePanel(app, PluginSection.Model, "Ribbon_PanelTagging");
         AddButton(tagging, "npl_tagview", "Ribbon_TagOnView", "Ribbon_TagOnViewTip",

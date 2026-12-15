@@ -1,0 +1,74 @@
+<ui:NPluginWindow x:Class="NPlugin.UI.Views.SheetCopyWindow"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure"
+                  Title="{ui:Tr SheetCopy_Title}" Width="760" Height="720" MinWidth="650" MinHeight="580"
+                  WindowStartupLocation="CenterScreen">
+    <Grid Margin="16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <GroupBox Header="{ui:Tr SheetCopy_Sheets}" Grid.Row="0" Margin="0,0,0,10">
+            <ListBox ItemsSource="{Binding Sheets}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="2" /></DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </GroupBox>
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.1*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <GroupBox Header="{ui:Tr SheetCopy_Content}" Margin="0,0,8,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <TextBlock Text="{ui:Tr ViewCopy_Copies}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox Width="70" Text="{Binding Copies, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <CheckBox Content="{ui:Tr SheetCopy_Views}" IsChecked="{Binding CopyViews}" Margin="0,0,0,4" />
+                    <CheckBox Content="{ui:Tr SheetCopy_Schedules}" IsChecked="{Binding CopySchedules}" Margin="0,0,0,4" />
+                    <CheckBox Content="{ui:Tr SheetCopy_Legends}" IsChecked="{Binding CopyLegends}" Margin="0,0,0,4" />
+                    <CheckBox Content="{ui:Tr SheetCopy_Text}" IsChecked="{Binding CopyText}" />
+                </StackPanel>
+            </GroupBox>
+            <GroupBox Grid.Column="1" Header="{ui:Tr SheetCopy_Reuse}">
+                <StackPanel>
+                    <CheckBox Content="{ui:Tr SheetCopy_DuplicateSchedules}" IsChecked="{Binding DuplicateSchedules}" Margin="0,0,0,8" />
+                    <CheckBox Content="{ui:Tr SheetCopy_DuplicateLegends}" IsChecked="{Binding DuplicateLegends}" />
+                    <TextBlock Text="{ui:Tr SheetCopy_TokenHint}" Style="{StaticResource NPluginMutedText}" Margin="0,12,0,0" />
+                </StackPanel>
+            </GroupBox>
+        </Grid>
+        <GroupBox Header="{ui:Tr SheetCopy_Names}" Grid.Row="2" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{ui:Tr Rename_Find}" Style="{StaticResource NPluginMutedText}" />
+                <TextBlock Grid.Row="0" Grid.Column="2" Text="{ui:Tr Rename_Replacement}" Style="{StaticResource NPluginMutedText}" Margin="8,0,0,0" />
+                <TextBlock Grid.Row="1" Text="{ui:Tr Common_Name}" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding NameFind, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,4" />
+                <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NameReplacement, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,4" />
+                <TextBlock Grid.Row="2" Text="{ui:Tr Common_Number}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding NumberFind, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding NumberReplacement, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" />
+            </Grid>
+        </GroupBox>
+        <Grid Grid.Row="3">
+            <TextBlock Text="{Binding Status}" Style="{StaticResource NPluginHintText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+            <Button Content="{ui:Tr Common_Create}" Command="{Binding CopyCommand}" Style="{StaticResource NPluginPrimaryButton}"
+                    HorizontalAlignment="Right" Padding="26,6" />
+        </Grid>
+    </Grid>
+</ui:NPluginWindow>
