@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using NPlugin.Core;
 using NPlugin.Core.Localization;
 using NPlugin.Core.Manager;
+using NPlugin.Core.Remote;
 using NPlugin.Core.Updates;
+using NPlugin.Manager.Services;
 using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.Manager.ViewModels;
@@ -31,32 +33,96 @@ public sealed class NavItemVm : ViewModelBase
 
 public sealed class AccountPageVm : ViewModelBase
 {
-    public string Title => Loc.Get("Manager_AccountTitle");
-    public string Badge => Loc.Get("Manager_AccountBadge");
-    public string Description => Loc.Get("Manager_AccountDescription");
-    public string Features => Loc.Get("Manager_AccountFeatures");
-    public string EmailLabel => Loc.Get("Manager_AccountEmail");
-    public string PasswordLabel => Loc.Get("Manager_AccountPassword");
-    public string SignInText => Loc.Get("Manager_AccountSignIn");
-    public string LocalNote => Loc.Get("Manager_AccountLocalNote");
+    private bool _isBusy;
+    private string _status = "";
 
+    public string Title => Loc.Get("Manager_AccountTitle");
+    public string SiteUrl => AccountSession.DefaultApiBaseUrl;
+
+    public bool IsSignedIn => AccountSessionService.Default.IsSignedIn;
+    public bool IsVerified => AccountSessionService.Default.IsVerified;
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set
+        {
+            if (SetProperty(ref _isBusy, value))
+                SignInCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string Status
+    {
+        get => _status;
+        private set => SetProperty(ref _status, value);
+    }
+
+    public string UserName => IsSignedIn ? AccountSessionService.Default.Current.Profile.FullName : Loc.Get("Account_Guest");
+    public string UserEmail => IsSignedIn ? AccountSessionService.Default.Current.Profile.Email : Loc.Get("Account_SignInHint");
+    public string Initials => IsSignedIn ? AccountSessionService.Default.Current.Profile.Initials : "N";
+
+    public string VerificationBadge => IsVerified
+        ? Loc.Get("Account_Verified")
+        : IsSignedIn ? Loc.Get("Account_NotVerified") : Loc.Get("Account_GuestBadge");
+
+    public string Description => Loc.Get("Manager_AccountDescription");
+    public string PairingRuleHint => Loc.Get("Account_PairingRuleHint");
+
+    public RelayCommand SignInCommand { get; }
+    public RelayCommand SignOutCommand { get; }
+    public RelayCommand OpenSiteCommand { get; }
     public RelayCommand OpenGitHubCommand { get; }
 
     public AccountPageVm()
     {
+        SignInCommand = new RelayCommand(_ => _ = SignInAsync(), _ => !IsBusy && !IsSignedIn);
+        SignOutCommand = new RelayCommand(_ => SignOut(), _ => !IsBusy && IsSignedIn);
+        OpenSiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(SiteUrl));
         OpenGitHubCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(GitHubReleaseService.RepoUrl));
+        AccountSessionService.Default.Changed += Refresh;
     }
 
     public void Refresh()
     {
         OnPropertyChanged(nameof(Title));
-        OnPropertyChanged(nameof(Badge));
+        OnPropertyChanged(nameof(IsSignedIn));
+        OnPropertyChanged(nameof(IsVerified));
+        OnPropertyChanged(nameof(UserName));
+        OnPropertyChanged(nameof(UserEmail));
+        OnPropertyChanged(nameof(Initials));
+        OnPropertyChanged(nameof(VerificationBadge));
         OnPropertyChanged(nameof(Description));
-        OnPropertyChanged(nameof(Features));
-        OnPropertyChanged(nameof(EmailLabel));
-        OnPropertyChanged(nameof(PasswordLabel));
-        OnPropertyChanged(nameof(SignInText));
-        OnPropertyChanged(nameof(LocalNote));
+        OnPropertyChanged(nameof(PairingRuleHint));
+        SignInCommand.RaiseCanExecuteChanged();
+        SignOutCommand.RaiseCanExecuteChanged();
+    }
+
+    private async System.Threading.Tasks.Task SignInAsync()
+    {
+        IsBusy = true;
+        Status = "";
+        try
+        {
+            var progress = new System.Progress<string>(msg => Status = msg);
+            await AccountSessionService.Default.SignInAsync(SiteUrl, progress, System.Threading.CancellationToken.None);
+            Status = Loc.Get("Account_SignInSuccess");
+        }
+        catch (Exception ex)
+        {
+            Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+            Refresh();
+        }
+    }
+
+    private void SignOut()
+    {
+        AccountSessionService.Default.SignOut();
+        Status = Loc.Get("Account_SignedOut");
+        Refresh();
     }
 }
 
@@ -475,9 +541,14 @@ public sealed class ManagerMainViewModel : ViewModelBase
     public string LocalVersionText => LocalVersion.Read(Paths.VersionPath) ?? Loc.Get("Upd_NotInstalled");
     public string LatestVersionText => Updates.LatestVersion;
     public string GitHubUrl => GitHubReleaseService.RepoUrl;
+    public string WebsiteUrl => AccountSession.DefaultApiBaseUrl;
     public string ManagerVersionText => typeof(ManagerMainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+    public string UserDisplayName => AccountSessionService.Default.IsSignedIn
+        ? AccountSessionService.Default.Current.Profile.FullName
+        : "N Plugin Manager";
 
     public RelayCommand OpenGitHubCommand { get; }
+    public RelayCommand OpenWebsiteCommand { get; }
     public RelayCommand InstallAllCommand { get; }
     public RelayCommand RefreshCommand { get; }
 
@@ -485,13 +556,18 @@ public sealed class ManagerMainViewModel : ViewModelBase
     {
         AccountPage = new AccountPageVm();
         AnalyticsPage = new AnalyticsViewModel();
-        RemotePage = new RemoteExportViewModel();
+        RemotePage = new RemoteExportViewModel
+        {
+            NavigateToAccount = () => SelectedNav = NavItems.FirstOrDefault(n => n.Key == "account"),
+        };
         Updates = new UpdatesViewModel(this);
+        AccountSessionService.Default.Changed += () => OnPropertyChanged(nameof(UserDisplayName));
 
         foreach (var status in RevitVersionDetector.DetectAll())
             RevitRows.Add(new RevitVersionRowVm(status, this));
 
         OpenGitHubCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(GitHubUrl));
+        OpenWebsiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(WebsiteUrl));
         InstallAllCommand = new RelayCommand(_ => InstallAllDetected(), _ => RevitRows.Any(r => r.CanInstall));
         RefreshCommand = new RelayCommand(_ => RefreshAll());
 

@@ -9,6 +9,7 @@ namespace NPlugin.Manager.Services;
 public sealed class ManagerSettings
 {
     public bool AutostartPreferenceSaved { get; set; }
+    public string ApiBaseUrl { get; set; } = "";
 
     public static string SettingsPath => Path.Combine(Paths.BaseDir, "manager-settings.json");
 

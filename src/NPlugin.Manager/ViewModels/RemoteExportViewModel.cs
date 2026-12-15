@@ -3,6 +3,8 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using NPlugin.Core;
 using NPlugin.Core.Exporting;
 using NPlugin.Core.Remote;
@@ -49,10 +51,14 @@ public sealed class RemoteJobRow
 
 public sealed class RemoteExportViewModel : ViewModelBase
 {
+    private readonly ManagerSettings _settings;
     private ExportTemplateOption _selectedTemplate;
     private string _status = "";
     private string _connectionStatus = "";
     private string _pairingCode = "";
+    private string _pairingExpiresText = "";
+    private string _apiBaseUrl = "";
+    private ImageSource _qrImage;
     private bool _isBusy;
 
     public ObservableCollection<ExportTemplateOption> Templates { get; } = new ObservableCollection<ExportTemplateOption>();
@@ -91,21 +97,64 @@ public sealed class RemoteExportViewModel : ViewModelBase
 
     public bool HasPairingCode => !string.IsNullOrEmpty(PairingCode);
 
+    public string PairingExpiresText
+    {
+        get => _pairingExpiresText;
+        private set => SetProperty(ref _pairingExpiresText, value);
+    }
+
+    public string ApiBaseUrl
+    {
+        get => _apiBaseUrl;
+        set
+        {
+            if (SetProperty(ref _apiBaseUrl, value))
+            {
+                _settings.ApiBaseUrl = (value ?? "").Trim().TrimEnd('/');
+                _settings.Save();
+            }
+        }
+    }
+
+    public ImageSource QrImage
+    {
+        get => _qrImage;
+        private set => SetProperty(ref _qrImage, value);
+    }
+
     public bool IsBusy
     {
         get => _isBusy;
-        private set => SetProperty(ref _isBusy, value);
+        private set
+        {
+            if (SetProperty(ref _isBusy, value))
+            {
+                OnPropertyChanged(nameof(CanPair));
+                PairCommand.RaiseCanExecuteChanged();
+            }
+        }
     }
+
+    public bool CanPair => AccountSessionService.Default.IsVerified && !IsBusy;
+    public string PairingBlockedHint => CanPair ? "" : Loc.Get("Remote_PairingRequiresVerifiedAccount");
+    public bool ShowPairingBlockedHint => !CanPair;
+
+    public Action NavigateToAccount { get; set; }
 
     public RelayCommand RefreshCommand { get; }
     public RelayCommand SaveCatalogCommand { get; }
     public RelayCommand PairCommand { get; }
-    public RelayCommand ConfirmLocalPairCommand { get; }
+    public RelayCommand CopyPairingCodeCommand { get; }
+    public RelayCommand GoToAccountCommand { get; }
+    public RelayCommand OpenSiteCommand { get; }
     public RelayCommand RevokeCommand { get; }
     public RelayCommand SubmitDemoJobCommand { get; }
 
     public RemoteExportViewModel()
     {
+        _settings = ManagerSettings.Load();
+        _apiBaseUrl = _settings.ApiBaseUrl ?? "";
+
         Formats.Add(new FormatToggleVm { Code = ModelExportFormats.RvtDetached, Title = "RVT (отсоединённая копия)" });
         Formats.Add(new FormatToggleVm { Code = ModelExportFormats.RvtAudit, Title = "RVT + аудит (Excel)" });
         Formats.Add(new FormatToggleVm { Code = ModelExportFormats.RvtPackage, Title = "RVT + связи (пакет)" });
@@ -114,10 +163,21 @@ public sealed class RemoteExportViewModel : ViewModelBase
 
         RefreshCommand = new RelayCommand(_ => Refresh());
         SaveCatalogCommand = new RelayCommand(_ => _ = SaveCatalogAsync(), _ => !IsBusy && SelectedTemplate != null);
-        PairCommand = new RelayCommand(_ => StartPairing(), _ => !IsBusy);
-        ConfirmLocalPairCommand = new RelayCommand(_ => ConfirmLocalPairing(), _ => !IsBusy && HasPairingCode);
+        PairCommand = new RelayCommand(_ => StartPairing(), _ => CanPair);
+        CopyPairingCodeCommand = new RelayCommand(_ => CopyPairingCode(), _ => HasPairingCode);
+        GoToAccountCommand = new RelayCommand(_ => NavigateToAccount?.Invoke());
+        OpenSiteCommand = new RelayCommand(_ => UpdatesViewModel.OpenUrl(AccountSession.DefaultApiBaseUrl));
         RevokeCommand = new RelayCommand(_ => _ = RevokeAsync(), _ => !IsBusy);
         SubmitDemoJobCommand = new RelayCommand(_ => _ = SubmitDemoJobAsync(), _ => !IsBusy && SelectedTemplate != null);
+
+        AccountSessionService.Default.Changed += () =>
+        {
+            OnPropertyChanged(nameof(CanPair));
+            OnPropertyChanged(nameof(PairingBlockedHint));
+            OnPropertyChanged(nameof(ShowPairingBlockedHint));
+            PairCommand.RaiseCanExecuteChanged();
+            UpdateConnectionStatus();
+        };
 
         RemoteExportWorker.Default.Changed += () =>
         {
@@ -185,6 +245,13 @@ public sealed class RemoteExportViewModel : ViewModelBase
 
     private void UpdateConnectionStatus()
     {
+        if (!AccountSessionService.Default.IsVerified)
+        {
+            DevicePairingService.Default.RevokeLocal();
+            ConnectionStatus = Loc.Get("Remote_StatusUnpaired");
+            return;
+        }
+
         var creds = DevicePairingService.Default.LoadCredentials();
         ConnectionStatus = creds == null
             ? Loc.Get("Remote_StatusUnpaired")
@@ -193,41 +260,74 @@ public sealed class RemoteExportViewModel : ViewModelBase
 
     private void StartPairing()
     {
+        if (!CanPair)
+        {
+            Status = Loc.Get("Remote_PairingRequiresVerifiedAccount");
+            return;
+        }
+
+        var baseUrl = AccountSessionService.Default.Current?.ApiBaseUrl ?? AccountSession.DefaultApiBaseUrl;
         var pkce = DevicePairingService.CreatePkce();
         var deviceId = Guid.NewGuid().ToString("N");
         var offer = DevicePairingService.Default.CreatePairingOffer(deviceId);
-        PairingCode = offer.Code + "  (" + offer.ToQrPayload() + ")";
+        PairingCode = offer.Code;
+        PairingExpiresText = Loc.Format("Remote_CodeExpires", offer.ExpiresAtUtc.ToLocalTime().ToString("HH:mm:ss"));
+        QrImage = RenderQrCode(offer.ToQrPayload());
 
+        var url = DevicePairingService.BuildBrowserLoginUrl(baseUrl, "nbim-windows", pkce, "nbim://pair");
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "https://github.com/igorsambist-lang/N_plugin",
-                UseShellExecute = true,
-            });
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            Status = Loc.Get("Remote_PairingBrowserOpened");
         }
         catch (Exception ex)
         {
-            Log.Warn("Cannot open browser for pairing: " + ex.Message);
+            Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
         }
-
-        Status = Loc.Get("Remote_PairingStarted");
     }
 
-    private void ConfirmLocalPairing()
+    private void CopyPairingCode()
     {
-        var creds = new DeviceCredentials
+        if (!HasPairingCode)
+            return;
+        try
         {
-            DeviceId = Guid.NewGuid().ToString("N"),
-            MachineName = MachineName,
-            AccessToken = Convert.ToBase64String(Guid.NewGuid().ToByteArray()),
-            ApiBaseUrl = "loopback://local",
-            ExpiresAtUtc = DateTime.UtcNow.AddDays(30),
-        };
-        DevicePairingService.Default.SaveCredentials(creds);
-        PairingCode = "";
-        UpdateConnectionStatus();
-        Status = Loc.Get("Remote_PairedLocal");
+            Clipboard.SetText(PairingCode);
+            Status = Loc.Get("Remote_CodeCopied");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Cannot copy pairing code: " + ex.Message);
+        }
+    }
+
+    private static ImageSource RenderQrCode(string payload)
+    {
+        var modules = QrCodeGenerator.Encode(payload);
+        var size = modules.GetLength(0);
+        const int quiet = 4;
+        const int scale = 8;
+        var pixelsPerSide = (size + quiet * 2) * scale;
+        var stride = pixelsPerSide * 4;
+        var pixels = new byte[pixelsPerSide * stride];
+
+        for (var y = 0; y < pixelsPerSide; y++)
+            for (var x = 0; x < pixelsPerSide; x++)
+            {
+                var mx = x / scale - quiet;
+                var my = y / scale - quiet;
+                var dark = mx >= 0 && my >= 0 && mx < size && my < size && modules[my, mx];
+                var offset = y * stride + x * 4;
+                var value = dark ? (byte)0 : (byte)255;
+                pixels[offset] = value;
+                pixels[offset + 1] = value;
+                pixels[offset + 2] = value;
+                pixels[offset + 3] = 255;
+            }
+
+        var bitmap = BitmapSource.Create(pixelsPerSide, pixelsPerSide, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private async System.Threading.Tasks.Task RevokeAsync()
@@ -237,6 +337,9 @@ public sealed class RemoteExportViewModel : ViewModelBase
         {
             await RemoteExportWorker.Default.Transport.RevokeAsync(System.Threading.CancellationToken.None);
             DevicePairingService.Default.RevokeLocal();
+            PairingCode = "";
+            PairingExpiresText = "";
+            QrImage = null;
             UpdateConnectionStatus();
             Status = Loc.Get("Remote_Revoked");
         }

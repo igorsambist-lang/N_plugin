@@ -286,14 +286,50 @@
                         <StackPanel>
                             <TextBlock Text="{Binding ConnectionStatus}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
                             <TextBlock Text="{infra:Tr Remote_DeviceHint}" Style="{StaticResource NPluginHintText}" Margin="0,4,0,8" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="{infra:Tr Remote_ApiUrlLabel}" Style="{StaticResource NPluginCardTitle}" VerticalAlignment="Center" />
+                                <TextBlock Text="https://nbim.pro/" Foreground="{StaticResource NPluginAccentBrush}" VerticalAlignment="Center" Margin="6,0,8,0" />
+                                <Button Content="{infra:Tr Common_Open}" Command="{Binding OpenSiteCommand}" Style="{StaticResource NPluginGhostButton}" Padding="8,2" />
+                            </StackPanel>
+                            <Border CornerRadius="8" Background="#FFFFF6E5" BorderBrush="#33B25D00" BorderThickness="1"
+                                    Padding="10,8" Margin="0,0,0,8"
+                                    Visibility="{Binding ShowPairingBlockedHint, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding PairingBlockedHint}" TextWrapping="Wrap" FontSize="12" Foreground="#FF9A4D00" />
+                                    <Button Content="{infra:Tr Remote_GoToAccount}" Command="{Binding GoToAccountCommand}"
+                                            HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,4" />
+                                </StackPanel>
+                            </Border>
                             <StackPanel Orientation="Horizontal">
-                                <Button Content="{infra:Tr Remote_PairButton}" Command="{Binding PairCommand}" Margin="0,0,6,0" />
-                                <Button Content="{infra:Tr Remote_ConfirmLocal}" Command="{Binding ConfirmLocalPairCommand}" Margin="0,0,6,0"
-                                        Visibility="{Binding HasPairingCode, Converter={StaticResource BoolToVis}}" />
+                                <Button Content="{infra:Tr Remote_PairButton}" Command="{Binding PairCommand}" Margin="0,0,6,0"
+                                        Style="{StaticResource NPluginPrimaryButton}" Padding="14,5" />
                                 <Button Content="{infra:Tr Remote_Revoke}" Command="{Binding RevokeCommand}" Style="{StaticResource NPluginGhostButton}" />
                             </StackPanel>
-                            <TextBlock Text="{Binding PairingCode}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
-                                       Margin="0,8,0,0" Visibility="{Binding HasPairingCode, Converter={StaticResource BoolToVis}}" />
+
+                            <Border CornerRadius="10" Background="#F5F9FF" BorderBrush="{StaticResource NPluginAccentBorderBrush}"
+                                    BorderThickness="1" Padding="12" Margin="0,10,0,0"
+                                    Visibility="{Binding HasPairingCode, Converter={StaticResource BoolToVis}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="White" CornerRadius="8" Padding="4" Margin="0,0,14,0"
+                                            VerticalAlignment="Top">
+                                        <Image Source="{Binding QrImage}" Width="164" Height="164" Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{infra:Tr Remote_ScanOrEnter}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding PairingCode}" FontFamily="Consolas" FontSize="24" FontWeight="Bold"
+                                                   Foreground="{StaticResource NPluginAccentBrush}" Margin="0,6,0,2" />
+                                        <TextBlock Text="{Binding PairingExpiresText}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,0,0,10" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{infra:Tr Remote_CopyCode}" Command="{Binding CopyPairingCodeCommand}" Margin="0,0,6,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </GroupBox>
 
@@ -335,36 +371,54 @@
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Страница «Личный кабинет» (заготовка на будущее) -->
+        <!-- Страница «Личный кабинет» -->
         <DataTemplate DataType="{x:Type vm:AccountPageVm}">
             <StackPanel Margin="2,0,6,0">
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Border CornerRadius="8" Padding="8,3" Margin="10,0,0,0" VerticalAlignment="Center"
-                            Background="{StaticResource NPluginAccentSoftBrush}">
-                        <TextBlock Text="{Binding Badge}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
-                    </Border>
-                </StackPanel>
+                <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+                <Border Style="{StaticResource NPluginCard}" Padding="16" Margin="0,0,0,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="52" Height="52" CornerRadius="26" Background="{StaticResource NPluginAccentGradient}"
+                                VerticalAlignment="Center" Margin="0,0,14,0">
+                            <TextBlock Text="{Binding Initials}" Foreground="White" FontSize="18" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding UserName}" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding UserEmail}" Style="{StaticResource NPluginHintText}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Border Grid.Column="2" CornerRadius="8" Padding="10,4" VerticalAlignment="Center"
+                                Background="{StaticResource NPluginAccentSoftBrush}">
+                            <TextBlock Text="{Binding VerificationBadge}" FontSize="11.5" FontWeight="SemiBold"
+                                       Foreground="{StaticResource NPluginAccentBrush}" />
+                        </Border>
+                    </Grid>
+                </Border>
 
                 <GroupBox Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="13" />
-                        <TextBlock Text="{Binding Features}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,8,0,0" />
+                        <TextBlock Text="{Binding PairingRuleHint}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,6,0,12" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="{infra:Tr Account_SignInBrowser}" Command="{Binding SignInCommand}"
+                                    Style="{StaticResource NPluginPrimaryButton}" Padding="18,6" Margin="0,0,8,0" />
+                            <Button Content="{infra:Tr Account_SignOut}" Command="{Binding SignOutCommand}"
+                                    Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
+                            <Button Content="{infra:Tr Account_OpenSite}" Command="{Binding OpenSiteCommand}" Padding="14,6" />
+                        </StackPanel>
+                        <ProgressBar Height="4" IsIndeterminate="True" Margin="0,10,0,0"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,8,0,0" />
                     </StackPanel>
                 </GroupBox>
 
-                <GroupBox Header="{Binding SignInText}" Margin="0,0,0,12" IsEnabled="False" Opacity="0.65">
-                    <StackPanel>
-                        <TextBlock Text="{Binding EmailLabel}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
-                        <TextBox Margin="0,0,0,10" />
-                        <TextBlock Text="{Binding PasswordLabel}" Style="{StaticResource NPluginCardTitle}" Margin="0,0,0,4" />
-                        <TextBox Text="••••••••" Margin="0,0,0,12" />
-                        <Button Content="{Binding SignInText}" Style="{StaticResource NPluginPrimaryButton}" HorizontalAlignment="Right" Padding="18,5" />
-                    </StackPanel>
-                </GroupBox>
-
-                <TextBlock Text="{Binding LocalNote}" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10" />
-                <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}" HorizontalAlignment="Left" />
+                <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}"
+                        Style="{StaticResource NPluginGhostButton}" HorizontalAlignment="Left" Padding="6,4" />
             </StackPanel>
         </DataTemplate>
     </infra:NPluginWindow.Resources>
@@ -378,15 +432,21 @@
         <!-- Левая панель навигации -->
         <Border Grid.Column="0" Background="#80FFFFFF" BorderBrush="{StaticResource NPluginSeparatorBrush}" BorderThickness="0,0,1,0">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="16,16,12,16">
-                    <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource NPluginAccentGradient}">
-                        <TextBlock Text="N" Foreground="White" FontWeight="Bold" FontSize="17"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="N Plugin" FontSize="14" FontWeight="SemiBold" />
-                        <TextBlock Text="Manager" Style="{StaticResource NPluginMutedText}" FontSize="11" />
+                <StackPanel DockPanel.Dock="Top" Margin="16,16,12,14">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource NPluginAccentGradient}">
+                            <TextBlock Text="N" Foreground="White" FontWeight="Bold" FontSize="17"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="N Plugin" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="Manager" Style="{StaticResource NPluginMutedText}" FontSize="11" />
+                        </StackPanel>
                     </StackPanel>
+                    <Border CornerRadius="8" Background="{StaticResource NPluginAccentSoftBrush}" Padding="8,5" Margin="0,10,4,0">
+                        <TextBlock Text="{Binding UserDisplayName}" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource NPluginAccentBrush}" TextTrimming="CharacterEllipsis" />
+                    </Border>
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom" Margin="10,0,10,12">
@@ -403,8 +463,12 @@
                     <TextBlock Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="6,0,0,2">
                         <Run Text="{infra:Tr Manager_ManagerVersion}" /><Run Text=" " /><Run Text="{Binding ManagerVersionText, Mode=OneWay}" />
                     </TextBlock>
-                    <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}"
-                            Style="{StaticResource NPluginGhostButton}" HorizontalAlignment="Left" Padding="6,4" Margin="0,2,0,0" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="nbim.pro" Command="{Binding OpenWebsiteCommand}"
+                                Style="{StaticResource NPluginGhostButton}" Padding="6,4" Margin="0,2,4,0" />
+                        <Button Content="{infra:Tr Manager_OpenGitHub}" Command="{Binding OpenGitHubCommand}"
+                                Style="{StaticResource NPluginGhostButton}" Padding="6,4" Margin="0,2,0,0" />
+                    </StackPanel>
                 </StackPanel>
 
                 <ListBox ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
