@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
+using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -14,8 +14,11 @@ namespace NPlugin.Manager.Views;
 
 public partial class NlibLoginWindow : NPluginWindow
 {
+    private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _pollTimer;
     private bool _completed;
+    private bool _polling;
+    private int _guestPollCount;
 
     public AccountSession Session { get; private set; }
 
@@ -37,17 +40,18 @@ public partial class NlibLoginWindow : NPluginWindow
 
             Browser.CoreWebView2.NewWindowRequested += (s, args) =>
             {
+                // Всплывающие окна Google и nbim.pro должны открываться штатно (window.opener нужен для GSI).
+                if (args.Uri.Contains("google.com", StringComparison.OrdinalIgnoreCase) ||
+                    args.Uri.Contains("googleusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+                    args.Uri.Contains("nbim.pro", StringComparison.OrdinalIgnoreCase))
+                {
+                    args.Handled = false;
+                    return;
+                }
+
                 args.Handled = true;
-                if (args.Uri.Contains("nbim.pro", StringComparison.OrdinalIgnoreCase) ||
-                    args.Uri.Contains("google.com", StringComparison.OrdinalIgnoreCase))
-                {
-                    Browser.CoreWebView2.Navigate(args.Uri);
-                }
-                else
-                {
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(args.Uri) { UseShellExecute = true }); }
-                    catch { }
-                }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(args.Uri) { UseShellExecute = true }); }
+                catch { }
             };
 
             Browser.CoreWebView2.Settings.UserAgent =
@@ -65,38 +69,38 @@ public partial class NlibLoginWindow : NPluginWindow
 
     private async Task PollSessionAsync()
     {
-        if (_completed || Browser.CoreWebView2 == null)
+        if (_completed || _polling || Browser.CoreWebView2 == null)
             return;
 
+        _polling = true;
         try
         {
-            var scriptResult = await Browser.CoreWebView2.ExecuteScriptAsync(
-                "fetch('/index?lang=ru',{credentials:'same-origin'}).then(r=>r.text()).catch(()=>'')");
-            if (string.IsNullOrWhiteSpace(scriptResult) || scriptResult == "null" || scriptResult == "\"\"")
+            var cookies = await Browser.CoreWebView2.CookieManager.GetCookiesAsync(AccountSession.DefaultApiBaseUrl + "/");
+            var cookieHeader = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, AccountSession.DefaultApiBaseUrl + "/index?lang=ru");
+            request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0");
+            if (!string.IsNullOrEmpty(cookieHeader))
+                request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
+
+            using var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
                 return;
 
-            string rawJson;
-            try
-            {
-                rawJson = JsonSerializer.Deserialize<string>(scriptResult);
-            }
-            catch (JsonException)
-            {
-                return;
-            }
-
+            var rawJson = await response.Content.ReadAsStringAsync();
             if (string.IsNullOrWhiteSpace(rawJson))
                 return;
 
             var profile = NlibSessionParser.ParseUser(rawJson, out _);
             if (profile == null)
+            {
+                if (cookieHeader.Length > 0 && ++_guestPollCount % 8 == 1)
+                    Log.Info($"Nlib poll: cookies present ({cookies.Count}), user is null. Payload: {rawJson.Substring(0, Math.Min(300, rawJson.Length))}");
                 return;
+            }
 
             _completed = true;
             _pollTimer.Stop();
-
-            var cookies = await Browser.CoreWebView2.CookieManager.GetCookiesAsync(AccountSession.DefaultApiBaseUrl + "/");
-            var cookieHeader = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
 
             Session = new AccountSession
             {
@@ -107,12 +111,17 @@ public partial class NlibLoginWindow : NPluginWindow
                 Profile = profile,
             };
 
+            Log.Info("Nlib sign-in detected for " + profile.Email + " (verified=" + profile.IsVerified + ")");
             DialogResult = true;
             Close();
         }
         catch (Exception ex)
         {
             Log.Warn("Nlib session poll: " + ex.Message);
+        }
+        finally
+        {
+            _polling = false;
         }
     }
 
