@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
-using Autodesk.Revit.UI.Events;
 using NPlugin.Core.Naming;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
@@ -46,86 +45,88 @@ public class SheetCopyService
         if (doc == null) return;
         var createdSheets = new List<ElementId>();
         var errors = new List<string>();
-        var viewNames = ViewUtils.GetViewNames(doc);
+        var sheetNumbers = new HashSet<string>(new FilteredElementCollector(doc)
+            .OfClass(typeof(ViewSheet)).Cast<ViewSheet>().Select(sheet => sheet.SheetNumber),
+            StringComparer.OrdinalIgnoreCase);
 
-        EventHandler<DialogBoxShowingEventArgs> dialogGuard = (s, e) =>
+        using (var group = new TransactionGroup(doc, "N Plugin — копирование листов"))
         {
-            if (e is TaskDialogShowingEventArgs taskDialog)
+            group.Start();
+            foreach (var id in settings.SheetIds)
             {
-                NPlugin.Core.Log.Warn("SheetCopy suppressed Revit dialog: " + taskDialog.Message);
-                taskDialog.OverrideResult((int)TaskDialogResult.Cancel);
-            }
-            else
-            {
-                e.OverrideResult(0);
-            }
-        };
-
-        ui.DialogBoxShowing += dialogGuard;
-        try
-        {
-            using (var tx = new Transaction(doc, "N Plugin — копирование листов"))
-            {
-                tx.Start();
-                foreach (var id in settings.SheetIds)
+                var source = doc.GetElement(Ids.Of(id)) as ViewSheet;
+                if (source == null) continue;
+                for (var index = 1; index <= settings.Copies; index++)
                 {
-                    var sheet = doc.GetElement(Ids.Of(id)) as ViewSheet;
-                    if (sheet == null) continue;
-                    for (var index = 1; index <= settings.Copies; index++)
+                    var number = Transform(source.SheetNumber, settings.NumberFind, settings.NumberReplacement, index, "-{n}");
+                    if (sheetNumbers.Contains(number))
                     {
-                        using (var sub = new SubTransaction(doc))
+                        errors.Add(source.SheetNumber + ": номер листа «" + number + "» уже используется.");
+                        continue;
+                    }
+
+                    using var tx = new Transaction(doc, "N Plugin — копирование листа");
+                    try
+                    {
+                        tx.Start();
+                        var handling = tx.GetFailureHandlingOptions();
+                        handling.SetFailuresPreprocessor(new SheetCopyFailures(source.SheetNumber, errors));
+                        handling.SetClearAfterRollback(true);
+                        handling.SetForcedModalHandling(true);
+                        tx.SetFailureHandlingOptions(handling);
+                        var newSheetId = CopySheet(doc, source, index, number, settings, ViewUtils.GetViewNames(doc));
+                        if (tx.Commit() == TransactionStatus.Committed)
                         {
-                            sub.Start();
-                            try
-                            {
-                                var newSheetId = CopySheet(doc, sheet, index, settings, viewNames);
-                                if (sub.Commit() == TransactionStatus.Committed)
-                                    createdSheets.Add(newSheetId);
-                                else
-                                    errors.Add(sheet.SheetNumber + ": подтранзакция копирования не зафиксирована.");
-                            }
-                            catch (Exception ex)
-                            {
-                                if (sub.HasStarted()) sub.RollBack();
-                                errors.Add(sheet.SheetNumber + ": " + ex.Message);
-                            }
+                            sheetNumbers.Add(number);
+                            createdSheets.Add(newSheetId);
                         }
                     }
-                }
-
-                var commitStatus = tx.Commit();
-                if (commitStatus != TransactionStatus.Committed)
-                {
-                    errors.Add("Общая транзакция копирования листов отменена Revit (" + commitStatus + ").");
-                    createdSheets.Clear();
+                    catch (Exception ex)
+                    {
+                        if (tx.HasStarted()) tx.RollBack();
+                        errors.Add(source.SheetNumber + ": " + ex.Message);
+                    }
                 }
             }
-        }
-        finally
-        {
-            ui.DialogBoxShowing -= dialogGuard;
+            if (group.Assimilate() != TransactionStatus.Committed)
+                errors.Add("Не удалось завершить копирование листов.");
         }
 
-        // Сверяем счётчик с реально существующими листами в модели после фиксации транзакции.
         var actualCreated = createdSheets.Count(sheetId => doc.GetElement(sheetId) is ViewSheet);
-        if (createdSheets.Count > 0 && actualCreated == 0)
-            errors.Add("Revit откатил создание листов при завершении операции.");
-
         vm.Status = $"Создано листов: {actualCreated}." + (errors.Count > 0 ? " " + string.Join("; ", errors.Take(4)) : "");
         Load(ui, vm);
     }
 
-    private static ElementId CopySheet(Document doc, ViewSheet source, int index, SheetCopySettings settings, HashSet<string> viewNames)
+    private sealed class SheetCopyFailures : IFailuresPreprocessor
+    {
+        private readonly string _sheetNumber;
+        private readonly List<string> _errors;
+
+        public SheetCopyFailures(string sheetNumber, List<string> errors)
+        {
+            _sheetNumber = sheetNumber;
+            _errors = errors;
+        }
+
+        public FailureProcessingResult PreprocessFailures(FailuresAccessor accessor)
+        {
+            var failures = accessor.GetFailureMessages().Where(failure => failure.GetSeverity() >= FailureSeverity.Error).ToList();
+            if (failures.Count == 0)
+                return FailureProcessingResult.Continue;
+
+            _errors.AddRange(failures.Select(failure => _sheetNumber + ": " + failure.GetDescriptionText()));
+            return FailureProcessingResult.ProceedWithRollBack;
+        }
+    }
+
+    private static ElementId CopySheet(Document doc, ViewSheet source, int index, string number, SheetCopySettings settings, HashSet<string> viewNames)
     {
         var titleBlock = new FilteredElementCollector(doc, source.Id).OfCategory(BuiltInCategory.OST_TitleBlocks)
             .WhereElementIsNotElementType().FirstOrDefault()?.GetTypeId() ?? ElementId.InvalidElementId;
-        if (titleBlock == ElementId.InvalidElementId)
-            titleBlock = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks)
-                .WhereElementIsElementType().FirstElementId();
         var sheet = ViewSheet.Create(doc, titleBlock);
-        CopyParameters(source, sheet);
+        CopySheetParameters(source, sheet);
         sheet.Name = Transform(source.Name, settings.NameFind, settings.NameReplacement, index, " - копия {n}");
-        sheet.SheetNumber = Transform(source.SheetNumber, settings.NumberFind, settings.NumberReplacement, index, "-{n}");
+        sheet.SheetNumber = number;
 
         foreach (var viewportId in source.GetAllViewports())
         {
@@ -163,14 +164,18 @@ public class SheetCopyService
             var viewport = Viewport.Create(doc, sheet.Id, viewId, oldViewport.GetBoxCenter());
             if (viewport == null)
                 throw new InvalidOperationException($"Размещение вида «{view.Name}» на копии листа отменено.");
-            try { viewport.Rotation = oldViewport.Rotation; } catch { }
-            CopyParameters(oldViewport, viewport);
+            var viewportType = oldViewport.GetTypeId();
+            if (viewport.GetTypeId() != viewportType && viewport.IsValidType(viewportType))
+                viewport.ChangeTypeId(viewportType);
+            viewport.Rotation = oldViewport.Rotation;
+            viewport.LabelOffset = oldViewport.LabelOffset;
+            viewport.LabelLineLength = oldViewport.LabelLineLength;
         }
 
         if (settings.CopySchedules)
         {
             var schedules = new FilteredElementCollector(doc).OfClass(typeof(ScheduleSheetInstance))
-                .Cast<ScheduleSheetInstance>().Where(s => s.OwnerViewId == source.Id).ToList();
+                .Cast<ScheduleSheetInstance>().Where(s => s.OwnerViewId == source.Id && !s.IsTitleblockRevisionSchedule).ToList();
             foreach (var oldInstance in schedules)
             {
                 var schedule = doc.GetElement(oldInstance.ScheduleId) as ViewSchedule;
@@ -247,11 +252,17 @@ public class SheetCopyService
         return result.Replace("{n}", index.ToString());
     }
 
-    private static void CopyParameters(Element source, Element target)
+    private static void CopySheetParameters(ViewSheet source, ViewSheet target)
     {
         foreach (Parameter sourceParameter in source.Parameters)
         {
             if (sourceParameter.IsReadOnly || !sourceParameter.HasValue) continue;
+            var parameterId = Ids.GetValue(sourceParameter.Id);
+            // Assign each sheet identity once. Even a temporary duplicate can enqueue a Revit failure.
+            if (parameterId == (long)BuiltInParameter.SHEET_NUMBER ||
+                parameterId == (long)BuiltInParameter.SHEET_NAME ||
+                parameterId == (long)BuiltInParameter.VIEW_NAME)
+                continue;
             try
             {
                 var targetParameter = target.get_Parameter(sourceParameter.Definition);

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -89,15 +88,12 @@ public class ScheduleExportService
 
     private static void WriteSchedule(XLWorkbook workbook, ViewSchedule schedule, string sheetName)
     {
-        try { schedule.Document.Regenerate(); } catch { }
         try { schedule.RefreshData(); } catch { }
         var worksheet = workbook.Worksheets.Add(sheetName);
         var table = schedule.GetTableData();
         var row = 1;
         var headerRows = 0;
         var maxColumns = 1;
-        List<ScheduleField> visibleFields = null;
-        List<Element> scheduledElements = null;
         foreach (var sectionType in new[] { SectionType.Header, SectionType.Body, SectionType.Summary, SectionType.Footer })
         {
             var section = table.GetSectionData(sectionType);
@@ -105,46 +101,25 @@ public class ScheduleExportService
                 continue;
             try { if (section.IsDataOutOfDate()) section.RefreshData(); } catch { }
             maxColumns = Math.Max(maxColumns, section.NumberOfColumns);
-            var merged = new HashSet<string>();
-            for (var r = 0; r < section.NumberOfRows; r++)
+            var firstRow = section.FirstRowNumber;
+            var firstColumn = section.FirstColumnNumber;
+            for (var r = firstRow; r <= section.LastRowNumber; r++)
             {
-                for (var c = 0; c < section.NumberOfColumns; c++)
+                for (var c = firstColumn; c <= section.LastColumnNumber; c++)
                 {
-                    if (!section.IsValidRowNumber(r) || !section.IsValidColumnNumber(c))
+                    var mergedCell = section.GetMergedCell(r, c);
+                    if (mergedCell != null && (mergedCell.Top != r || mergedCell.Left != c))
                         continue;
 
-                    TableMergedCell mergedCell = null;
-                    try { mergedCell = section.GetMergedCell(r, c); } catch { }
-                    var isNonTopLeftMerged = mergedCell != null &&
-                        (mergedCell.Top != r || mergedCell.Left != c);
-
-                    if (!isNonTopLeftMerged)
+                    // ViewSchedule resolves the displayed value, including parameter-backed body cells.
+                    var text = schedule.GetCellText(sectionType, r, c);
+                    var excelRow = row + r - firstRow;
+                    var excelColumn = 1 + c - firstColumn;
+                    worksheet.Cell(excelRow, excelColumn).Value = text ?? "";
+                    if (mergedCell != null && (mergedCell.Bottom != r || mergedCell.Right != c))
                     {
-                        string text;
-                        try { text = section.GetCellText(r, c) ?? ""; }
-                        catch { text = ""; }
-
-                        if (string.IsNullOrEmpty(text) && sectionType == SectionType.Body)
-                        {
-                            try
-                            {
-                                text = ReadBodyCellFromElements(schedule, section, r, c,
-                                    ref visibleFields, ref scheduledElements) ?? "";
-                            }
-                            catch (Exception ex)
-                            {
-                                NPlugin.Core.Log.Warn($"Schedule export fallback ({schedule.Name}, r={r}, c={c}): {ex.Message}");
-                            }
-                        }
-
-                        worksheet.Cell(row + r, c + 1).Value = text;
-                    }
-
-                    if (mergedCell != null && (mergedCell.Top != mergedCell.Bottom || mergedCell.Left != mergedCell.Right))
-                    {
-                        var key = $"{mergedCell.Top}:{mergedCell.Bottom}:{mergedCell.Left}:{mergedCell.Right}";
-                        if (merged.Add(key))
-                            worksheet.Range(row + mergedCell.Top, mergedCell.Left + 1, row + mergedCell.Bottom, mergedCell.Right + 1).Merge();
+                        worksheet.Range(excelRow, excelColumn, row + mergedCell.Bottom - firstRow,
+                            1 + mergedCell.Right - firstColumn).Merge();
                     }
                 }
             }
@@ -162,72 +137,6 @@ public class ScheduleExportService
         worksheet.Columns(1, maxColumns).AdjustToContents(1, Math.Max(1, row - 1), 10, 60);
         if (headerRows > 0)
             worksheet.SheetView.FreezeRows(headerRows);
-    }
-
-    private static string ReadBodyCellFromElements(
-        ViewSchedule schedule,
-        TableSectionData bodySection,
-        int row,
-        int column,
-        ref List<ScheduleField> visibleFields,
-        ref List<Element> scheduledElements)
-    {
-        var doc = schedule.Document;
-        var definition = schedule.Definition;
-        if (definition == null || definition.CategoryId == null || definition.CategoryId == ElementId.InvalidElementId)
-            return "";
-
-        visibleFields ??= definition.GetFieldOrder()
-            .Select(definition.GetField)
-            .Where(f => !f.IsHidden)
-            .ToList();
-        if (column < 0 || column >= visibleFields.Count)
-            return "";
-
-        scheduledElements ??= new FilteredElementCollector(doc)
-            .OfCategoryId(definition.CategoryId)
-            .WhereElementIsNotElementType()
-            .ToList();
-
-        var field = visibleFields[column];
-        if (field.FieldType == ScheduleFieldType.Count)
-            return scheduledElements.Count.ToString();
-
-        if (definition.IsItemized)
-        {
-            if (row < 0 || row >= scheduledElements.Count)
-                return "";
-            return ReadElementFieldValue(doc, scheduledElements[row], field);
-        }
-
-        var distinct = scheduledElements
-            .Select(e => ReadElementFieldValue(doc, e, field))
-            .Where(v => !string.IsNullOrEmpty(v))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(2)
-            .ToList();
-        if (distinct.Count == 1)
-            return distinct[0];
-        return distinct.Count > 1 ? (field.MultipleValuesText ?? "<разные>") : "";
-    }
-
-    private static string ReadElementFieldValue(Document doc, Element element, ScheduleField field)
-    {
-        var target = field.FieldType == ScheduleFieldType.ElementType
-            ? doc.GetElement(element.GetTypeId())
-            : element;
-        if (target == null)
-            return "";
-
-        var parameter = target.Parameters.Cast<Parameter>()
-            .FirstOrDefault(p => p.Id == field.ParameterId);
-        if (parameter == null || !parameter.HasValue)
-            return "";
-
-        var value = parameter.AsValueString();
-        if (string.IsNullOrEmpty(value) && parameter.StorageType == StorageType.String)
-            value = parameter.AsString();
-        return value ?? "";
     }
 
     private static string BaseSheetName(string source)
