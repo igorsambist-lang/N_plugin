@@ -1,0 +1,122 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using NPlugin.Core;
+using NPlugin.Core.Coordination;
+
+namespace NPlugin.Manager.Services;
+
+public sealed class CoordinationBackgroundWorker : IDisposable
+{
+    private readonly HeavyWorkQueue _queue;
+    private readonly CoordinationTaskStore _store;
+    private readonly CoordinationRunService _runService;
+    private readonly DateTime _startedUtc = DateTime.UtcNow;
+    private CancellationTokenSource _cts;
+    private Task _loop;
+
+    public static CoordinationBackgroundWorker Default { get; } = new CoordinationBackgroundWorker(
+        HeavyWorkQueue.Default, CoordinationTaskStore.Default, new CoordinationRunService());
+
+    public event Action Changed;
+
+    public CoordinationBackgroundWorker(HeavyWorkQueue queue, CoordinationTaskStore store, CoordinationRunService runService)
+    {
+        _queue = queue;
+        _store = store;
+        _runService = runService;
+    }
+
+    public void Start()
+    {
+        if (_loop != null) return;
+        _cts = new CancellationTokenSource();
+        _loop = Task.Run(RunLoopAsync);
+    }
+
+    private async Task RunLoopAsync()
+    {
+        var owner = Environment.MachineName + ":" + System.Diagnostics.Process.GetCurrentProcess().Id;
+        while (!_cts.IsCancellationRequested)
+        {
+            try
+            {
+                var item = _queue.ClaimNext(owner, DateTime.UtcNow);
+                if (item != null)
+                {
+                    if (item.Kind == "clash.run") await ProcessAsync(item, owner);
+                    continue;
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) { Log.Warn("Coordination worker: " + ex.Message); }
+            try { await Task.Delay(TimeSpan.FromSeconds(2), _cts.Token); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task ProcessAsync(HeavyWorkItem item, string owner)
+    {
+        var task = Json.Deserialize<CoordinationTask>(item.PayloadJson);
+        if (task == null)
+        {
+            _queue.Complete(item.JobId, owner, "Failed");
+            return;
+        }
+        if (task.Schedule.Mode != "Now" && item.ReadyAtUtc < _startedUtc && !CoordinationScheduleCalculator.ShouldRunMissed(task.Schedule, item.ReadyAtUtc, _startedUtc))
+        {
+            task.State = CoordinationTaskState.Scheduled;
+            task.ResultSummary = "Запуск пропущен: ПК или агент был выключен. Политика: пропускать.";
+            task.Schedule.LastRunAt = item.ReadyAtUtc;
+            _store.Save(task);
+            _queue.Complete(item.JobId, owner, "Skipped");
+            Changed?.Invoke();
+            return;
+        }
+
+        using var heartbeat = new Timer(_ => _queue.Heartbeat(item.JobId, owner, DateTime.UtcNow), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+        try
+        {
+            await _runService.RunAsync(task, _cts.Token);
+            _queue.Complete(item.JobId, owner, task.State == CoordinationTaskState.Completed ? "Completed" : "PartiallyCompleted");
+        }
+        catch (OperationCanceledException)
+        {
+            _queue.Complete(item.JobId, owner, "Interrupted");
+        }
+        catch (Exception)
+        {
+            _queue.Complete(item.JobId, owner, "Failed");
+        }
+        finally
+        {
+            EnqueueNextRun(task);
+            Changed?.Invoke();
+        }
+    }
+
+    private void EnqueueNextRun(CoordinationTask task)
+    {
+        if (task.Schedule.Mode != "Recurring") return;
+        var next = CoordinationScheduleCalculator.NextRuns(task.Schedule, DateTime.UtcNow, 1).FirstOrDefault();
+        if (next == default) return;
+        task.State = CoordinationTaskState.Scheduled;
+        _store.Save(task);
+        var item = new HeavyWorkItem
+        {
+            UniqueKey = CoordinationScheduleCalculator.ScheduledUniqueKey(task.TaskId, next),
+            Kind = "clash.run",
+            ReadyAtUtc = next,
+            PayloadJson = _store.CreateImmutableSnapshot(task),
+        };
+        item.RunId = item.JobId;
+        _queue.Enqueue(item);
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

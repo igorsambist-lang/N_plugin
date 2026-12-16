@@ -1,0 +1,88 @@
+<UserControl x:Class="NPlugin.Manager.Views.CoordinationTasksView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="0,0,0,10">
+            <TextBlock Text="Задачи" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Text="BIM-координация · поиск коллизий через Navisworks Manage" Style="{DynamicResource NPluginMutedText}" Margin="0,2,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBox Text="{Binding ProjectFilter, UpdateSourceTrigger=PropertyChanged}" Width="150" ToolTip="Фильтр по объекту" Margin="0,0,6,0" />
+            <ComboBox ItemsSource="{Binding StateFilters}" SelectedItem="{Binding StateFilter}" Width="150" Margin="0,0,6,0" />
+            <DatePicker SelectedDate="{Binding DateFrom}" Width="125" Margin="0,0,6,0" />
+            <DatePicker SelectedDate="{Binding DateTo}" Width="125" Margin="0,0,12,0" />
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" />
+        </StackPanel>
+        <WrapPanel Grid.Row="2" Margin="0,0,0,10">
+            <Button Content="Создать" Command="{Binding CreateCommand}" Style="{DynamicResource NPluginPrimaryButton}" Margin="0,0,6,6" Padding="16,5" />
+            <Button Content="Продолжить черновик" Command="{Binding ContinueCommand}" Margin="0,0,6,6" />
+            <Button Content="Копировать" Command="{Binding CopyCommand}" Margin="0,0,6,6" />
+            <Button Content="Изменить запуски" Command="{Binding ScheduleCommand}" Margin="0,0,6,6" />
+            <Button Content="Запустить сейчас" Command="{Binding RunCommand}" Margin="0,0,6,6" />
+            <Button Content="В очередь" Command="{Binding QueueCommand}" Margin="0,0,6,6" />
+            <Button Content="Отменить" Command="{Binding CancelCommand}" Margin="0,0,6,6" />
+            <Button Content="Повторить" Command="{Binding RetryCommand}" Margin="0,0,6,6" />
+            <Button Content="Ответы инженеров" Command="{Binding DecisionsCommand}" Margin="0,0,6,6" />
+            <Button Content="Журнал" Command="{Binding OpenLogCommand}" Margin="0,0,6,6" />
+            <Button Content="Папка" Command="{Binding OpenFolderCommand}" Margin="0,0,6,6" />
+            <Button Content="Сводка" Command="{Binding OpenSummaryCommand}" Margin="0,0,6,6" />
+        </WrapPanel>
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding Tasks}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Expander IsExpanded="{Binding IsExpanded}" PreviewMouseLeftButtonDown="TaskSelected"
+                                  BorderBrush="#FFDDE3EA" BorderThickness="1" Background="White" Margin="0,0,0,7" Padding="4">
+                            <Expander.Header>
+                                <Grid Width="520">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding ProjectId}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Status}" Foreground="#FF0A84FF" />
+                                    <ProgressBar Grid.Column="3" Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="7" VerticalAlignment="Center" />
+                                </Grid>
+                            </Expander.Header>
+                            <Border Padding="12,8" Background="#FFFAFBFC">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <StackPanel Margin="0,0,12,8">
+                                        <TextBlock Text="Тип и шаблон" Style="{DynamicResource NPluginMutedText}" />
+                                        <TextBlock Text="{Binding Type}" />
+                                        <TextBlock Text="{Binding Template}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,12,8">
+                                        <TextBlock Text="Этап" Style="{DynamicResource NPluginMutedText}" />
+                                        <TextBlock Text="{Binding Stage}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Current}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,0,8">
+                                        <TextBlock Text="Начало / длительность" Style="{DynamicResource NPluginMutedText}" />
+                                        <TextBlock Text="{Binding Started}" />
+                                        <TextBlock Text="{Binding Duration}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,12,0">
+                                        <TextBlock Text="Ближайший запуск" Style="{DynamicResource NPluginMutedText}" />
+                                        <TextBlock Text="{Binding NextRun}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Row="1" Grid.Column="2">
+                                        <TextBlock Text="Прогресс" Style="{DynamicResource NPluginMutedText}" />
+                                        <TextBlock Text="{Binding Progress}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0">
+                                        <TextBlock Text="Результат" Style="{DynamicResource NPluginMutedText}" />
+                                        <TextBlock Text="{Binding Result}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Expander>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <TextBlock Grid.Row="4" Text="{Binding Status}" Style="{DynamicResource NPluginHintText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+    </Grid>
+</UserControl>

@@ -11,12 +11,17 @@ namespace NPlugin.Core.Clash;
 public class NavisworksClashReport
 {
     public string Units { get; set; } = "m";
+    public string ProjectId { get; set; } = "";
+    public string RunId { get; set; } = "";
+    public string SourceRevision { get; set; } = "";
     public List<NavisworksClashTest> Tests { get; set; } = new List<NavisworksClashTest>();
 }
 
 public class NavisworksClashTest
 {
     public string Name { get; set; } = "";
+    public string TestId { get; set; } = "";
+    public string Kind { get; set; } = "Hard";
     public string SourcePath { get; set; } = "";
     public List<NavisworksClashResult> Results { get; set; } = new List<NavisworksClashResult>();
 }
@@ -33,11 +38,21 @@ public class NavisworksClashResult
     public double? PointYFeet { get; set; }
     public double? PointZFeet { get; set; }
     public List<NavisworksClashObject> Objects { get; set; } = new List<NavisworksClashObject>();
+    public List<NavisworksClashComment> Comments { get; set; } = new List<NavisworksClashComment>();
+}
+
+public class NavisworksClashComment
+{
+    public string Author { get; set; } = "";
+    public string Body { get; set; } = "";
+    public DateTime? CreatedAt { get; set; }
 }
 
 public class NavisworksClashObject
 {
     public long? ElementId { get; set; }
+    public string UniqueId { get; set; } = "";
+    public string LinkInstanceId { get; set; } = "";
     public string ItemName { get; set; } = "";
     public string Category { get; set; } = "";
     public string ModelName { get; set; } = "";
@@ -57,7 +72,39 @@ public static class NavisworksClashReportReader
         var report = Read(stream);
         foreach (var test in report.Tests)
             test.SourcePath = path;
+        ApplyMetadata(path, report);
         return report;
+    }
+
+    private static void ApplyMetadata(string path, NavisworksClashReport report)
+    {
+        var metadataPath = path + ".nplugin.json";
+        if (!File.Exists(metadataPath)) return;
+        var metadata = Json.Deserialize<ClashExchangeMetadata>(File.ReadAllText(metadataPath));
+        if (metadata == null || metadata.SchemaVersion != 1) return;
+        report.ProjectId = metadata.ProjectId ?? "";
+        report.RunId = metadata.RunId ?? "";
+        report.SourceRevision = metadata.SourceRevision ?? "";
+        foreach (var test in report.Tests)
+        {
+            var testMetadata = metadata.Tests.FirstOrDefault(item => item.Name == test.Name);
+            if (testMetadata == null) continue;
+            test.TestId = testMetadata.TestId ?? "";
+            test.Kind = testMetadata.Kind ?? "Hard";
+            foreach (var result in test.Results)
+            {
+                var resultMetadata = testMetadata.Results.FirstOrDefault(item => item.NativeGuid == result.Guid);
+                if (resultMetadata == null) continue;
+                for (var index = 0; index < result.Objects.Count && index < resultMetadata.Objects.Count; index++)
+                {
+                    var source = resultMetadata.Objects[index];
+                    var target = result.Objects[index];
+                    target.UniqueId = source.UniqueId ?? target.UniqueId;
+                    target.LinkInstanceId = source.LinkInstanceId ?? target.LinkInstanceId;
+                    target.ElementId = source.ElementId ?? target.ElementId;
+                }
+            }
+        }
     }
 
     public static NavisworksClashReport Read(Stream stream)
@@ -139,6 +186,22 @@ public static class NavisworksClashReportReader
                 result.Objects.Add(ReadObject(item));
         }
 
+        var comments = Child(element, "comments");
+        if (comments != null)
+        {
+            foreach (var comment in comments.Elements().Where(e => LocalName(e) == "comment"))
+            {
+                DateTime created;
+                result.Comments.Add(new NavisworksClashComment
+                {
+                    Author = Attribute(comment, "author") ?? ChildText(comment, "author") ?? "",
+                    Body = Attribute(comment, "body") ?? ChildText(comment, "body") ?? comment.Value.Trim(),
+                    CreatedAt = DateTime.TryParse(Attribute(comment, "createdAt") ?? ChildText(comment, "createdAt"), CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind, out created) ? created : (DateTime?)null,
+                });
+            }
+        }
+
         return result;
     }
 
@@ -163,6 +226,8 @@ public static class NavisworksClashReportReader
             ElementId = long.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out id) && id > 0
                 ? id
                 : (long?)null,
+            UniqueId = FindValue(attributes, "unique id", "uniqueid", "unique_id", "revit unique id") ?? "",
+            LinkInstanceId = FindValue(attributes, "link instance id", "linkinstanceid", "revit link instance id") ?? "",
             ItemName = FindValue(attributes, "item name", "name") ?? path.LastOrDefault() ?? "",
             Category = FindValue(attributes, "category", "item type") ?? "",
             ModelName = FindValue(attributes, "file name", "model name")

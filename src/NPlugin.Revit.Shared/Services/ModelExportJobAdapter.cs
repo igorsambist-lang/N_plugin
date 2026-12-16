@@ -34,15 +34,21 @@ public static class ModelExportJobAdapter
             },
             OutputDir = project.OutputDir ?? "",
             Models = (project.Models ?? new List<ModelExportModelSettings>())
-                .Where(m => m != null)
+                .Where(m => m != null && m.IsExport)
                 .Select(m => new ExportJobModel
                 {
                     ModelId = ModelIdentity.HashPath(m.Path),
                     Path = m.Path ?? "",
                     OutputName = m.OutputName ?? "",
-                    Formats = new List<string> { string.IsNullOrWhiteSpace(m.Format) ? ModelExportFormats.RvtDetached : m.Format },
+                    NwcOutputDir = m.NwcOutputDir ?? "",
+                    IfcOutputDir = m.IfcOutputDir ?? "",
+                    RvtOutputFile = m.RvtOutputFile ?? "",
+                    Formats = m.Formats != null && m.Formats.Count > 0
+                        ? m.Formats.Distinct().ToList()
+                        : new List<string> { string.IsNullOrWhiteSpace(m.Format) ? ModelExportFormats.RvtDetached : m.Format },
+                    Options = m.ExportOverrides?.Clone() ?? project.ExportOptions?.Clone() ?? new ExportOptionsSettings(),
                     Views = (m.Views ?? new List<ModelExportViewSettings>())
-                        .Select(v => new ExportJobView { ViewName = v.ViewName, OutputName = v.OutputName })
+                        .Select(v => new ExportJobView { IsExport = v.IsExport, ViewName = v.ViewName, OutputName = v.OutputName })
                         .ToList(),
                 })
                 .ToList(),
@@ -57,11 +63,13 @@ public static class ModelExportJobAdapter
             Id = string.IsNullOrWhiteSpace(request.TemplateId) ? Guid.NewGuid().ToString("N") : request.TemplateId,
             TemplateVersion = request.TemplateVersion > 0 ? request.TemplateVersion : CurrentTemplateVersion,
             Name = name ?? "Шаблон " + (request.TemplateId ?? ""),
+            ExportOptions = request.Models?.FirstOrDefault()?.Options?.Clone() ?? new ExportOptionsSettings(),
             OutputDir = request.OutputDir ?? "",
             Models = (request.Models ?? new List<ExportJobModel>())
                 .Select(m => new ModelExportModelSettings
                 {
                     Path = m.Path,
+                    ExportOverrides = m.Options?.Clone(),
                     Format = m.Formats?.FirstOrDefault() ?? ModelExportFormats.RvtDetached,
                     OutputName = string.IsNullOrWhiteSpace(m.OutputName)
                         ? Path.GetFileNameWithoutExtension(m.Path)

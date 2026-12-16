@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "taskId": "task-p01-clash-01",
+  "projectId": "P01",
+  "name": "Поиск коллизий через Navisworks",
+  "exportTemplateId": "export-p01-nwc",
+  "exportTemplateVersion": 1,
+  "approvedExportTemplateVersion": 1,
+  "navisworksVersion": "2025",
+  "state": "Draft",
+  "matrixMode": "ModelOrSection",
+  "toleranceChoiceConfirmed": true,
+  "defaultHardTolerance": { "value": 0.02, "unit": "Millimeters" },
+  "models": [
+    {
+      "modelId": "model-ov01",
+      "representationId": "model-ov01:view-3d",
+      "displayName": "ОВ01",
+      "sectionCode": "ОВ",
+      "sourcePath": "C:\\NBIM\\P01\\ОВ01.rvt",
+      "revitVersion": "2024",
+      "viewId": "view-3d",
+      "viewName": "Navisworks",
+      "selected": true,
+      "freshnessUnknown": true
+    },
+    {
+      "modelId": "model-vk01",
+      "representationId": "model-vk01:view-3d",
+      "displayName": "ВК01",
+      "sectionCode": "ВК",
+      "sourcePath": "C:\\NBIM\\P01\\ВК01.rvt",
+      "revitVersion": "2024",
+      "viewId": "view-3d",
+      "viewName": "Navisworks",
+      "selected": true,
+      "freshnessUnknown": true
+    },
+    {
+      "modelId": "model-kj01",
+      "representationId": "model-kj01:view-3d",
+      "displayName": "КЖ01",
+      "sectionCode": "КЖ",
+      "sourcePath": "C:\\NBIM\\P01\\КЖ01.rvt",
+      "revitVersion": "2024",
+      "viewId": "view-3d",
+      "viewName": "Navisworks",
+      "selected": true,
+      "freshnessUnknown": true
+    },
+    {
+      "modelId": "model-ar01",
+      "representationId": "model-ar01:view-3d",
+      "displayName": "АР01",
+      "sectionCode": "АР",
+      "sourcePath": "C:\\NBIM\\P01\\АР01.rvt",
+      "revitVersion": "2024",
+      "selected": false,
+      "freshnessUnknown": true
+    }
+  ],
+  "rows": [
+    { "rowId": "row-ov", "modelId": "model-ov01", "representationId": "model-ov01:view-3d", "displayName": "ОВ01", "sectionCode": "ОВ", "order": 0, "mergedModelIds": ["model-ov01:view-3d"], "includeInternalPairs": true },
+    { "rowId": "row-vk", "modelId": "model-vk01", "representationId": "model-vk01:view-3d", "displayName": "ВК01", "sectionCode": "ВК", "order": 1, "mergedModelIds": ["model-vk01:view-3d"], "includeInternalPairs": true },
+    { "rowId": "row-kj", "modelId": "model-kj01", "representationId": "model-kj01:view-3d", "displayName": "КЖ01", "sectionCode": "КЖ", "order": 2, "mergedModelIds": ["model-kj01:view-3d"], "includeInternalPairs": true }
+  ],
+  "cells": [],
+  "tests": [],
+  "excludedRuleKeys": [],
+  "parameterPropertyMap": {},
+  "schedule": {
+    "mode": "Recurring",
+    "startAt": "2026-12-16T21:30:00",
+    "timeZoneId": "Russian Standard Time",
+    "daysOfWeek": [],
+    "intervalDays": 1,
+    "missedStartPolicy": "Skip"
+  },
+  "reportsRoot": "C:\\NBIM\\P01\\Coordination",
+  "workingNwfPath": "C:\\NBIM\\P01\\Coordination\\_Workspace\\task-p01-clash-01\\Working.nwf",
+  "publishNwd": true,
+  "allowPartialRun": false,
+  "useVerifiedNwcSet": false
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectId": "P01",
+  "sourceRevision": "rev12",
+  "responses": [
+    {
+      "schemaVersion": 1,
+      "projectId": "P01",
+      "runId": "R042",
+      "testId": "T07",
+      "resultId": "C151",
+      "responseId": "E9001",
+      "sourceRevision": "rev12",
+      "originalStatus": "Active",
+      "proposedStatus": "Approved",
+      "reason": "AcceptedIntersection",
+      "comment": "Проход через гильзу согласован по узлу ВК-17",
+      "author": "engineer-03",
+      "createdAt": "2026-12-15T18:00:00Z",
+      "method": "manual"
+    }
+  ]
+}

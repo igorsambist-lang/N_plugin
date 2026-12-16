@@ -65,6 +65,56 @@ public class NavisworksClashReportTests
         Assert.Equal(1.0, Read(xml).Tests.Single().Results.Single().PointXFeet.Value, 7);
     }
 
+    [Fact]
+    public void Load_ReadsSidecarIdentityAndComments()
+    {
+        var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NPluginXmlTests_" + System.Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var path = System.IO.Path.Combine(directory, "report.xml");
+        try
+        {
+            System.IO.File.WriteAllText(path, "<exchange units='m'><clashtest name='T'><clashresults><clashresult guid='C1' status='approved'><comments><comment author='coord'><body>Согласовано</body></comment></comments><clashobjects><clashobject/><clashobject/></clashobjects></clashresult></clashresults></clashtest></exchange>");
+            System.IO.File.WriteAllText(path + ".nplugin.json", Json.Serialize(new ClashExchangeMetadata
+            {
+                ProjectId = "P1",
+                RunId = "R1",
+                SourceRevision = "rev12",
+                Tests = new System.Collections.Generic.List<ClashExchangeTestMetadata>
+                {
+                    new ClashExchangeTestMetadata
+                    {
+                        TestId = "T07",
+                        Name = "T",
+                        Kind = "Hard",
+                        Results = new System.Collections.Generic.List<ClashExchangeResultMetadata>
+                        {
+                            new ClashExchangeResultMetadata
+                            {
+                                NativeGuid = "C1",
+                                Objects = new System.Collections.Generic.List<ClashExchangeObjectMetadata>
+                                {
+                                    new ClashExchangeObjectMetadata { UniqueId = "uid-a", LinkInstanceId = "10" },
+                                    new ClashExchangeObjectMetadata { UniqueId = "uid-b", ElementId = 20 },
+                                },
+                            },
+                        },
+                    },
+                },
+            }));
+
+            var report = NavisworksClashReportReader.Load(path);
+            var result = report.Tests.Single().Results.Single();
+
+            Assert.Equal("P1", report.ProjectId);
+            Assert.Equal("T07", report.Tests[0].TestId);
+            Assert.Equal("uid-a", result.Objects[0].UniqueId);
+            Assert.Equal("10", result.Objects[0].LinkInstanceId);
+            Assert.Equal(20, result.Objects[1].ElementId);
+            Assert.Equal("Согласовано", result.Comments.Single().Body);
+        }
+        finally { System.IO.Directory.Delete(directory, true); }
+    }
+
     private static NavisworksClashReport Read(string xml)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));

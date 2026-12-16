@@ -1066,6 +1066,7 @@
   "Manager_Title": "N Plugin — Manager",
   "Manager_Subtitle": "Manage the plugin, Revit versions, and updates",
   "Manager_NavPlugins": "Plugins",
+  "Manager_NavTasks": "Tasks",
   "Manager_NavUpdates": "Updates",
   "Manager_NavAccount": "Account",
   "Manager_ManagerVersion": "Manager version:",

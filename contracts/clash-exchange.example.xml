@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exchange units="m" generatedBy="NPlugin">
+  <batchtest>
+    <clashtests>
+      <clashtest name="ОВ01_КЖ01">
+        <clashresults>
+          <clashgroup name="ОВ_Приток">
+            <clashresults>
+              <clashresult name="Конфликт1" guid="25ee6da5-f7de-4955-97c5-349342b5d14c" status="new" distance="-0.001">
+                <description>По пересечению</description>
+                <clashpoint><pos3f x="8.06" y="67.76" z="3.10" /></clashpoint>
+                <clashobjects>
+                  <clashobject>
+                    <pathlink><node>ОВ01.nwc</node><node>Воздуховоды</node></pathlink>
+                    <objectattribute><name>Element ID</name><value>1023456</value></objectattribute>
+                    <smarttags><smarttag><name>Unique ID</name><value>6f8f0a6e-...-001</value></smarttag></smarttags>
+                  </clashobject>
+                  <clashobject>
+                    <pathlink><node>КЖ01.nwc</node><node>Плиты</node></pathlink>
+                    <objectattribute><name>Element ID</name><value>2054321</value></objectattribute>
+                    <smarttags><smarttag><name>Unique ID</name><value>6f8f0a6e-...-002</value></smarttag></smarttags>
+                  </clashobject>
+                </clashobjects>
+                <comments />
+              </clashresult>
+            </clashresults>
+          </clashgroup>
+          <clashresult name="Конфликт2" guid="66b39fb1-eafe-5c20-ef9d-d287abc86113" status="approved" distance="-0.002">
+            <clashpoint><pos3f x="9" y="68" z="3" /></clashpoint>
+            <clashobjects><clashobject /><clashobject /></clashobjects>
+            <comments><comment author="coordinator"><body>Согласовано по узлу ВК-17</body></comment></comments>
+          </clashresult>
+        </clashresults>
+      </clashtest>
+    </clashtests>
+  </batchtest>
+</exchange>

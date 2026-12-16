@@ -36,6 +36,7 @@ public partial class App : Application
         IsSetupMode = HasArg(args, "--setup");
         var isUpdates = HasArg(args, "--updates");
         StartMinimized = HasArg(args, "--minimized");
+        var startPage = IsSetupMode ? "plugins" : HasArg(args, "--tasks") ? "tasks" : null;
 
         _mutex = new Mutex(true, MutexName, out var createdNew);
         if (!createdNew)
@@ -64,7 +65,7 @@ public partial class App : Application
 
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         _exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
-        StartIpcListener(_showEvent, () => Dispatcher.Invoke(() => ShowMainWindow(IsSetupMode ? "plugins" : null, isUpdates)));
+        StartIpcListener(_showEvent, () => Dispatcher.Invoke(() => ShowMainWindow(startPage, isUpdates)));
         StartIpcListener(_exitEvent, () => Dispatcher.Invoke(ExitApplication));
 
         _tray = new ManagerTrayService();
@@ -86,9 +87,10 @@ public partial class App : Application
         Log.Info("N Plugin Manager started.");
         _ = _mainWindow.VM.Updates.CheckAsync();
         RemoteExportWorker.Default.Start();
+        CoordinationBackgroundWorker.Default.Start();
 
         if (!StartMinimized)
-            ShowMainWindow(IsSetupMode ? "plugins" : null);
+            ShowMainWindow(startPage);
     }
 
     private void EnsureDefaultAutostart()
@@ -164,6 +166,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _tray?.Dispose();
+        CoordinationBackgroundWorker.Default.Dispose();
+        RemoteExportWorker.Default.Dispose();
         _showEvent?.Dispose();
         _exitEvent?.Dispose();
         if (_mutex != null)

@@ -8,6 +8,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NPlugin.Core;
 using NPlugin.Core.Analytics;
+using NPlugin.Core.Coordination;
 using NPlugin.Core.Exporting;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
@@ -32,13 +33,36 @@ public class ModelExportService
         vm.ExportRequested += settings =>
         {
             _activeCancellation = new CancellationTokenSource();
-            _runner.Run(ui => ExportAll(ui, settings, vm, _activeCancellation.Token));
+            _ = ExportWithGateAsync(settings, vm, _activeCancellation.Token);
         };
         vm.CancelRequested += () => _activeCancellation?.Cancel();
         vm.LoadViewsRequested += model => _runner.Run(ui => LoadViews(ui, model, vm));
     }
 
-    private void ExportAll(UIApplication ui, ModelExportSettings settings, ModelExportViewModel vm, CancellationToken cancellationToken)
+    private async System.Threading.Tasks.Task ExportWithGateAsync(ModelExportSettings settings, ModelExportViewModel vm,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            vm.Busy = true;
+            vm.Status = Loc.Get("Status_InQueue");
+            using (var lease = await HeavyWorkGate.AcquireAsync(cancellationToken))
+                _runner.Run(ui => ExportAll(ui, settings, vm, cancellationToken, lease.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            vm.Busy = false;
+            vm.Status = Loc.Get("Common_Cancel");
+        }
+        catch (Exception ex)
+        {
+            vm.Busy = false;
+            vm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message;
+        }
+    }
+
+    private void ExportAll(UIApplication ui, ModelExportSettings settings, ModelExportViewModel vm, CancellationToken cancellationToken,
+        string heavyWorkOwnerToken = "")
     {
         vm.Busy = true;
         var summaryRows = new List<ExportSummaryRow>();
@@ -46,7 +70,7 @@ public class ModelExportService
         var scheduleFailed = 0;
         try
         {
-            foreach (var project in settings.Projects.Where(p => p.Models.Count > 0))
+            foreach (var project in settings.Projects.Where(p => p.Models.Any(model => model.IsExport)))
             {
                 var projectVm = vm.Projects.FirstOrDefault(p => p.Id == project.Id);
                 if (project.IsScheduled)
@@ -68,6 +92,7 @@ public class ModelExportService
                 }
 
                 var request = ModelExportJobAdapter.FromProject(project, ExportJobSource.Manual);
+                request.HeavyWorkOwnerToken = heavyWorkOwnerToken ?? "";
                 var result = ExecuteJob(ui, request, item =>
                 {
                     vm.UpdateModelStatus(project.Id, item.ModelPath, FormatItemStatus(item));
@@ -103,9 +128,10 @@ public class ModelExportService
     }
 
     public static int ExportProject(UIApplication ui, ModelExportProjectSettings project,
-        Action<string, string, string> statusChanged = null)
+        Action<string, string, string> statusChanged = null, string heavyWorkOwnerToken = "")
     {
         var request = ModelExportJobAdapter.FromProject(project, ExportJobSource.Scheduled);
+        request.HeavyWorkOwnerToken = heavyWorkOwnerToken ?? "";
         var result = ExecuteJob(ui, request, item => statusChanged?.Invoke(project.Id, item.ModelPath, FormatItemStatus(item)));
         return result.FailedCount + result.CanceledCount;
     }
@@ -281,7 +307,12 @@ public class ModelExportService
         var outputName = FileNameTemplate.Sanitize(string.IsNullOrWhiteSpace(model.OutputName)
             ? Path.GetFileNameWithoutExtension(model.Path)
             : model.OutputName);
-        if (IsServerPath(outputDir) && format != ModelExportFormats.RvtCentral)
+        var formatOutputDir = format == ModelExportFormats.Nwc && !string.IsNullOrWhiteSpace(model.NwcOutputDir)
+            ? model.NwcOutputDir
+            : format == ModelExportFormats.Ifc && !string.IsNullOrWhiteSpace(model.IfcOutputDir)
+                ? model.IfcOutputDir
+                : outputDir;
+        if (IsServerPath(formatOutputDir) && format != ModelExportFormats.RvtCentral)
             throw new InvalidOperationException(Loc.Get("Export_RevitServerHint"));
         if (format == ModelExportFormats.RvtPackage)
         {
@@ -309,8 +340,10 @@ public class ModelExportService
                 case ModelExportFormats.RvtCleanup:
                     if (format == ModelExportFormats.RvtCleanup)
                         Cleanup(doc, runId);
-                    var target = CombineOutputPath(outputDir, outputName + ".rvt");
-                    SaveRvt(doc, target, format == ModelExportFormats.RvtCentral);
+                    var target = !string.IsNullOrWhiteSpace(model.RvtOutputFile)
+                        ? model.RvtOutputFile
+                        : CombineOutputPath(formatOutputDir, outputName + ".rvt");
+                    SaveRvt(doc, target, format == ModelExportFormats.RvtCentral, model.Options);
                     var files = new List<string> { target };
                     if (format == ModelExportFormats.RvtAudit)
                     {
@@ -321,10 +354,10 @@ public class ModelExportService
                     }
                     return (format == ModelExportFormats.RvtCleanup ? Loc.Get("Export_DoneRvtCleanup") : Loc.Get("Export_DoneRvt"), files);
                 case ModelExportFormats.Nwc:
-                    var nwc = ExportNwc(doc, model, outputDir, outputName);
+                    var nwc = ExportNwc(doc, model, formatOutputDir, outputName);
                     return (Loc.Format("Export_DoneNwc", nwc.count), nwc.files);
                 case ModelExportFormats.Ifc:
-                    var ifc = ExportIfc(doc, model, outputDir, outputName);
+                    var ifc = ExportIfc(doc, model, formatOutputDir, outputName);
                     return (Loc.Format("Export_DoneIfc", ifc.count), ifc.files);
                 default:
                     throw new InvalidDataException(Loc.Get("Export_UnknownFormat") + format);
@@ -348,8 +381,9 @@ public class ModelExportService
         return IsServerPath(directory) ? directory.TrimEnd('/', '\\') + "/" + fileName : Path.Combine(directory, fileName);
     }
 
-    private static void SaveRvt(Document doc, string target, bool central)
+    private static void SaveRvt(Document doc, string target, bool central, ExportOptionsSettings configured)
     {
+        configured = configured ?? new ExportOptionsSettings();
         if (!IsServerPath(target))
             Directory.CreateDirectory(Path.GetDirectoryName(target));
         var options = new SaveAsOptions
@@ -368,7 +402,7 @@ public class ModelExportService
         else
         {
             doc.SaveAs(target, options);
-            UnloadRevitLinks(target);
+            if (configured.RvtUnloadLinksAfterSave) UnloadRevitLinks(target);
         }
     }
 
@@ -403,18 +437,25 @@ public class ModelExportService
         var files = new List<string>();
         foreach (var export in exports)
         {
+            var configured = model.Options ?? new ExportOptionsSettings();
             var options = new NavisworksExportOptions
             {
                 ExportScope = NavisworksExportScope.View,
                 ViewId = export.View.Id,
-                ConvertElementProperties = true,
-                Parameters = NavisworksParameters.All,
-                ExportElementIds = true,
-                ExportLinks = true,
-                ExportParts = true,
-                ExportRoomGeometry = true,
-                ExportRoomAsAttribute = true,
-                Coordinates = NavisworksCoordinates.Shared
+                ConvertElementProperties = configured.NwcConvertElementProperties,
+                Parameters = configured.NwcParametersAll ? NavisworksParameters.All : NavisworksParameters.Elements,
+                ExportElementIds = configured.NwcExportElementIds,
+                ExportLinks = configured.NwcExportLinks,
+                ExportParts = configured.NwcExportParts,
+                ExportRoomGeometry = configured.NwcExportRoomGeometry,
+                ExportRoomAsAttribute = configured.NwcExportRoomAsAttribute,
+                Coordinates = configured.NwcSharedCoordinates ? NavisworksCoordinates.Shared : NavisworksCoordinates.Internal,
+                DivideFileIntoLevels = configured.NwcDivideFileIntoLevels,
+                FindMissingMaterials = configured.NwcFindMissingMaterials,
+                ExportUrls = configured.NwcExportUrls,
+                ConvertLinkedCADFormats = configured.NwcConvertLinkedCadFormats,
+                ConvertLights = configured.NwcConvertLights,
+                FacetingFactor = configured.NwcFacetingFactor,
             };
             ExportFile.Write(outputDir, export.OutputName, ".nwc", stage =>
             {
@@ -432,12 +473,15 @@ public class ModelExportService
         var files = new List<string>();
         foreach (var export in exports)
         {
+            var configured = model.Options ?? new ExportOptionsSettings();
             var options = new IFCExportOptions
             {
-                ExportBaseQuantities = true,
-                SpaceBoundaryLevel = 0,
-                WallAndColumnSplitting = false
+                ExportBaseQuantities = configured.IfcExportBaseQuantities,
+                SpaceBoundaryLevel = configured.IfcSpaceBoundaryLevel,
+                WallAndColumnSplitting = configured.IfcWallAndColumnSplitting
             };
+            if (!string.IsNullOrWhiteSpace(configured.IfcFileVersion) && configured.IfcFileVersion != "Default")
+                options.FileVersion = (IFCVersion)Enum.Parse(typeof(IFCVersion), configured.IfcFileVersion, true);
             if (export.View != null)
                 options.FilterViewId = export.View.Id;
             ExportFile.Write(outputDir, export.OutputName, ".ifc", stage =>
@@ -485,6 +529,7 @@ public class ModelExportService
         var result = new List<ViewExport>();
         foreach (var configured in model.Views ?? new List<ExportJobView>())
         {
+            if (!configured.IsExport) continue;
             var view = views.FirstOrDefault(v => string.Equals(v.Name, configured.ViewName, StringComparison.OrdinalIgnoreCase));
             if (view == null)
                 throw new InvalidOperationException(Loc.Get("Navis_3dViewNotFound") + configured.ViewName);

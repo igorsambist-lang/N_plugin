@@ -1,0 +1,262 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace NPlugin.Core.Coordination;
+
+public static class ClashMatrixGenerator
+{
+    public static List<ClashSide> CreateDefaultRows(IEnumerable<CoordinationModel> models, bool mergeBySection = false)
+    {
+        var selected = (models ?? Enumerable.Empty<CoordinationModel>()).Where(model => model.Selected).ToList();
+        if (mergeBySection)
+        {
+            return selected.GroupBy(model => model.SectionCode ?? "")
+                .Select(group => new ClashSide
+                {
+                    RowId = "section:" + group.Key,
+                    ModelId = group.Key,
+                    DisplayName = group.Key,
+                    SectionCode = group.Key,
+                    IsSectionMerge = true,
+                    MergedModelIds = group.Select(model => model.RepresentationId).ToList(),
+                })
+                .OrderBy(row => row.DisplayName, RussianNameComparer)
+                .Select((row, index) => { row.Order = index; return row; })
+                .ToList();
+        }
+
+        return selected.OrderBy(model => model.DisplayName, RussianNameComparer)
+            .Select((model, index) => new ClashSide
+            {
+                RowId = "model:" + model.ModelId,
+                ModelId = model.ModelId,
+                RepresentationId = model.RepresentationId,
+                DisplayName = model.DisplayName,
+                SectionCode = model.SectionCode,
+                Order = index,
+                MergedModelIds = new List<string> { model.RepresentationId },
+            }).ToList();
+    }
+
+    public static List<PlannedClashTest> Generate(CoordinationTask task)
+    {
+        if (task == null) throw new ArgumentNullException(nameof(task));
+        if (!task.ToleranceChoiceConfirmed)
+            throw new InvalidOperationException("Перед первым утверждением выберите допуск Hard: 0,02 мм, 20 мм (0,02 м) или своё значение.");
+
+        var rows = task.Rows.OrderBy(row => row.Order).ToList();
+        var existing = (task.Tests ?? new List<PlannedClashTest>()).ToDictionary(test => test.RuleKey, StringComparer.Ordinal);
+        var result = new List<PlannedClashTest>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            for (var j = i; j < rows.Count; j++)
+            {
+                var cell = FindCell(task.Cells, rows[i].RowId, rows[j].RowId);
+                var rules = cell?.Rules ?? DefaultRules(i == j, task.DefaultHardTolerance);
+                foreach (var rule in rules.Where(rule => rule.IsEnabled))
+                {
+                    var key = RuleKey(rows[i].RowId, rows[j].RowId, rule.RuleId);
+                    if (task.ExcludedRuleKeys.Contains(key))
+                        continue;
+                    var generated = CreateOrUpdate(existing, key, rows[i], rows[j], rule, task.NameSettings);
+                    result.Add(generated);
+                }
+            }
+        }
+
+        if (task.IncludeWholeModelDuplicates && task.MatrixMode != MatrixMode.ModelOrSection)
+            AddWholeModelDuplicates(task, rows, existing, result);
+
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < result.Count; index++)
+        {
+            var test = result[index];
+            var desiredName = !string.IsNullOrWhiteSpace(test.ManualName)
+                ? test.ManualName.Trim()
+                : BuildName(test.SideA, test.SideB, test.Kind, task.NameSettings, index + 1);
+            var uniqueName = desiredName;
+            var suffix = 2;
+            while (!usedNames.Add(uniqueName))
+                uniqueName = desiredName + "_" + suffix++.ToString(CultureInfo.InvariantCulture);
+            if (!string.Equals(uniqueName, desiredName, StringComparison.Ordinal))
+                AddWarning(test, "Имя изменено для устранения дубликата: " + uniqueName);
+            test.DisplayName = uniqueName;
+        }
+
+        task.Tests = result;
+        return result;
+    }
+
+    public static MatrixForecast Forecast(CoordinationTask task)
+    {
+        var forecast = new MatrixForecast();
+        foreach (var test in task.Tests ?? new List<PlannedClashTest>())
+        {
+            if (test.State == ClashPlanState.Excluded) continue;
+            forecast.Total++;
+            if (test.State == ClashPlanState.Frozen) forecast.Frozen++;
+            else forecast.Active++;
+            forecast.ByKind.TryGetValue(test.Kind, out var count);
+            forecast.ByKind[test.Kind] = count + 1;
+        }
+        if (task.TestLimit > 0 && forecast.Total > task.TestLimit)
+            forecast.Warnings.Add($"Прогноз: {forecast.Total} проверок, настраиваемый лимит: {task.TestLimit}.");
+        if (forecast.Total == 0)
+            forecast.Warnings.Add("План не содержит проверок.");
+        return forecast;
+    }
+
+    public static List<string> ValidateBeforeRun(CoordinationTask task)
+    {
+        var errors = new List<string>();
+        if (task.ApprovedExportTemplateVersion != task.ExportTemplateVersion)
+            errors.Add("Версия шаблона экспорта не утверждена явно.");
+        if (!task.ToleranceChoiceConfirmed)
+            errors.Add("Не подтверждён физический допуск Hard.");
+        if (!task.Models.Any(model => model.Selected))
+            errors.Add("Не выбрана ни одна модель.");
+        if (string.IsNullOrWhiteSpace(task.NavisworksVersion))
+            errors.Add("Не выбрана версия Navisworks Manage.");
+        if (task.Rows.Any(row => string.IsNullOrWhiteSpace(row.ModelId)))
+            errors.Add("В матрице есть строка без постоянного ModelId.");
+        if (task.MatrixMode == MatrixMode.ModelParameter && task.Rows.Any(row => string.IsNullOrWhiteSpace(row.ParameterGuid)))
+            errors.Add("Для режима параметра каждая строка должна ссылаться на GUID параметра ФОП.");
+        foreach (var test in task.Tests)
+        {
+            if (test.ElementCountA == 0 || test.ElementCountB == 0)
+                test.Warnings.Add("Состав стороны ещё не подтверждён анализом NWC; пустая выборка не считается успешной проверкой.");
+        }
+        return errors;
+    }
+
+    public static List<string> InvalidateSteps(int changedStep, IReadOnlyList<string> steps)
+    {
+        if (steps == null) throw new ArgumentNullException(nameof(steps));
+        return steps.Skip(Math.Max(0, changedStep + 1)).ToList();
+    }
+
+    public static string RuleKey(string leftRowId, string rightRowId, string ruleId)
+    {
+        var ordered = string.CompareOrdinal(leftRowId, rightRowId) <= 0
+            ? leftRowId + "|" + rightRowId
+            : rightRowId + "|" + leftRowId;
+        return ordered + "|" + ruleId;
+    }
+
+    public static string BuildName(ClashSide left, ClashSide right, ClashKind kind, TestNameSettings settings, int sequence)
+    {
+        settings = settings ?? new TestNameSettings();
+        var name = settings.Prefix + BuildSideName(left, settings) + settings.SideSeparator + BuildSideName(right, settings);
+        if (settings.IncludeSequence)
+            name += settings.InnerSeparator + sequence.ToString("00", CultureInfo.InvariantCulture);
+        var suffix = string.IsNullOrWhiteSpace(settings.CustomSuffix) ? ClashKindInfo.DefaultSuffix(kind) : settings.CustomSuffix;
+        if (settings.IncludeTypeSuffix && !string.IsNullOrWhiteSpace(suffix))
+            name += settings.InnerSeparator + suffix;
+        return name;
+    }
+
+    private static string BuildSideName(ClashSide side, TestNameSettings settings)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(settings.SidePrefix)) parts.Add(settings.SidePrefix);
+        if (settings.IncludeSectionCode && !string.IsNullOrWhiteSpace(side.SectionCode)) parts.Add(side.SectionCode);
+        parts.Add(side.DisplayName);
+        if (!string.IsNullOrWhiteSpace(side.LocalizedCategoryName)) parts.Add(side.LocalizedCategoryName);
+        if (!string.IsNullOrWhiteSpace(side.ParameterGuid)) parts.Add(side.ParameterValueState == "Normal" ? side.ParameterValue : side.ParameterValueState);
+        return string.Join(settings.InnerSeparator, parts.Where(part => !string.IsNullOrWhiteSpace(part)));
+    }
+
+    private static PlannedClashTest CreateOrUpdate(IDictionary<string, PlannedClashTest> existing, string key,
+        ClashSide left, ClashSide right, MatrixRule rule, TestNameSettings settings)
+    {
+        if (existing.TryGetValue(key, out var test))
+        {
+            var composition = left.ValueKey() + "|" + right.ValueKey();
+            var previousComposition = test.SideA.ValueKey() + "|" + test.SideB.ValueKey();
+            var oldTolerance = test.Tolerance.ToMeters();
+            if (!string.Equals(composition, previousComposition, StringComparison.Ordinal) || test.Kind != rule.Kind ||
+                Math.Abs(oldTolerance - rule.Tolerance.ToMeters()) > 1e-12)
+            {
+                test.History.Add(new ClashTestRevision
+                {
+                    Change = "Изменены состав, тип или допуск",
+                    OldComposition = previousComposition,
+                    NewComposition = composition,
+                    OldToleranceMeters = oldTolerance,
+                    NewToleranceMeters = rule.Tolerance.ToMeters(),
+                });
+            }
+            test.SideA = left.Clone();
+            test.SideB = right.Clone();
+            test.LeftRowId = left.RowId;
+            test.RightRowId = right.RowId;
+            test.RuleId = rule.RuleId;
+            test.Kind = rule.Kind;
+            test.Tolerance = rule.Tolerance.Clone();
+            if (test.State == ClashPlanState.Excluded) test.State = ClashPlanState.Active;
+            return test;
+        }
+
+        return new PlannedClashTest
+        {
+            RuleKey = key,
+            RuleId = rule.RuleId,
+            LeftRowId = left.RowId,
+            RightRowId = right.RowId,
+            SideA = left.Clone(),
+            SideB = right.Clone(),
+            Kind = rule.Kind,
+            Tolerance = rule.Tolerance.Clone(),
+        };
+    }
+
+    private static List<MatrixRule> DefaultRules(bool diagonal, LinearTolerance defaultHardTolerance)
+    {
+        var hard = new MatrixRule { RuleId = "hard", Kind = ClashKind.Hard, Tolerance = defaultHardTolerance?.Clone() ?? LinearTolerance.FromMillimeters(0.02) };
+        if (!diagonal) return new List<MatrixRule> { hard };
+        return new List<MatrixRule>
+        {
+            new MatrixRule { RuleId = "duplicates", Kind = ClashKind.Duplicates, Tolerance = LinearTolerance.FromMillimeters(0) },
+            hard,
+        };
+    }
+
+    private static MatrixCell FindCell(IEnumerable<MatrixCell> cells, string left, string right)
+    {
+        return (cells ?? Enumerable.Empty<MatrixCell>()).FirstOrDefault(cell =>
+            cell.LeftRowId == left && cell.RightRowId == right || cell.LeftRowId == right && cell.RightRowId == left);
+    }
+
+    private static void AddWholeModelDuplicates(CoordinationTask task, IEnumerable<ClashSide> rows,
+        IDictionary<string, PlannedClashTest> existing, ICollection<PlannedClashTest> result)
+    {
+        foreach (var group in rows.GroupBy(row => row.ModelId))
+        {
+            var key = "whole-model-duplicates|" + group.Key;
+            if (task.ExcludedRuleKeys.Contains(key)) continue;
+            var side = group.First().Clone();
+            side.RowId = "whole:" + group.Key;
+            side.StableCategoryId = "";
+            side.LocalizedCategoryName = "";
+            side.ParameterGuid = "";
+            side.ParameterName = "";
+            side.ParameterValue = "";
+            side.DisplayName = group.First().DisplayName;
+            var rule = new MatrixRule { RuleId = key, Kind = ClashKind.Duplicates, Tolerance = LinearTolerance.FromMillimeters(0) };
+            var test = CreateOrUpdate(existing, key, side, side, rule, task.NameSettings);
+            test.LeftRowId = side.RowId;
+            test.RightRowId = side.RowId;
+            AddWarning(test, "Дополнительный поиск дублей всей модели может повторно учесть результаты детализированных проверок.");
+            result.Add(test);
+        }
+    }
+
+    private static void AddWarning(PlannedClashTest test, string warning)
+    {
+        if (!test.Warnings.Contains(warning)) test.Warnings.Add(warning);
+    }
+
+    private static readonly StringComparer RussianNameComparer = StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), true);
+}

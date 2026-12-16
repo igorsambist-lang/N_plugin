@@ -1066,6 +1066,7 @@
   "Manager_Title": "N Plugin — Administrador",
   "Manager_Subtitle": "Gestiona el complemento, las versiones de Revit y las actualizaciones",
   "Manager_NavPlugins": "Complementos",
+  "Manager_NavTasks": "Tareas",
   "Manager_NavUpdates": "Actualizaciones",
   "Manager_NavAccount": "Cuenta",
   "Manager_ManagerVersion": "Versión del administrador:",

@@ -25,4 +25,11 @@ public partial class ModelExportWindow : NPluginWindow
         if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK && VM.SelectedProject != null)
             VM.SelectedProject.OutputDir = dialog.SelectedPath;
     }
+
+    private void ExportOptionsClick(object sender, RoutedEventArgs e)
+    {
+        if (VM.SelectedProject == null) return;
+        var window = new ExportOptionsWindow(VM.SelectedProject, VM.SelectedProject.SelectedModel) { Owner = this };
+        window.ShowDialog();
+    }
 }

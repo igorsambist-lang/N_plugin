@@ -53,21 +53,51 @@
             </TabItem>
         </TabControl>
 
-        <ListView ItemsSource="{Binding Clashes}" SelectedItem="{Binding SelectedClash}" Grid.Row="1" Margin="0,0,0,10">
-            <ListView.View>
-                <GridView>
-                    <GridViewColumn Header="{ui:Tr Clash_Test}" DisplayMemberBinding="{Binding TestName}" Width="130" />
-                    <GridViewColumn Header="{ui:Tr Clash_Conflict}" DisplayMemberBinding="{Binding ClashName}" Width="90" />
-                    <GridViewColumn Header="{ui:Tr Common_Status}" DisplayMemberBinding="{Binding ClashStatus}" Width="75" />
-                    <GridViewColumn Header="{ui:Tr Clash_ElementA}" DisplayMemberBinding="{Binding AName}" Width="180" />
-                    <GridViewColumn Header="ID A" DisplayMemberBinding="{Binding AId}" Width="75" />
-                    <GridViewColumn Header="{ui:Tr Clash_ModelA}" DisplayMemberBinding="{Binding AModel}" Width="120" />
-                    <GridViewColumn Header="{ui:Tr Clash_ElementB}" DisplayMemberBinding="{Binding BName}" Width="180" />
-                    <GridViewColumn Header="ID B" DisplayMemberBinding="{Binding BId}" Width="75" />
-                    <GridViewColumn Header="{ui:Tr Clash_ModelB}" DisplayMemberBinding="{Binding BModel}" Width="120" />
-                </GridView>
-            </ListView.View>
-        </ListView>
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBox Text="{Binding TextFilter, UpdateSourceTrigger=PropertyChanged}" Width="260" ToolTip="Поиск по элементам, моделям, ID и тесту" Margin="0,0,8,0" />
+                <ComboBox ItemsSource="{Binding StatusFilters}" SelectedItem="{Binding StatusFilter}" Width="140" ToolTip="Нативный статус Navisworks" />
+            </StackPanel>
+            <ListView Grid.Row="1" ItemsSource="{Binding FilteredClashes}" SelectedItem="{Binding SelectedClash}">
+                <ListView.View>
+                    <GridView>
+                        <GridViewColumn Header="{ui:Tr Clash_Test}" DisplayMemberBinding="{Binding TestName}" Width="130" />
+                        <GridViewColumn Header="{ui:Tr Clash_Conflict}" DisplayMemberBinding="{Binding ClashName}" Width="90" />
+                        <GridViewColumn Header="{ui:Tr Common_Status}" DisplayMemberBinding="{Binding ClashStatus}" Width="75" />
+                        <GridViewColumn Header="{ui:Tr Clash_ElementA}" DisplayMemberBinding="{Binding AName}" Width="170" />
+                        <GridViewColumn Header="ID A" DisplayMemberBinding="{Binding AId}" Width="75" />
+                        <GridViewColumn Header="{ui:Tr Clash_ModelA}" DisplayMemberBinding="{Binding AModel}" Width="110" />
+                        <GridViewColumn Header="{ui:Tr Clash_ElementB}" DisplayMemberBinding="{Binding BName}" Width="170" />
+                        <GridViewColumn Header="ID B" DisplayMemberBinding="{Binding BId}" Width="75" />
+                        <GridViewColumn Header="{ui:Tr Clash_ModelB}" DisplayMemberBinding="{Binding BModel}" Width="110" />
+                    </GridView>
+                </ListView.View>
+            </ListView>
+            <Expander Grid.Row="2" Header="Карточка конфликта и ответ инженера" IsExpanded="True" Margin="0,6,0,0" MaxHeight="210">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Grid Margin="4" DataContext="{Binding SelectedClash}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <StackPanel Margin="0,0,10,4">
+                            <TextBlock Text="{Binding ClashName}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" />
+                            <TextBlock Text="{Binding ExistingComments}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="0,0,10,4">
+                            <TextBlock Text="Исходный статус / предлагаемый" Style="{StaticResource NPluginMutedText}" />
+                            <ComboBox ItemsSource="{Binding DataContext.ProposedStatuses, RelativeSource={RelativeSource AncestorType=ui:NPluginWindow}}" SelectedItem="{Binding ProposedStatus}" />
+                            <ComboBox ItemsSource="{Binding DataContext.Decisions, RelativeSource={RelativeSource AncestorType=ui:NPluginWindow}}" DisplayMemberPath="Name" SelectedValuePath="Code" SelectedValue="{Binding Decision}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <Button Content="Предварительно проверить в Revit" Command="{Binding DataContext.AutoCheckCommand, RelativeSource={RelativeSource AncestorType=ui:NPluginWindow}}" />
+                            <TextBlock Text="{Binding AutoCheckResult}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <TextBox Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding ResponseComment, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="44" ToolTip="Комментарий обязателен для допустимого и ложного пересечения" />
+                    </Grid>
+                </ScrollViewer>
+            </Expander>
+        </Grid>
 
         <Grid Grid.Row="2" Margin="0,0,0,10">
             <Grid.RowDefinitions>
@@ -83,6 +113,7 @@
             <Button Content="{ui:Tr Clash_SelectInModel}" Command="{Binding SelectCommand}" Margin="0,0,6,0" />
             <Button Content="{ui:Tr Clash_Isolate}" Command="{Binding IsolateCommand}" Margin="0,0,6,0" />
             <Button Content="{ui:Tr Clash_SectionBox}" Command="{Binding ShowViewCommand}" Margin="0,0,6,0" />
+            <Button Content="Экспорт ответов JSON" Command="{Binding ExportResponsesCommand}" Margin="0,0,6,0" />
             <Button Content="{ui:Tr Clash_ExportExcel}" Command="{Binding ExportExcelCommand}" />
         </StackPanel>
     </Grid>

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nbim.pro/schemas/engineer-response.schema.json",
+  "title": "N Plugin Engineer Response Package",
+  "type": "object",
+  "required": ["schemaVersion", "projectId", "responses"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "projectId": { "type": "string", "minLength": 1 },
+    "sourceRevision": { "type": "string" },
+    "responses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["schemaVersion", "projectId", "runId", "testId", "resultId", "responseId", "originalStatus", "proposedStatus", "reason", "author", "createdAt", "method"],
+        "properties": {
+          "schemaVersion": { "const": 1 },
+          "projectId": { "type": "string", "minLength": 1 },
+          "runId": { "type": "string", "minLength": 1 },
+          "testId": { "type": "string", "minLength": 1 },
+          "resultId": { "type": "string", "minLength": 1 },
+          "responseId": { "type": "string", "minLength": 1 },
+          "sourceRevision": { "type": "string" },
+          "originalStatus": { "type": "string", "enum": ["New", "Active", "Reviewed", "Approved", "Resolved"] },
+          "proposedStatus": { "type": "string", "enum": ["New", "Active", "Reviewed", "Approved", "Resolved"] },
+          "reason": { "type": "string", "enum": ["WorkCompleted", "FalsePositive", "AcceptedIntersection", "NeedsClarification"] },
+          "comment": { "type": "string" },
+          "author": { "type": "string", "minLength": 1 },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "method": { "type": "string", "enum": ["manual", "automatic"] },
+          "point": {
+            "type": ["object", "null"],
+            "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" } },
+            "description": "Point in metres"
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "reason": { "enum": ["FalsePositive", "AcceptedIntersection"] } } },
+            "then": { "properties": { "comment": { "minLength": 1 } } }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -86,6 +86,16 @@ if (Test-Path (Join-Path $managerBin 'runtimes')) {
 Copy-Item (Join-Path $ServerDir '*.zip') $managerPayload -Force
 Copy-Item (Join-Path $ServerDir 'manifest.json') $managerPayload -Force
 
+$navisworksDir = Join-Path $managerDir 'navisworks\2025'
+New-Item -ItemType Directory -Force $navisworksDir | Out-Null
+$navisworksBin = Join-Path $root 'src\NPlugin.Navisworks.Runner\bin\Release\net48'
+if (-not (Test-Path (Join-Path $navisworksBin 'NPlugin.Navisworks.Runner.exe'))) {
+    throw "Navisworks 2025 adapter was not built."
+}
+Get-ChildItem $navisworksBin -File |
+    Where-Object { $_.Extension -ne '.pdb' -and $_.Extension -ne '.xml' } |
+    Copy-Item -Destination $navisworksDir -Force
+
 # Ready-to-upload GitHub Release bundle (preserves install\ + dist\ layout expected by install.ps1).
 $bundleDir = Join-Path $root 'dist\setup-bundle'
 $setupZip = Join-Path $root "dist\NPlugin-$Version-Setup.zip"

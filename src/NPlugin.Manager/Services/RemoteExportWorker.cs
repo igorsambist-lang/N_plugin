@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NPlugin.Core;
 using NPlugin.Core.Analytics;
+using NPlugin.Core.Coordination;
 using NPlugin.Core.Exporting;
 using NPlugin.Core.Remote;
 
@@ -118,6 +119,7 @@ public sealed class RemoteExportWorker : IDisposable
         Changed?.Invoke();
         try
         {
+            using var heavyWorkLease = await HeavyWorkGate.AcquireAsync(cancellationToken);
             if (Transport != null)
                 await Transport.AckAsync(job.JobId, cancellationToken);
 
@@ -133,6 +135,7 @@ public sealed class RemoteExportWorker : IDisposable
                 CreatedAtUtc = job.CreatedAtUtc,
                 ExpiresAtUtc = job.ExpiresAtUtc,
             });
+            request.HeavyWorkOwnerToken = heavyWorkLease.Token;
 
             var catalog = _catalogStore.Load();
             var template = catalog.Templates.Find(t => t.TemplateId == job.TemplateId);

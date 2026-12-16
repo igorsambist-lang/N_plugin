@@ -21,7 +21,10 @@ public static class Paths
     public static string RibbonSectionConfigPath => Path.Combine(BaseDir, "ribbon-section.json");
     public static string VersionPath => Path.Combine(BaseDir, "version.json");
     public static string ModelExportJobsPath => Path.Combine(BaseDir, "model-export-jobs.json");
+    public static string ModelExportTemplatesPath => Path.Combine(BaseDir, "model-export-templates.json");
     public static string ModelExportSchedulerScriptPath => Path.Combine(BaseDir, "schedule-model-export.ps1");
+    public static string CoordinationTasksPath => Path.Combine(BaseDir, "coordination-tasks.json");
+    public static string CoordinationDraftsDir => Path.Combine(BaseDir, "coordination-drafts");
     public static string PendingFlagPath => Path.Combine(BaseDir, "update.pending");
     public static string UpdaterExePath => Path.Combine(UpdaterDir, "NPlugin.Updater.exe");
 

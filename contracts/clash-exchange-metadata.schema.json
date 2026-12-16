@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "N Plugin Clash Exchange Sidecar",
+  "type": "object",
+  "required": ["schemaVersion", "projectId", "runId", "tests"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "projectId": { "type": "string" },
+    "runId": { "type": "string" },
+    "sourceRevision": { "type": "string" },
+    "tests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["testId", "name", "nativeGuid", "kind", "results"],
+        "properties": {
+          "testId": { "type": "string" },
+          "name": { "type": "string" },
+          "nativeGuid": { "type": "string" },
+          "kind": { "type": "string", "enum": ["Hard", "HardConservative", "Clearance", "Duplicate", "Duplicates"] },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resultId": { "type": "string" },
+                "nativeGuid": { "type": "string" },
+                "objects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "modelId": { "type": "string" },
+                      "linkInstanceId": { "type": "string" },
+                      "uniqueId": { "type": "string" },
+                      "elementId": { "type": ["integer", "null"] },
+                      "stableItemGuid": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

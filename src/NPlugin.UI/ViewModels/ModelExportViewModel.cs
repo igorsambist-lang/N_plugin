@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using NPlugin.Core;
+using NPlugin.Core.Exporting;
 using NPlugin.UI.Infrastructure;
 
 using Loc = NPlugin.Core.Localization.Loc;
@@ -31,6 +32,8 @@ public class ExportFormatItem
 
 public class ModelExportViewRow : ViewModelBase
 {
+    private bool _isExport = true;
+    public bool IsExport { get => _isExport; set => SetProperty(ref _isExport, value); }
     private string _viewName;
     public string ViewName
     {
@@ -49,6 +52,21 @@ public class ModelExportViewRow : ViewModelBase
 public class ModelRow : ViewModelBase
 {
     public string Path { get; set; }
+    public ModelExportProject Project { get; set; }
+    private bool _isExpanded;
+    public bool IsExpanded { get => _isExpanded; set => SetProperty(ref _isExpanded, value); }
+    public ExportOptionsSettings ExportOverrides { get; set; }
+    public string NwcOutputDir { get; set; } = "";
+    public string IfcOutputDir { get; set; } = "";
+    public string RvtOutputFile { get; set; } = "";
+    private bool _isExport = true;
+    public bool IsExport { get => _isExport; set => SetProperty(ref _isExport, value); }
+    private bool _toRvt = true;
+    public bool ToRvt { get => _toRvt; set => SetProperty(ref _toRvt, value); }
+    private bool _toNwc;
+    public bool ToNwc { get => _toNwc; set => SetProperty(ref _toNwc, value); }
+    private bool _toIfc;
+    public bool ToIfc { get => _toIfc; set => SetProperty(ref _toIfc, value); }
     public string FileName => System.IO.Path.GetFileName(Path);
     public ObservableCollection<ModelExportViewRow> Views { get; } = new ObservableCollection<ModelExportViewRow>();
     public ObservableCollection<string> AvailableViews { get; } = new ObservableCollection<string>();
@@ -57,7 +75,13 @@ public class ModelRow : ViewModelBase
     public string Format
     {
         get => _format;
-        set => SetProperty(ref _format, value);
+        set
+        {
+            if (!SetProperty(ref _format, value)) return;
+            ToRvt = value != ModelExportFormats.Nwc && value != ModelExportFormats.Ifc;
+            ToNwc = value == ModelExportFormats.Nwc;
+            ToIfc = value == ModelExportFormats.Ifc;
+        }
     }
 
     private string _outputName;
@@ -92,6 +116,10 @@ public class ModelRow : ViewModelBase
 public class ModelExportProject : ViewModelBase
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    private bool _isExpanded;
+    public bool IsExpanded { get => _isExpanded; set => SetProperty(ref _isExpanded, value); }
+    public string RevitVersion { get; set; } = "";
+    public ExportOptionsSettings ExportOptions { get; set; } = new ExportOptionsSettings();
     public ObservableCollection<ModelRow> Models { get; } = new ObservableCollection<ModelRow>();
 
     private string _name;
@@ -160,6 +188,8 @@ public class ExportSummaryRow
 public class ModelExportProjectSettings
 {
     public string Id { get; set; }
+    public bool IsExpanded { get; set; }
+    public ExportOptionsSettings ExportOptions { get; set; } = new ExportOptionsSettings();
     public int TemplateVersion { get; set; } = 1;
     public string PresetId { get; set; } = "default";
     public int PresetVersion { get; set; } = 1;
@@ -177,19 +207,30 @@ public class ModelExportProjectSettings
 public class ModelExportModelSettings
 {
     public string Path { get; set; }
+    public ExportOptionsSettings ExportOverrides { get; set; }
+    public bool IsExport { get; set; } = true;
+    public bool IsExpanded { get; set; }
     public string Format { get; set; }
+    public List<string> Formats { get; set; } = new List<string>();
     public string OutputName { get; set; }
+    public string NwcOutputDir { get; set; } = "";
+    public string IfcOutputDir { get; set; } = "";
+    public string RvtOutputFile { get; set; } = "";
     public List<ModelExportViewSettings> Views { get; set; } = new List<ModelExportViewSettings>();
 }
 
 public class ModelExportViewSettings
 {
+    public bool IsExport { get; set; } = true;
     public string ViewName { get; set; }
     public string OutputName { get; set; }
 }
 
 public class ModelExportViewModel : ViewModelBase
 {
+    private readonly Services.ModelExportTemplateStore _templateStore = Services.ModelExportTemplateStore.Default;
+    public List<string> RevitServerHosts { get; set; } = new List<string>();
+    public string RevitVersion { get; set; } = "";
     public ObservableCollection<ExportFormatItem> Formats { get; } = new ObservableCollection<ExportFormatItem>(
         new[]
         {
@@ -248,6 +289,7 @@ public class ModelExportViewModel : ViewModelBase
     public RelayCommand LoadViewsCommand { get; }
     public RelayCommand ImportSettingsCommand { get; }
     public RelayCommand ExportSettingsCommand { get; }
+    public RelayCommand SaveTemplatesCommand { get; }
     public RelayCommand ExportCommand { get; }
     public RelayCommand CancelCommand { get; }
 
@@ -266,9 +308,25 @@ public class ModelExportViewModel : ViewModelBase
             _ => !Busy && SelectedProject?.SelectedModel != null);
         ImportSettingsCommand = new RelayCommand(_ => ImportSettings(), _ => !Busy);
         ExportSettingsCommand = new RelayCommand(_ => ExportSettings(), _ => !Busy && Projects.Count > 0);
+        SaveTemplatesCommand = new RelayCommand(_ => SaveTemplates(), _ => !Busy);
         ExportCommand = new RelayCommand(_ => ExportRequested?.Invoke(CaptureSettings()), _ => CanExport());
         CancelCommand = new RelayCommand(_ => CancelRequested?.Invoke(), _ => Busy);
-        AddProject();
+        var stored = _templateStore.Load();
+        if (stored.Projects.Count > 0) LoadSettings(stored);
+        else AddProject();
+    }
+
+    public void LoadSettings(ModelExportSettings settings)
+    {
+        Projects.Clear();
+        foreach (var project in settings?.Projects ?? new List<ModelExportProjectSettings>()) AddProject(FromSettings(project));
+        if (Projects.Count > 0) { SelectedProject = Projects[0]; Projects[0].IsExpanded = true; }
+    }
+
+    public void SaveTemplates()
+    {
+        _templateStore.Save(CaptureSettings());
+        Status = "Объекты и модели сохранены в общий шаблон N Plugin.";
     }
 
     public void AddProject(ModelExportProject project = null)
@@ -278,6 +336,7 @@ public class ModelExportViewModel : ViewModelBase
             project = new ModelExportProject
             {
                 Name = Loc.Get("Common_ProjectPrefix") + (Projects.Count + 1),
+                IsExpanded = true,
                 OutputDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                     "NPlugin", "Exports")
             };
@@ -312,6 +371,7 @@ public class ModelExportViewModel : ViewModelBase
                 continue;
             SelectedProject.Models.Add(new ModelRow
             {
+                Project = SelectedProject,
                 Path = file,
                 OutputName = System.IO.Path.GetFileNameWithoutExtension(file)
             });
@@ -325,10 +385,22 @@ public class ModelExportViewModel : ViewModelBase
     {
         if (SelectedProject == null)
             return;
-        var model = new ModelRow { Path = "RSN://", OutputName = "model" };
-        SelectedProject.Models.Add(model);
-        SelectedProject.SelectedModel = model;
-        Status = Loc.Get("Export_EnterRsnHint");
+        var dialog = new Views.RevitServerBrowserWindow(RevitServerHosts,
+            string.IsNullOrWhiteSpace(SelectedProject.RevitVersion) ? RevitVersion : SelectedProject.RevitVersion);
+        if (dialog.ShowDialog() != true) return;
+        foreach (var path in dialog.SelectedPaths)
+        {
+            if (SelectedProject.Models.Any(model => string.Equals(model.Path, path, StringComparison.OrdinalIgnoreCase))) continue;
+            var model = new ModelRow
+            {
+                Project = SelectedProject,
+                Path = path,
+                OutputName = System.IO.Path.GetFileNameWithoutExtension(path),
+            };
+            SelectedProject.Models.Add(model);
+            SelectedProject.SelectedModel = model;
+        }
+        Status = "Модели Revit Server добавлены в объект.";
     }
 
     private void RemoveSelectedModel()
@@ -361,10 +433,20 @@ public class ModelExportViewModel : ViewModelBase
     {
         if (Busy)
             return false;
-        var configured = Projects.Where(p => p.Models.Count > 0).ToList();
+        var configured = Projects.Where(p => p.Models.Any(model => model.IsExport)).ToList();
         return configured.Count > 0 && configured.All(p => !string.IsNullOrWhiteSpace(p.OutputDir)
             && (!p.IsScheduled || p.ScheduleDate.HasValue
             && TimeSpan.TryParseExact(p.ScheduleTime, "hh\\:mm", CultureInfo.InvariantCulture, out _)));
+    }
+
+    private static List<string> CaptureFormats(ModelRow model)
+    {
+        var formats = new List<string>();
+        if (model.ToRvt) formats.Add(model.Format == ModelExportFormats.Nwc || model.Format == ModelExportFormats.Ifc ? ModelExportFormats.RvtDetached : model.Format);
+        if (model.ToNwc) formats.Add(ModelExportFormats.Nwc);
+        if (model.ToIfc) formats.Add(ModelExportFormats.Ifc);
+        if (formats.Count == 0) formats.Add(model.Format);
+        return formats.Distinct().ToList();
     }
 
     public ModelExportSettings CaptureSettings()
@@ -374,6 +456,9 @@ public class ModelExportViewModel : ViewModelBase
             Projects = Projects.Select(p => new ModelExportProjectSettings
             {
                 Id = p.Id,
+                IsExpanded = p.IsExpanded,
+                RevitVersion = p.RevitVersion ?? "",
+                ExportOptions = p.ExportOptions?.Clone() ?? new ExportOptionsSettings(),
                 Name = p.Name,
                 OutputDir = p.OutputDir,
                 IsScheduled = p.IsScheduled,
@@ -382,10 +467,18 @@ public class ModelExportViewModel : ViewModelBase
                 Models = p.Models.Select(m => new ModelExportModelSettings
                 {
                     Path = m.Path,
+                    ExportOverrides = m.ExportOverrides?.Clone(),
+                    IsExport = m.IsExport,
+                    IsExpanded = m.IsExpanded,
+                    NwcOutputDir = m.NwcOutputDir ?? "",
+                    IfcOutputDir = m.IfcOutputDir ?? "",
+                    RvtOutputFile = m.RvtOutputFile ?? "",
                     Format = m.Format,
+                    Formats = CaptureFormats(m),
                     OutputName = m.OutputName,
                     Views = m.Views.Select(v => new ModelExportViewSettings
                     {
+                        IsExport = v.IsExport,
                         ViewName = v.ViewName,
                         OutputName = v.OutputName
                     }).ToList()
@@ -429,15 +522,17 @@ public class ModelExportViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = Loc.Get("Dialog_FilterExportJson"),
-            FileName = "NPlugin-ModelExport.json",
+            Filter = "Future BIM JSON (*.json)|*.json|N Plugin JSON (*.json)|*.json",
+            FilterIndex = 1,
+            FileName = "Шаблоны Future.json",
             Title = Loc.Get("Export_SaveSettingsTitle")
         };
         if (dialog.ShowDialog() != true)
             return;
         try
         {
-            File.WriteAllText(dialog.FileName, Json.Serialize(CaptureSettings()));
+            if (dialog.FilterIndex == 1) Services.FutureModelExportExporter.Write(dialog.FileName, CaptureSettings());
+            else File.WriteAllText(dialog.FileName, Json.Serialize(CaptureSettings()));
             Status = Loc.Get("Export_SettingsSaved") + dialog.FileName;
         }
         catch (Exception ex)
@@ -457,12 +552,9 @@ public class ModelExportViewModel : ViewModelBase
             return;
         try
         {
-            var settings = Json.Deserialize<ModelExportSettings>(File.ReadAllText(dialog.FileName));
-            if (settings?.Projects == null)
-                throw new InvalidDataException(Loc.Get("Export_NoProjectsInFile"));
-            Projects.Clear();
-            foreach (var project in settings.Projects)
-                AddProject(FromSettings(project));
+            var settings = Services.ModelExportTemplateStore.ReadImport(dialog.FileName);
+            _templateStore.Merge(settings);
+            LoadSettings(_templateStore.Load());
             if (Projects.Count == 0)
                 AddProject();
             Status = Loc.Get("Export_SettingsLoaded") + dialog.FileName;
@@ -480,6 +572,9 @@ public class ModelExportViewModel : ViewModelBase
         var project = new ModelExportProject
         {
             Id = string.IsNullOrWhiteSpace(settings.Id) ? Guid.NewGuid().ToString("N") : settings.Id,
+            IsExpanded = settings.IsExpanded,
+            RevitVersion = settings.RevitVersion ?? "",
+            ExportOptions = settings.ExportOptions?.Clone() ?? new ExportOptionsSettings(),
             Name = string.IsNullOrWhiteSpace(settings.Name) ? Loc.Get("Common_Project") : settings.Name,
             OutputDir = settings.OutputDir,
             IsScheduled = settings.IsScheduled,
@@ -491,7 +586,14 @@ public class ModelExportViewModel : ViewModelBase
         {
             var model = new ModelRow
             {
+                Project = project,
                 Path = modelSettings.Path,
+                ExportOverrides = modelSettings.ExportOverrides?.Clone(),
+                IsExport = modelSettings.IsExport,
+                IsExpanded = modelSettings.IsExpanded,
+                NwcOutputDir = modelSettings.NwcOutputDir ?? "",
+                IfcOutputDir = modelSettings.IfcOutputDir ?? "",
+                RvtOutputFile = modelSettings.RvtOutputFile ?? "",
                 Format = string.IsNullOrWhiteSpace(modelSettings.Format) ? ModelExportFormats.RvtDetached : modelSettings.Format,
                 OutputName = string.IsNullOrWhiteSpace(modelSettings.OutputName)
                     ? System.IO.Path.GetFileNameWithoutExtension(modelSettings.Path)
@@ -499,7 +601,13 @@ public class ModelExportViewModel : ViewModelBase
                 Status = Loc.Get("Status_InQueue")
             };
             foreach (var view in modelSettings.Views ?? new List<ModelExportViewSettings>())
-                model.Views.Add(new ModelExportViewRow { ViewName = view.ViewName, OutputName = view.OutputName });
+                model.Views.Add(new ModelExportViewRow { IsExport = view.IsExport, ViewName = view.ViewName, OutputName = view.OutputName });
+            var formats = modelSettings.Formats != null && modelSettings.Formats.Count > 0
+                ? modelSettings.Formats
+                : new List<string> { model.Format };
+            model.ToRvt = formats.Any(format => format != ModelExportFormats.Nwc && format != ModelExportFormats.Ifc);
+            model.ToNwc = formats.Contains(ModelExportFormats.Nwc);
+            model.ToIfc = formats.Contains(ModelExportFormats.Ifc);
             project.Models.Add(model);
         }
         project.SelectedModel = project.Models.FirstOrDefault();

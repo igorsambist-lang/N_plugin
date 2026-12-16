@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "projectId": "P01",
+  "runId": "R042",
+  "sourceRevision": "rev12",
+  "tests": [
+    {
+      "testId": "T07",
+      "name": "ОВ01_КЖ01",
+      "nativeGuid": "dd327394-6a31-b267-3798-f287ec7ef673",
+      "kind": "Hard",
+      "results": [
+        {
+          "resultId": "25ee6da5-f7de-4955-97c5-349342b5d14c",
+          "nativeGuid": "25ee6da5-f7de-4955-97c5-349342b5d14c",
+          "objects": [
+            { "modelId": "model-ov01", "linkInstanceId": "501", "uniqueId": "6f8f0a6e-...-001", "elementId": 1023456, "stableItemGuid": "f3d..." },
+            { "modelId": "model-kj01", "linkInstanceId": "502", "uniqueId": "6f8f0a6e-...-002", "elementId": 2054321, "stableItemGuid": "a91..." }
+          ]
+        }
+      ]
+    }
+  ]
+}

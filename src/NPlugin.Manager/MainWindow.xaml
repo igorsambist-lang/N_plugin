@@ -3,6 +3,7 @@
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure;assembly=NPlugin.UI"
                      xmlns:vm="clr-namespace:NPlugin.Manager.ViewModels"
+                     xmlns:views="clr-namespace:NPlugin.Manager.Views"
                      Title="{infra:Tr Manager_Title}" Width="920" Height="660" MinWidth="820" MinHeight="580"
                      WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
                      HeaderSubtitle="{Binding LocalVersionText, StringFormat='N Plugin · {0}'}"
@@ -35,6 +36,11 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Страница «Задачи» -->
+        <DataTemplate DataType="{x:Type vm:CoordinationTasksViewModel}">
+            <views:CoordinationTasksView />
+        </DataTemplate>
 
         <!-- Страница «Плагины и версии Revit» -->
         <DataTemplate DataType="{x:Type vm:ManagerMainViewModel}">

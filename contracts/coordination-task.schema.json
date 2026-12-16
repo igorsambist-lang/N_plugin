@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nbim.pro/schemas/coordination-task.schema.json",
+  "title": "N Plugin Coordination Task",
+  "type": "object",
+  "required": ["schemaVersion", "taskId", "projectId", "exportTemplateId", "exportTemplateVersion", "models", "rows", "tests"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "taskId": { "type": "string", "minLength": 1 },
+    "projectId": { "type": "string", "minLength": 1 },
+    "name": { "type": "string" },
+    "exportTemplateId": { "type": "string" },
+    "exportTemplateVersion": { "type": "integer", "minimum": 1 },
+    "approvedExportTemplateVersion": { "type": ["integer", "null"], "minimum": 1 },
+    "navisworksVersion": { "type": "string" },
+    "state": { "type": "string", "description": "Draft, Scheduled, Queued, Running, RequiresDecision, Cancelling, Canceled, PartiallyCompleted, Failed or Completed" },
+    "matrixMode": { "type": "string", "description": "ModelOrSection, ModelCategory or ModelParameter" },
+    "toleranceChoiceConfirmed": { "type": "boolean" },
+    "defaultHardTolerance": { "$ref": "#/$defs/tolerance" },
+    "models": { "type": "array", "items": { "$ref": "#/$defs/model" } },
+    "rows": { "type": "array", "items": { "$ref": "#/$defs/side" } },
+    "cells": { "type": "array", "items": { "$ref": "#/$defs/cell" } },
+    "tests": { "type": "array", "items": { "$ref": "#/$defs/test" } },
+    "excludedRuleKeys": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "parameterPropertyMap": { "type": "object", "additionalProperties": { "type": "string" } },
+    "schedule": { "$ref": "#/$defs/schedule" },
+    "reportsRoot": { "type": "string" },
+    "workingNwfPath": { "type": "string" },
+    "publishNwd": { "type": "boolean" },
+    "allowPartialRun": { "type": "boolean" },
+    "useVerifiedNwcSet": { "type": "boolean" }
+  },
+  "$defs": {
+    "tolerance": {
+      "type": "object",
+      "required": ["value", "unit"],
+      "properties": {
+        "value": { "type": "number", "minimum": 0 },
+        "unit": { "type": "string", "enum": ["Millimeters", "Meters"] }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["modelId", "representationId", "displayName", "selected"],
+      "properties": {
+        "modelId": { "type": "string", "minLength": 1 },
+        "representationId": { "type": "string", "minLength": 1 },
+        "displayName": { "type": "string" },
+        "sectionCode": { "type": "string" },
+        "sourcePath": { "type": "string" },
+        "revitVersion": { "type": "string" },
+        "viewId": { "type": "string" },
+        "viewName": { "type": "string" },
+        "nwcPath": { "type": "string" },
+        "nwcSha256": { "type": "string" },
+        "sourceRevision": { "type": "string" },
+        "freshnessUnknown": { "type": "boolean" },
+        "selected": { "type": "boolean" },
+        "analyzedElementCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "side": {
+      "type": "object",
+      "required": ["rowId", "modelId", "displayName", "order"],
+      "properties": {
+        "rowId": { "type": "string" },
+        "modelId": { "type": "string" },
+        "representationId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "sectionCode": { "type": "string" },
+        "stableCategoryId": { "type": "string" },
+        "localizedCategoryName": { "type": "string" },
+        "parameterGuid": { "type": "string" },
+        "parameterValue": { "type": "string" },
+        "parameterValueState": { "type": "string", "enum": ["Normal", "Empty", "Missing", "Ambiguous", "Other"] },
+        "order": { "type": "integer", "minimum": 0 },
+        "isSectionMerge": { "type": "boolean" },
+        "mergedModelIds": { "type": "array", "items": { "type": "string" } },
+        "includeInternalPairs": { "type": "boolean" }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "properties": {
+        "leftRowId": { "type": "string" },
+        "rightRowId": { "type": "string" },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ruleId": { "type": "string" },
+              "kind": { "type": "string", "enum": ["Hard", "HardConservative", "Clearance", "Duplicates"] },
+              "tolerance": { "$ref": "#/$defs/tolerance" },
+              "isEnabled": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "test": {
+      "type": "object",
+      "required": ["testId", "ruleKey", "sideA", "sideB", "kind", "tolerance", "displayName", "state"],
+      "properties": {
+        "testId": { "type": "string", "minLength": 1 },
+        "ruleKey": { "type": "string" },
+        "sideA": { "$ref": "#/$defs/side" },
+        "sideB": { "$ref": "#/$defs/side" },
+        "kind": { "type": "string", "enum": ["Hard", "HardConservative", "Clearance", "Duplicates"] },
+        "tolerance": { "$ref": "#/$defs/tolerance" },
+        "displayName": { "type": "string" },
+        "manualName": { "type": "string" },
+        "state": { "type": "string", "enum": ["Active", "Frozen", "Excluded"] },
+        "history": { "type": "array" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["Now", "Once", "Recurring"] },
+        "startAt": { "type": ["string", "null"], "format": "date-time" },
+        "timeZoneId": { "type": "string" },
+        "daysOfWeek": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 } },
+        "intervalDays": { "type": "integer", "minimum": 1 },
+        "endAt": { "type": ["string", "null"], "format": "date-time" },
+        "missedStartPolicy": { "type": "string", "enum": ["Skip", "RunOnce"] }
+      }
+    }
+  }
+}

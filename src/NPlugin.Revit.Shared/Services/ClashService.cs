@@ -6,6 +6,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using ClosedXML.Excel;
 using NPlugin.Core;
+using NPlugin.Core.Coordination;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
 
@@ -30,7 +31,61 @@ public class ClashService
         vm.SelectRequested += row => _runner.Run(ui => Select(ui, row));
         vm.ShowViewRequested += row => _runner.Run(ui => ShowView(ui, row, false));
         vm.IsolateRequested += row => _runner.Run(ui => ShowView(ui, row, true));
+        vm.AutoCheckRequested += row => _runner.Run(ui => AutoCheck(ui, row));
+        vm.ExportResponsesRequested += rows => ExportResponses(vm, rows);
         vm.ExportExcelRequested += rows => ExportExcel(vm, rows);
+    }
+
+    private static void ExportResponses(ClashViewModel vm, IEnumerable<ClashRow> rows)
+    {
+        var list = (rows ?? Enumerable.Empty<ClashRow>()).ToList();
+        if (list.Count == 0) return;
+        if (list.Select(row => row.ProjectId + "|" + row.RunId).Distinct(StringComparer.Ordinal).Count() != 1)
+        {
+            vm.Status = "В один пакет можно включить ответы только одного объекта и RunId.";
+            return;
+        }
+        var first = list[0];
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "JSON (*.json)|*.json",
+            FileName = (string.IsNullOrWhiteSpace(first.RunId) ? "clash-responses" : first.RunId) + ".responses.json",
+            InitialDirectory = Path.GetDirectoryName(first.SourcePath) ?? "",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var package = new EngineerResponsePackage
+            {
+                ProjectId = first.ProjectId,
+                SourceRevision = first.SourceRevision ?? "",
+                Responses = list.Select(row => new EngineerResponse
+                {
+                    ProjectId = row.ProjectId ?? "",
+                    RunId = row.RunId ?? "",
+                    TestId = string.IsNullOrWhiteSpace(row.TestId) ? row.TestName : row.TestId,
+                    ResultId = string.IsNullOrWhiteSpace(row.ResultGuid) ? row.ClashName : row.ResultGuid,
+                    ResponseId = row.ResponseId,
+                    SourceRevision = row.SourceRevision ?? "",
+                    OriginalStatus = NativeClashStatusInfo.Parse(row.ClashStatus).ToString(),
+                    ProposedStatus = row.ProposedStatus,
+                    Reason = row.Decision,
+                    Comment = row.ResponseComment ?? "",
+                    Author = row.Author,
+                    CreatedAt = row.ResponseCreatedAt == default ? DateTime.UtcNow : row.ResponseCreatedAt,
+                    Method = row.ResponseMethod,
+                    Point = row.PointXFeet.HasValue ? new ClashPointMeters
+                    {
+                        X = row.PointXFeet.Value * 0.3048,
+                        Y = row.PointYFeet.Value * 0.3048,
+                        Z = row.PointZFeet.Value * 0.3048,
+                    } : null,
+                }).ToList(),
+            };
+            EngineerResponseService.SavePackage(dialog.FileName, package);
+            vm.Status = "Ответы сохранены: " + dialog.FileName;
+        }
+        catch (Exception ex) { vm.Status = "Ошибка экспорта ответов: " + ex.Message; }
     }
 
     private static IEnumerable<CategoryItem> GetPresetCategories()
@@ -227,10 +282,190 @@ public class ClashService
         }
     }
 
+    private static void AutoCheck(UIApplication ui, ClashRow row)
+    {
+        if (row == null) return;
+        try
+        {
+            if (!string.Equals(row.Kind, "Hard", StringComparison.OrdinalIgnoreCase))
+            {
+                NeedsRecheck(row, "Метод Clearance, Conservative или Duplicates нельзя воспроизвести предварительной проверкой Revit.");
+                return;
+            }
+            var doc = ui.ActiveUIDocument?.Document;
+            if (doc == null)
+            {
+                NeedsRecheck(row, "Нет активного документа Revit.");
+                return;
+            }
+            var left = ResolveGeometry(doc, row.AId, row.AUniqueId, row.AModel, row.ALinkInstanceId, Transform.Identity,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToList();
+            var right = ResolveGeometry(doc, row.BId, row.BUniqueId, row.BModel, row.BLinkInstanceId, Transform.Identity,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToList();
+            if (left.Count != 1 || right.Count != 1 || left[0].DataUnavailable || right[0].DataUnavailable ||
+                left[0].Element == null || right[0].Element == null)
+            {
+                NeedsRecheck(row, "Элемент удалён, связь выгружена или сопоставление неоднозначно.");
+                return;
+            }
+            if (left[0].Element.Id == right[0].Element.Id && left[0].Element.Document.Title == right[0].Element.Document.Title)
+            {
+                NeedsRecheck(row, "Обе стороны указывают на один элемент; самосравнение не доказывает исправление.");
+                return;
+            }
+            var boxA = GeometryBoundingBox(left[0]);
+            var boxB = GeometryBoundingBox(right[0]);
+            if (boxA == null || boxB == null)
+            {
+                NeedsRecheck(row, "Габариты или геометрия недоступны.");
+                return;
+            }
+            var intersects = BoxesIntersect(boxA, boxB) && SolidsIntersect(left[0], right[0]);
+            row.ResponseMethod = "automatic";
+            row.ResponseCreatedAt = DateTime.UtcNow;
+            if (intersects)
+            {
+                row.AutoCheckResult = "Предварительно: пересечение сохраняется. Решение «Отработано» не предлагается.";
+                row.ProposedStatus = "Active";
+                row.Decision = EngineerDecisionReason.NeedsClarification;
+            }
+            else
+            {
+                row.AutoCheckResult = "Предварительно: пересечение не обнаружено. Предложено «Отработано»; окончательно подтверждает повторный сопоставимый тест Manage.";
+                row.ProposedStatus = "Resolved";
+                row.Decision = EngineerDecisionReason.WorkCompleted;
+                if (string.IsNullOrWhiteSpace(row.ResponseComment)) row.ResponseComment = "Предварительная геометрическая проверка Revit: пересечение не обнаружено.";
+            }
+        }
+        catch (Exception ex)
+        {
+            NeedsRecheck(row, "Проверка геометрии недоступна: " + ex.Message);
+        }
+    }
+
+    private static void NeedsRecheck(ClashRow row, string reason)
+    {
+        row.AutoCheckResult = "Требуется перепроверка. " + reason;
+        row.ProposedStatus = "Reviewed";
+        row.Decision = EngineerDecisionReason.NeedsClarification;
+        row.ResponseMethod = "automatic";
+    }
+
     private class ResolvedElement
     {
         public Element Element;
         public RevitLinkInstance Link;
+        public Transform HostTransform = Transform.Identity;
+        public bool DataUnavailable;
+    }
+
+    private static IEnumerable<ResolvedElement> ResolveGeometry(Document host, long id, string uniqueId, string modelName,
+        string linkInstanceId, Transform transform, ISet<string> visited)
+    {
+        var hostMatch = ModelNamesEqual(modelName, host.Title) || ModelNamesEqual(modelName, host.PathName);
+        if (hostMatch || string.IsNullOrWhiteSpace(modelName))
+        {
+            Element element = null;
+            if (!string.IsNullOrWhiteSpace(uniqueId)) element = host.GetElement(uniqueId);
+            if (element == null && id > 0) element = host.GetElement(Ids.Of(id));
+            if (element != null) yield return new ResolvedElement { Element = element, HostTransform = transform };
+            if (hostMatch) yield break;
+        }
+
+        var links = new FilteredElementCollector(host).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().ToList();
+        foreach (var link in links)
+        {
+            if (!string.IsNullOrWhiteSpace(linkInstanceId) && Ids.GetValue(link.Id).ToString() != linkInstanceId) continue;
+            var linkedDoc = link.GetLinkDocument();
+            var typeName = (host.GetElement(link.GetTypeId()) as RevitLinkType)?.Name;
+            var match = ModelNamesEqual(modelName, linkedDoc?.Title) || ModelNamesEqual(modelName, linkedDoc?.PathName) ||
+                        ModelNamesEqual(modelName, typeName) || ModelNamesEqual(modelName, link.Name);
+            var nextTransform = transform.Multiply(link.GetTotalTransform());
+            if (match)
+            {
+                if (linkedDoc == null)
+                {
+                    yield return new ResolvedElement { Link = link, HostTransform = nextTransform, DataUnavailable = true };
+                    continue;
+                }
+                Element element = null;
+                if (!string.IsNullOrWhiteSpace(uniqueId)) element = linkedDoc.GetElement(uniqueId);
+                if (element == null && id > 0) element = linkedDoc.GetElement(Ids.Of(id));
+                if (element != null) yield return new ResolvedElement { Element = element, Link = link, HostTransform = nextTransform };
+                else yield return new ResolvedElement { Link = link, HostTransform = nextTransform, DataUnavailable = true };
+                continue;
+            }
+            if (linkedDoc == null || !string.IsNullOrWhiteSpace(linkInstanceId)) continue;
+            var key = host.Title + ":" + Ids.GetValue(link.Id) + ":" + linkedDoc.Title;
+            if (!visited.Add(key)) continue;
+            foreach (var nested in ResolveGeometry(linkedDoc, id, uniqueId, modelName, "", nextTransform, visited)) yield return nested;
+        }
+    }
+
+    private static BoundingBoxXYZ GeometryBoundingBox(ResolvedElement item)
+    {
+        var box = item.Element?.get_BoundingBox(null);
+        if (box == null) return null;
+        var transform = item.HostTransform ?? Transform.Identity;
+        var points = new List<XYZ>();
+        foreach (var z in new[] { box.Min.Z, box.Max.Z })
+            foreach (var y in new[] { box.Min.Y, box.Max.Y })
+                foreach (var x in new[] { box.Min.X, box.Max.X }) points.Add(transform.OfPoint(new XYZ(x, y, z)));
+        return new BoundingBoxXYZ
+        {
+            Transform = Transform.Identity,
+            Min = new XYZ(points.Min(point => point.X), points.Min(point => point.Y), points.Min(point => point.Z)),
+            Max = new XYZ(points.Max(point => point.X), points.Max(point => point.Y), points.Max(point => point.Z)),
+        };
+    }
+
+    private static bool BoxesIntersect(BoundingBoxXYZ a, BoundingBoxXYZ b)
+    {
+        return a.Min.X <= b.Max.X && a.Max.X >= b.Min.X && a.Min.Y <= b.Max.Y && a.Max.Y >= b.Min.Y && a.Min.Z <= b.Max.Z && a.Max.Z >= b.Min.Z;
+    }
+
+    private static bool SolidsIntersect(ResolvedElement left, ResolvedElement right)
+    {
+        var solidsA = GeometrySolids(left);
+        var solidsB = GeometrySolids(right);
+        if (solidsA.Count == 0 || solidsB.Count == 0) throw new InvalidOperationException("Твёрдотельная геометрия недоступна.");
+        foreach (var solidA in solidsA)
+            foreach (var solidB in solidsB)
+            {
+                var intersection = BooleanOperationsUtils.ExecuteBooleanOperation(solidA, solidB, BooleanOperationsType.Intersect);
+                if (intersection != null && intersection.Volume > 1e-9) return true;
+            }
+        return false;
+    }
+
+    private static List<Solid> GeometrySolids(ResolvedElement item)
+    {
+        var options = new Options { ComputeReferences = false, IncludeNonVisibleObjects = true, DetailLevel = ViewDetailLevel.Fine };
+        var geometry = item.Element.get_Geometry(options);
+        var result = new List<Solid>();
+        CollectSolids(geometry, item.HostTransform ?? Transform.Identity, result);
+        return result;
+    }
+
+    private static void CollectSolids(GeometryElement geometry, Transform transform, ICollection<Solid> result)
+    {
+        if (geometry == null) return;
+        foreach (var obj in geometry)
+        {
+            if (obj is Solid solid && solid.Volume > 1e-9)
+            {
+                result.Add(transform.IsIdentity ? solid : SolidUtils.CreateTransformed(solid, transform));
+            }
+            else if (obj is GeometryInstance instance)
+            {
+                // GetInstanceGeometry already applies the instance transform in its owning model.
+                CollectSolids(instance.GetInstanceGeometry(), transform, result);
+            }
+            else if (obj is GeometryElement nested)
+            {
+                CollectSolids(nested, transform, result);
+            }
+        }
     }
 
     private static List<ResolvedElement> ResolveRow(Document doc, ClashRow row)

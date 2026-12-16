@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Windows.Media.Imaging;
 using Autodesk.Revit.UI;
@@ -10,6 +11,13 @@ namespace NPlugin.Application;
 public static class RibbonBuilder
 {
     private const string TabName = "N Plugin";
+    private static readonly HashSet<string> IndependentCommands = new HashSet<string>
+    {
+        "NPlugin.Commands.CheckUpdatesCommand",
+        "NPlugin.Commands.LanguageCommand",
+        "NPlugin.Commands.ModelExportCommand",
+        "NPlugin.Commands.ClashCommand",
+    };
 
     public static void Build(UIControlledApplication app)
     {
@@ -133,6 +141,7 @@ public static class RibbonBuilder
             Image = LoadIcon(icon + "16.png"),
             LargeImage = LoadIcon(icon + "32.png"),
         };
+        data.AvailabilityClassName = typeof(IndependentCommandAvailability).FullName;
         var item = switcher.AddPushButton(data);
         RibbonSectionManager.RegisterLocalizer(() =>
         {
@@ -159,6 +168,8 @@ public static class RibbonBuilder
             Image = LoadIcon(icon + "16.png"),
             LargeImage = LoadIcon(icon + "32.png"),
         };
+        if (IndependentCommands.Contains(className))
+            data.AvailabilityClassName = typeof(IndependentCommandAvailability).FullName;
         var item = (PushButton)panel.AddItem(data);
         RibbonSectionManager.RegisterLocalizer(() =>
         {

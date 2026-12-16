@@ -1066,6 +1066,7 @@
   "Manager_Title": "N Plugin — Менеджер",
   "Manager_Subtitle": "Управление плагином, версиями Revit и обновлениями",
   "Manager_NavPlugins": "Плагины",
+  "Manager_NavTasks": "Задачи",
   "Manager_NavUpdates": "Обновления",
   "Manager_NavAccount": "Личный кабинет",
   "Manager_ManagerVersion": "Версия менеджера:",

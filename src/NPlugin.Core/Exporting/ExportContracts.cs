@@ -49,6 +49,7 @@ public enum ExportErrorCode
 
 public sealed class ExportJobView
 {
+    public bool IsExport { get; set; } = true;
     public string ViewName { get; set; } = "";
     public string OutputName { get; set; } = "";
 }
@@ -58,8 +59,12 @@ public sealed class ExportJobModel
     public string ModelId { get; set; } = "";
     public string Path { get; set; } = "";
     public string OutputName { get; set; } = "";
+    public string NwcOutputDir { get; set; } = "";
+    public string IfcOutputDir { get; set; } = "";
+    public string RvtOutputFile { get; set; } = "";
     public List<string> Formats { get; set; } = new List<string>();
     public List<ExportJobView> Views { get; set; } = new List<ExportJobView>();
+    public ExportOptionsSettings Options { get; set; } = new ExportOptionsSettings();
 }
 
 /// <summary>Явный вход выполнения экспорта: шаблон и его версия, модели, форматы и ID задания.</summary>
@@ -74,6 +79,7 @@ public sealed class ExportJobRequest
     public List<ExportJobModel> Models { get; set; } = new List<ExportJobModel>();
     public DateTime RequestedAtUtc { get; set; } = DateTime.UtcNow;
     public int TimeoutSeconds { get; set; } = 1800;
+    public string HeavyWorkOwnerToken { get; set; } = "";
 }
 
 public sealed class ExportItemResult
