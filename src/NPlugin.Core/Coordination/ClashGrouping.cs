@@ -113,6 +113,30 @@ public sealed class GroupingCriterion
     public int LayerLevel { get; set; }
 }
 
+public static class ClashGroupingValueKey
+{
+    public static string Canonical(GroupingCriterion criterion)
+    {
+        if (criterion == null) return "";
+        switch (criterion.Kind)
+        {
+            case GroupingCriterionKind.CategoryAndProperties when string.IsNullOrWhiteSpace(criterion.StablePropertyId):
+            case GroupingCriterionKind.Category:
+                return "builtin:Category";
+            case GroupingCriterionKind.Model: return "builtin:Model";
+            case GroupingCriterionKind.Section: return "builtin:Section";
+            case GroupingCriterionKind.Level: return "builtin:Level";
+            case GroupingCriterionKind.GridIntersection: return "builtin:GridIntersection";
+            case GroupingCriterionKind.Zone: return "builtin:Zone";
+            case GroupingCriterionKind.System: return "builtin:System";
+            case GroupingCriterionKind.Responsible: return "builtin:Responsible";
+            case GroupingCriterionKind.CommonElement: return "builtin:CommonElement";
+            case GroupingCriterionKind.Layer: return "builtin:Layer:" + Math.Max(1, criterion.LayerLevel);
+            default: return "";
+        }
+    }
+}
+
 public sealed class ClashGroupRecord
 {
     public string GroupId { get; set; } = "";
@@ -168,13 +192,14 @@ public sealed class GroupingPreview
 {
     public List<GroupAssignment> Groups { get; set; } = new List<GroupAssignment>();
     public List<string> UntouchedResultIds { get; set; } = new List<string>();
+    public List<string> DeletedGroupIds { get; set; } = new List<string>();
     public int Created => Groups.Count(group => group.Action == GroupAction.Create || group.Action == GroupAction.Other);
     public int Appended => Groups.Count(group => group.Action == GroupAction.Append);
     public int Replaced => Groups.Count(group => group.Action == GroupAction.Replace);
     public int OtherCount => Groups.Where(group => group.Action == GroupAction.Other).Sum(group => group.ResultIds.Count);
     public int UngroupedCount => Groups.Where(group => group.Action == GroupAction.Ungrouped).Sum(group => group.ResultIds.Count);
     public int DecisionCount => Groups.Count(group => group.Action == GroupAction.RequiresDecision);
-    public bool RequiresBackup => !PreserveExisting && Replaced > 0;
+    public bool RequiresBackup => !PreserveExisting && (Replaced > 0 || DeletedGroupIds.Count > 0);
     public bool PreserveExisting { get; set; }
 }
 
@@ -189,7 +214,17 @@ public static class ClashGroupPlanner
         var allResults = (results ?? Enumerable.Empty<ClashResultRecord>()).ToList();
         var groups = (existingGroups ?? Enumerable.Empty<ClashGroupRecord>()).ToList();
         var selectedTests = new HashSet<string>(options.TestIds ?? new List<string>(), StringComparer.Ordinal);
-        var eligible = allResults.Where(result => selectedTests.Contains(result.TestId) && options.IncludedStatuses.Contains(result.Status)).ToList();
+        var manualResultIds = new HashSet<string>(groups.Where(group => group.IsManualLocked).SelectMany(group => group.ResultIds), StringComparer.Ordinal);
+        var eligible = allResults.Where(result =>
+        {
+            if (!selectedTests.Contains(result.TestId) || !options.IncludedStatuses.Contains(result.Status) || manualResultIds.Contains(result.ResultId))
+                return false;
+            if (!options.PreserveExistingGroups) return true;
+            var membership = groups.Where(group => !group.IsManualLocked && group.ResultIds.Contains(result.ResultId)).ToList();
+            if (membership.Count == 0) return true;
+            var currentKey = BuildResultGroupKey(result, options);
+            return membership.Any(group => group.GroupKey == currentKey);
+        }).ToList();
         var preview = new GroupingPreview { PreserveExisting = options.PreserveExistingGroups };
         preview.UntouchedResultIds = allResults.Where(result => !eligible.Contains(result)).Select(result => result.ResultId).ToList();
 
@@ -241,6 +276,18 @@ public static class ClashGroupPlanner
                     preview.Groups.Add(Assignment(GroupAction.RequiresDecision, pair, "", keys[pair.Key], "Несколько существующих групп имеют один составной ключ."));
                     continue;
                 }
+                if (options.PreserveExistingGroups && !options.AppendExistingGroups && matching.Count > 0)
+                {
+                    var existingMembers = pair.Value.Where(result => matching[0].ResultIds.Contains(result.ResultId)).ToList();
+                    var newMembers = pair.Value.Where(result => !matching[0].ResultIds.Contains(result.ResultId)).ToList();
+                    if (existingMembers.Count > 0)
+                        preview.Groups.Add(Assignment(GroupAction.Unchanged,
+                            new KeyValuePair<string, List<ClashResultRecord>>(pair.Key, existingMembers), matching[0].GroupId, keys[pair.Key]));
+                    if (newMembers.Count > 0)
+                        preview.Groups.Add(Assignment(isOther ? GroupAction.Other : GroupAction.Create,
+                            new KeyValuePair<string, List<ClashResultRecord>>(pair.Key, newMembers), "", keys[pair.Key]));
+                    continue;
+                }
                 if (options.PreserveExistingGroups && matching.Count == 1 && options.AppendExistingGroups)
                 {
                     preview.Groups.Add(Assignment(isOther ? GroupAction.Other : GroupAction.Append, pair, matching[0].GroupId, keys[pair.Key]));
@@ -254,6 +301,12 @@ public static class ClashGroupPlanner
                 preview.Groups.Add(Assignment(isOther ? GroupAction.Other : GroupAction.Create, pair, "", keys[pair.Key]));
             }
         }
+        if (!options.PreserveExistingGroups)
+        {
+            var retained = new HashSet<string>(preview.Groups.Select(group => group.TargetGroupId).Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.Ordinal);
+            preview.DeletedGroupIds = groups.Where(group => !group.IsManualLocked && !retained.Contains(group.GroupId))
+                .Select(group => group.GroupId).Distinct(StringComparer.Ordinal).ToList();
+        }
         return preview;
     }
 
@@ -262,9 +315,19 @@ public static class ClashGroupPlanner
         return testId + "|" + side + "|" + string.Join("|", criteria.Select(pair => pair.Key + "=" + Normalize(pair.Value)));
     }
 
+    public static string BuildResultGroupKey(ClashResultRecord result, ClashGroupingOptions options)
+    {
+        var key = BuildKey(result, options, out var hasValue, out _);
+        if (!hasValue && options.MissingValuePolicy == MissingGroupingValuePolicy.LeaveSeparate)
+            return key + "|result:" + result.ResultId;
+        if (hasValue) return key;
+        return options.CollectOther ? "other|" + result.TestId : "";
+    }
+
     private static string BuildKey(ClashResultRecord result, ClashGroupingOptions options, out bool hasValue, out List<string> values)
     {
-        var source = options.PrioritySide == GroupingPrioritySide.SelectionA ? result.GroupingValuesA : result.GroupingValuesB;
+        var source = (options.PrioritySide == GroupingPrioritySide.SelectionA ? result.GroupingValuesA : result.GroupingValuesB)
+                     ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         hasValue = false;
         values = new List<string>();
         var criteria = new List<KeyValuePair<string, string>>();

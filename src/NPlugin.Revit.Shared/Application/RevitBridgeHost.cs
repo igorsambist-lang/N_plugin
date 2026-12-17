@@ -109,6 +109,8 @@ public static class RevitBridgeHost
             return;
         }
 
+        using var exportCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        var cancellationMonitor = MonitorCancellationAsync(server, request.Request.JobId, exportCts);
         try
         {
             var job = request.Request;
@@ -128,7 +130,7 @@ public static class RevitBridgeHost
                                 Type = "progress",
                                 Item = item,
                             }, CancellationToken.None).GetAwaiter().GetResult();
-                        });
+                        }, exportCts.Token);
                     }
                     catch (Exception ex)
                     {
@@ -160,6 +162,22 @@ public static class RevitBridgeHost
                 ErrorCode = code.ToString(),
                 ErrorMessage = ex.Message,
             }, CancellationToken.None);
+        }
+    }
+
+    private static async System.Threading.Tasks.Task MonitorCancellationAsync(
+        System.IO.Pipes.NamedPipeServerStream server, string jobId, CancellationTokenSource exportCancellation)
+    {
+        try
+        {
+            var message = await RevitBridgeProtocol.ReadAsync(server, CancellationToken.None);
+            if (message == null || (message.Type == "cancel" &&
+                (string.IsNullOrWhiteSpace(message.JobId) || string.Equals(message.JobId, jobId, StringComparison.Ordinal))))
+                exportCancellation.Cancel();
+        }
+        catch
+        {
+            exportCancellation.Cancel();
         }
     }
 

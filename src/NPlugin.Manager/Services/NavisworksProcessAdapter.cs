@@ -21,8 +21,10 @@ public sealed class NavisworksProcessAdapter
         Directory.CreateDirectory(request.OutputDirectory);
         var requestPath = Path.Combine(request.OutputDirectory, "request.json");
         var responsePath = Path.Combine(request.OutputDirectory, "adapter-response.json");
+        var cancelPath = Path.Combine(request.OutputDirectory, "cancel.request");
         File.WriteAllText(requestPath, Json.Serialize(request));
         if (File.Exists(responsePath)) File.Delete(responsePath);
+        if (File.Exists(cancelPath)) File.Delete(cancelPath);
 
         var start = new ProcessStartInfo
         {
@@ -40,13 +42,21 @@ public sealed class NavisworksProcessAdapter
             if (process == null) throw new InvalidOperationException("Не удалось запустить адаптер Navisworks.");
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync(CancellationToken.None);
+            using (cancellationToken.Register(() =>
+            {
+                try { File.WriteAllText(cancelPath, DateTime.UtcNow.ToString("O")); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }))
+                await process.WaitForExitAsync(CancellationToken.None);
             File.WriteAllText(Path.Combine(request.OutputDirectory, "runner.stdout.log"), await stdout);
             File.WriteAllText(Path.Combine(request.OutputDirectory, "runner.stderr.log"), await stderr);
             if (process.ExitCode != 0)
             {
                 var response = File.Exists(responsePath) ? Json.Deserialize<NavisworksAdapterResponse>(File.ReadAllText(responsePath)) : null;
                 var message = response?.Error;
+                if (process.ExitCode == 3 || response?.Canceled == true)
+                    throw new OperationCanceledException(string.IsNullOrWhiteSpace(message) ? "Операция остановлена пользователем." : message);
                 if (string.IsNullOrWhiteSpace(message)) message = await stderr;
                 if (string.IsNullOrWhiteSpace(message)) message = "Navisworks Automation завершился с кодом " + process.ExitCode + ". Проверьте лицензию, интерактивную сессию и стартовые диалоги Manage.";
                 throw new InvalidOperationException(message);

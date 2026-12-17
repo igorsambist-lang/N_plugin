@@ -183,6 +183,7 @@ public sealed class MatrixRule
     public ClashKind Kind { get; set; } = ClashKind.Hard;
     public LinearTolerance Tolerance { get; set; } = LinearTolerance.FromMillimeters(0.02);
     public bool IsEnabled { get; set; } = true;
+    public bool UseDefaultHardTolerance { get; set; }
 }
 
 public sealed class MatrixCell
@@ -296,6 +297,7 @@ public sealed class CoordinationTask
     public string WorkingNwfPath { get; set; } = "";
     public bool PublishNwd { get; set; } = true;
     public string NwdPath { get; set; } = "";
+    public bool NwdPathIsCustom { get; set; }
     public List<string> InvalidatedSteps { get; set; } = new List<string>();
 }
 

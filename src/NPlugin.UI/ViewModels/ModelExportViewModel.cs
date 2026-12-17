@@ -345,6 +345,15 @@ public class ModelExportViewModel : ViewModelBase
         SelectedProject = project;
     }
 
+    public void DeleteProject(ModelExportProject project)
+    {
+        if (project == null) return;
+        Projects.Remove(project);
+        SelectedProject = Projects.FirstOrDefault();
+        _templateStore.Save(CaptureSettings());
+        Status = "Объект удалён из общего списка.";
+    }
+
     private void RemoveSelectedProject()
     {
         if (SelectedProject == null)

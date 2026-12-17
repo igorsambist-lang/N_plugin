@@ -14,6 +14,9 @@ public sealed class CoordinationBackgroundWorker : IDisposable
     private readonly CoordinationRunService _runService;
     private readonly DateTime _startedUtc = DateTime.UtcNow;
     private CancellationTokenSource _cts;
+    private CancellationTokenSource _activeRunCancellation;
+    private string _activeTaskId;
+    private readonly object _cancellationGate = new object();
     private Task _loop;
 
     public static CoordinationBackgroundWorker Default { get; } = new CoordinationBackgroundWorker(
@@ -33,6 +36,16 @@ public sealed class CoordinationBackgroundWorker : IDisposable
         if (_loop != null) return;
         _cts = new CancellationTokenSource();
         _loop = Task.Run(RunLoopAsync);
+    }
+
+    public bool RequestCancel(string taskId)
+    {
+        lock (_cancellationGate)
+        {
+            if (_activeTaskId != taskId || _activeRunCancellation == null) return false;
+            _activeRunCancellation.Cancel();
+            return true;
+        }
     }
 
     private async Task RunLoopAsync()
@@ -76,14 +89,20 @@ public sealed class CoordinationBackgroundWorker : IDisposable
         }
 
         using var heartbeat = new Timer(_ => _queue.Heartbeat(item.JobId, owner, DateTime.UtcNow), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        lock (_cancellationGate)
+        {
+            _activeTaskId = task.TaskId;
+            _activeRunCancellation = runCancellation;
+        }
         try
         {
-            await _runService.RunAsync(task, _cts.Token);
+            await _runService.RunAsync(task, runCancellation.Token);
             _queue.Complete(item.JobId, owner, task.State == CoordinationTaskState.Completed ? "Completed" : "PartiallyCompleted");
         }
         catch (OperationCanceledException)
         {
-            _queue.Complete(item.JobId, owner, "Interrupted");
+            _queue.Complete(item.JobId, owner, _cts.IsCancellationRequested ? "Interrupted" : "Canceled");
         }
         catch (Exception)
         {
@@ -91,6 +110,11 @@ public sealed class CoordinationBackgroundWorker : IDisposable
         }
         finally
         {
+            lock (_cancellationGate)
+            {
+                _activeTaskId = null;
+                _activeRunCancellation = null;
+            }
             EnqueueNextRun(task);
             Changed?.Invoke();
         }

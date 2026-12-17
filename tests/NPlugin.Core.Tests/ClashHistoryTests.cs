@@ -102,6 +102,8 @@ public class ClashHistoryTests
         {
             var snapshot = Run("R1", true, Test("T1"));
             snapshot.ProjectId = "P1";
+            snapshot.Groups.Add(new ClashGroupRecord { GroupId = "G1", GroupKey = "key", TestId = "T1", ResultIds = { "C1" } });
+            snapshot.GroupingCriteria.Add(new GroupingCriterion { CriterionId = "level", Kind = GroupingCriterionKind.Level });
             var store = new RunHistoryStore(root, Path.Combine(root, "fallback"));
 
             var written = store.Write(snapshot, "{\"schemaVersion\":1}", new Dictionary<string, string> { ["journal.log"] = "ok" });
@@ -111,12 +113,34 @@ public class ClashHistoryTests
             Assert.False(written.PendingSynchronization);
             Assert.Single(restored);
             Assert.Equal("R1", restored[0].RunId);
+            Assert.Equal("G1", Assert.Single(restored[0].Groups).GroupId);
+            Assert.Equal("level", Assert.Single(restored[0].GroupingCriteria).CriterionId);
+            Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(written.ManifestPath), "groups.json")));
             Assert.False(Directory.GetFiles(root, "*.tmp", SearchOption.AllDirectories).Any());
         }
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
+    }
+
+    [Fact]
+    public void HistoryStore_RestoresAutomaticGroupMetadataWithoutChangingManualGroups()
+    {
+        var older = Run("R1", true);
+        older.StartedAtUtc = DateTime.UtcNow.AddMinutes(-2);
+        older.Groups.Add(new ClashGroupRecord { GroupId = "auto", GroupKey = "original", IsManualLocked = false });
+        older.Groups.Add(new ClashGroupRecord { GroupId = "manual", IsManualLocked = true });
+        var latest = Run("R2", true);
+        latest.StartedAtUtc = DateTime.UtcNow;
+        latest.Groups.Add(new ClashGroupRecord { GroupId = "auto", GroupKey = "", IsManualLocked = true });
+        latest.Groups.Add(new ClashGroupRecord { GroupId = "manual", IsManualLocked = true });
+
+        var restored = RunHistoryStore.RestoreGroupMetadata(new[] { latest, older });
+
+        Assert.False(restored.Single(group => group.GroupId == "auto").IsManualLocked);
+        Assert.Equal("original", restored.Single(group => group.GroupId == "auto").GroupKey);
+        Assert.True(restored.Single(group => group.GroupId == "manual").IsManualLocked);
     }
 
     private static ClashRunSnapshot Run(string runId, bool complete, params ClashTestRunRecord[] tests)

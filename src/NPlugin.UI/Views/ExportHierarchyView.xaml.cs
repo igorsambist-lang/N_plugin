@@ -69,4 +69,45 @@ public partial class ExportHierarchyView : UserControl
         var window = new ExportOptionsWindow(project, project.SelectedModel) { Owner = Window.GetWindow(this) };
         window.ShowDialog();
     }
+
+    private static ModelExportProject ProjectFromSender(object sender)
+    {
+        if ((sender as FrameworkElement)?.DataContext is ModelExportProject direct) return direct;
+        if (sender is MenuItem item && item.Parent is ContextMenu menu)
+            return (menu.PlacementTarget as FrameworkElement)?.DataContext as ModelExportProject;
+        return null;
+    }
+
+    private void AddModelsMenuClick(object sender, RoutedEventArgs e)
+    {
+        var project = ProjectFromSender(sender);
+        if (project == null || VM == null) return;
+        VM.SelectedProject = project;
+        VM.AddCommand.Execute(null);
+    }
+
+    private void AddServerMenuClick(object sender, RoutedEventArgs e)
+    {
+        var project = ProjectFromSender(sender);
+        if (project == null || VM == null) return;
+        VM.SelectedProject = project;
+        VM.AddPathCommand.Execute(null);
+    }
+
+    private void SaveProjectMenuClick(object sender, RoutedEventArgs e)
+    {
+        var project = ProjectFromSender(sender);
+        if (project == null || VM == null) return;
+        VM.SelectedProject = project;
+        VM.SaveTemplatesCommand.Execute(null);
+    }
+
+    private void DeleteProjectClick(object sender, RoutedEventArgs e)
+    {
+        var project = ProjectFromSender(sender);
+        if (project == null || VM == null) return;
+        if (MessageBox.Show(Window.GetWindow(this), "Удалить объект «" + project.Name + "» и привязки моделей?", "Удаление объекта",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+            VM.DeleteProject(project);
+    }
 }

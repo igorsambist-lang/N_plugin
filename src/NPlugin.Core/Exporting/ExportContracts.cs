@@ -113,7 +113,10 @@ public sealed class ExportRunResult
 
     public ExportRunStatus ComputeStatus()
     {
-        if (Items.Count == 0 || (SucceededCount == 0 && FailedCount == 0 && SkippedCount == 0 && CanceledCount > 0))
+        if (Items.Count == 0 || (SucceededCount == 0 && FailedCount == 0 && (CanceledCount > 0 ||
+            Items.All(item => item.Outcome == ExportItemOutcome.Skipped && item.ErrorCode == ExportErrorCode.Canceled))))
+            return ExportRunStatus.Canceled;
+        if (SucceededCount == 0 && FailedCount == 0 && SkippedCount > 0 && Items.All(item => item.ErrorCode == ExportErrorCode.Canceled))
             return ExportRunStatus.Canceled;
         if (FailedCount == 0 && CanceledCount == 0)
             return ExportRunStatus.Succeeded;

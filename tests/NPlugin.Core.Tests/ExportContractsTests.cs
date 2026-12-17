@@ -28,6 +28,11 @@ public class ExportContractsTests
         var canceled = new ExportRunResult();
         canceled.Items.Add(new ExportItemResult { Outcome = ExportItemOutcome.Canceled });
         Assert.Equal(ExportRunStatus.Canceled, canceled.ComputeStatus());
+
+        var canceledBeforeStart = new ExportRunResult();
+        canceledBeforeStart.Items.Add(new ExportItemResult { Outcome = ExportItemOutcome.Skipped, ErrorCode = ExportErrorCode.Canceled });
+        canceledBeforeStart.Items.Add(new ExportItemResult { Outcome = ExportItemOutcome.Skipped, ErrorCode = ExportErrorCode.Canceled });
+        Assert.Equal(ExportRunStatus.Canceled, canceledBeforeStart.ComputeStatus());
     }
 
     [Fact]
@@ -69,6 +74,7 @@ public class ExportContractsTests
         Assert.Equal(ExportErrorCode.OutputPathUnavailable, ExportErrorClassifier.Classify(new UnauthorizedAccessException()));
         Assert.Equal(ExportErrorCode.Canceled, ExportErrorClassifier.Classify(new OperationCanceledException()));
         Assert.Equal(ExportErrorCode.InvalidFormat, ExportErrorClassifier.Classify(new InvalidDataException()));
+        Assert.Equal(ExportErrorCode.ViewNotFound, ExportErrorClassifier.Classify(new InvalidOperationException("3D-вид не найден: Missing")));
         Assert.Equal(ExportErrorCode.ExportFailed, ExportErrorClassifier.Classify(new Exception("boom")));
     }
 }

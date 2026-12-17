@@ -51,6 +51,20 @@ public sealed class CoordinationTaskStore
         }
     }
 
+    public void Delete(string taskId)
+    {
+        lock (_gate)
+        {
+            var tasks = Load();
+            if (tasks.RemoveAll(task => task.TaskId == taskId) == 0) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(_path));
+            var temporary = _path + ".tmp";
+            File.WriteAllText(temporary, Json.Serialize(tasks));
+            if (File.Exists(_path)) File.Replace(temporary, _path, null);
+            else File.Move(temporary, _path);
+        }
+    }
+
     public CoordinationTask Clone(string taskId)
     {
         var source = Get(taskId);
@@ -64,6 +78,12 @@ public sealed class CoordinationTaskStore
         clone.LastRunId = "";
         clone.LastError = "";
         clone.ResultSummary = "";
+        clone.WorkingNwfPath = "";
+        clone.NwdPath = "";
+        clone.NwdPathIsCustom = false;
+        clone.CurrentStage = "";
+        clone.CurrentModelOrTest = "";
+        clone.ProgressPercent = 0;
         clone.Schedule.LastRunAt = null;
         Save(clone);
         return clone;

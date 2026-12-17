@@ -91,6 +91,7 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     public RelayCommand CreateCommand { get; }
     public RelayCommand ContinueCommand { get; }
     public RelayCommand CopyCommand { get; }
+    public RelayCommand DeleteCommand { get; }
     public RelayCommand RunCommand { get; }
     public RelayCommand QueueCommand { get; }
     public RelayCommand CancelCommand { get; }
@@ -109,12 +110,13 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
         CreateCommand = new RelayCommand(_ => OpenWizard(NewTask()));
         ContinueCommand = new RelayCommand(_ => OpenWizard(SelectedTask?.Task), _ => SelectedTask != null);
         CopyCommand = new RelayCommand(_ => { if (SelectedTask != null) { _store.Clone(SelectedTask.Task.TaskId); Refresh(); } }, _ => SelectedTask != null);
+        DeleteCommand = new RelayCommand(row => ConfirmDelete(row as CoordinationTaskRowVm), row => row is CoordinationTaskRowVm);
         RunCommand = new RelayCommand(async _ => await RunSelectedAsync(), _ => SelectedTask != null && !IsBusy);
         RetryCommand = new RelayCommand(async _ => await RunSelectedAsync(), _ => SelectedTask != null && !IsBusy);
         QueueCommand = new RelayCommand(_ => QueueSelected(), _ => SelectedTask != null && !IsBusy);
         CancelCommand = new RelayCommand(_ => CancelSelected(), _ => SelectedTask != null);
         OpenFolderCommand = new RelayCommand(_ => OpenFolder(), _ => SelectedTask != null);
-        OpenLogCommand = new RelayCommand(_ => OpenPath(Paths.LogsDir), _ => SelectedTask != null);
+        OpenLogCommand = new RelayCommand(_ => OpenLog(), _ => SelectedTask != null);
         OpenSummaryCommand = new RelayCommand(_ => OpenSummary(), _ => SelectedTask != null);
         ScheduleCommand = new RelayCommand(_ => OpenWizard(SelectedTask?.Task, 8), _ => SelectedTask != null);
         DecisionsCommand = new RelayCommand(_ => new Views.CoordinationDecisionWindow().ShowDialog());
@@ -177,6 +179,30 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
         }
     }
 
+    private void ConfirmDelete(CoordinationTaskRowVm row)
+    {
+        if (row == null) return;
+        SelectedTask = row;
+        if (System.Windows.MessageBox.Show("Удалить задачу «" + row.Name + "»? История прогонов будет сохранена.",
+                "Удаление задачи", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning) == System.Windows.MessageBoxResult.Yes)
+            DeleteTask(row);
+    }
+
+    public bool DeleteTask(CoordinationTaskRowVm row)
+    {
+        if (row == null) return false;
+        if (row.Task.State == CoordinationTaskState.Running || row.Task.State == CoordinationTaskState.Cancelling ||
+            row.Task.State == CoordinationTaskState.Queued)
+        {
+            Status = "Сначала остановите выполнение или снимите задачу с очереди.";
+            return false;
+        }
+        _store.Delete(row.Task.TaskId);
+        Status = "Задача «" + row.Task.Name + "» удалена. История прогонов сохранена.";
+        Refresh();
+        return true;
+    }
+
     private void QueueSelected()
     {
         if (SelectedTask == null) return;
@@ -212,6 +238,7 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
             task.State = CoordinationTaskState.Cancelling;
             _store.Save(task);
             _cancellation?.Cancel();
+            CoordinationBackgroundWorker.Default.RequestCancel(task.TaskId);
         }
         Refresh();
     }
@@ -219,26 +246,67 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     private void OpenFolder()
     {
         var task = SelectedTask.Task;
-        OpenPath(Path.Combine(task.ReportsRoot, task.ProjectId));
+        var runDirectory = FindRunDirectory(task);
+        if (runDirectory != null) { OpenPath(runDirectory); return; }
+        var workspace = Path.Combine(task.ReportsRoot, "_Workspace", task.TaskId);
+        if (Directory.Exists(workspace)) { OpenPath(workspace); return; }
+        Status = "Для этой задачи ещё нет сохранённой папки прогона.";
     }
 
     private void OpenSummary()
     {
-        var root = Path.Combine(SelectedTask.Task.ReportsRoot, SelectedTask.Task.ProjectId);
-        if (!Directory.Exists(root)) return;
-        var summary = Directory.GetFiles(root, "Summary.html", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        if (summary != null) OpenPath(summary);
+        var runDirectory = FindRunDirectory(SelectedTask.Task);
+        var summary = runDirectory == null ? "" : Path.Combine(runDirectory, "Summary.html");
+        if (!string.IsNullOrWhiteSpace(summary) && File.Exists(summary)) { OpenPath(summary); return; }
+        Status = "Сводка для выбранной задачи и RunId ещё не создана.";
     }
 
-    private static void OpenPath(string path)
+    private void OpenLog()
+    {
+        var runDirectory = FindRunDirectory(SelectedTask.Task);
+        if (runDirectory == null) { Status = "Журнал выбранного прогона ещё не создан."; return; }
+        var errorLog = Path.Combine(runDirectory, "runner.stderr.log");
+        var outputLog = Path.Combine(runDirectory, "runner.stdout.log");
+        if (File.Exists(errorLog) && new FileInfo(errorLog).Length > 0) { OpenPath(errorLog); return; }
+        if (File.Exists(outputLog)) { OpenPath(outputLog); return; }
+        OpenPath(runDirectory);
+    }
+
+    private static string FindRunDirectory(CoordinationTask task)
+    {
+        var root = Path.Combine(task.ReportsRoot, task.ProjectId);
+        if (!Directory.Exists(root)) return null;
+        if (!string.IsNullOrWhiteSpace(task.LastRunId))
+        {
+            var exact = Directory.GetDirectories(root, "*" + task.LastRunId, SearchOption.AllDirectories)
+                .OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault();
+            if (exact != null) return exact;
+        }
+        foreach (var marker in Directory.GetFiles(root, "run.json", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc))
+        {
+            try
+            {
+                var identity = Json.Deserialize<CoordinationRunIdentity>(File.ReadAllText(marker));
+                if (identity?.TaskId == task.TaskId) return Path.GetDirectoryName(marker);
+            }
+            catch (Exception ex) { Log.Warn("Cannot read run identity: " + ex.Message); }
+        }
+        return null;
+    }
+
+    private sealed class CoordinationRunIdentity
+    {
+        public string TaskId { get; set; }
+        public string RunId { get; set; }
+    }
+
+    private void OpenPath(string path)
     {
         try
         {
-            if (string.IsNullOrEmpty(Path.GetExtension(path))) Directory.CreateDirectory(path);
-            else if (!string.IsNullOrEmpty(Path.GetDirectoryName(path))) Directory.CreateDirectory(Path.GetDirectoryName(path));
             Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
         }
-        catch (Exception ex) { Log.Warn("Cannot open coordination path: " + ex.Message); }
+        catch (Exception ex) { Status = "Не удалось открыть артефакт: " + ex.Message; }
     }
 
     private static string NewRunId() => "R" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + Guid.NewGuid().ToString("N").Substring(0, 6);

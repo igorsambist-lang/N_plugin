@@ -51,6 +51,7 @@ public sealed class CoordinationRunService
                 var installation = Installation(task.NavisworksVersion);
                 var runDirectory = RunDirectory(task, runId);
                 Directory.CreateDirectory(runDirectory);
+                File.WriteAllText(Path.Combine(runDirectory, "run.json"), Json.Serialize(new { task.TaskId, RunId = runId }));
                 UpdateProgress(task, 5, "Валидация", "");
                 var selectedModels = await PrepareNwcAsync(task, runId, installation, lease.Token, cancellationToken);
                 UpdateProgress(task, 35, "Сборка", selectedModels.Count + " NWC");
@@ -63,6 +64,10 @@ public sealed class CoordinationRunService
                 var response = await _adapter.ExecuteAsync(request, installation, cancellationToken);
                 UpdateProgress(task, 85, "Сохранение и отчёты", "");
                 var snapshot = CreateSnapshot(task, runId, response, request.Tests);
+                var archivedNwf = Path.Combine(runDirectory, "Snapshot-" + runId + ".nwf");
+                File.Copy(response.WorkingNwfPath, archivedNwf, true);
+                var nwfArtifact = snapshot.Artifacts.FirstOrDefault(artifact => artifact.Kind == "NWF");
+                if (nwfArtifact != null) nwfArtifact.Path = archivedNwf;
                 var history = new RunHistoryStore(task.ReportsRoot).Write(snapshot, _store.CreateImmutableSnapshot(task),
                     new Dictionary<string, string>
                     {
@@ -114,6 +119,7 @@ public sealed class CoordinationRunService
                 var installation = Installation(task.NavisworksVersion);
                 var runDirectory = RunDirectory(task, runId);
                 Directory.CreateDirectory(runDirectory);
+                File.WriteAllText(Path.Combine(runDirectory, "run.json"), Json.Serialize(new { task.TaskId, RunId = runId }));
                 var models = await PrepareNwcAsync(task, runId, installation, lease.Token, cancellationToken);
                 var request = BuildRequest(task, models, runId, runDirectory, "AnalyzeNwc");
                 request.AnalysisJsonPath = Path.Combine(runDirectory, "nwc-analysis.json");
@@ -121,13 +127,22 @@ public sealed class CoordinationRunService
                 var analyses = Json.Deserialize<List<NwcModelAnalysis>>(File.ReadAllText(response.AnalysisJsonPath));
                 foreach (var analysis in analyses)
                 {
-                    var model = task.Models.FirstOrDefault(item => item.Selected && item.ModelId == analysis.ModelId);
+                    var model = task.Models.FirstOrDefault(item => item.Selected &&
+                        (string.IsNullOrWhiteSpace(analysis.RepresentationId)
+                            ? item.ModelId == analysis.ModelId
+                            : (string.IsNullOrWhiteSpace(item.RepresentationId) ? item.ModelId : item.RepresentationId) == analysis.RepresentationId));
                     if (model != null) model.AnalyzedElementCount = analysis.Elements.Count;
                 }
                 task.State = CoordinationTaskState.RequiresDecision;
                 task.ResultSummary = "Анализ NWC готов. Утвердите категории и новые значения параметров.";
                 return analyses;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            task.State = CoordinationTaskState.Canceled;
+            task.LastError = "Анализ остановлен пользователем.";
+            throw;
         }
         catch (Exception ex)
         {
@@ -197,7 +212,9 @@ public sealed class CoordinationRunService
         var workspace = Path.Combine(task.ReportsRoot, "_Workspace", task.TaskId);
         Directory.CreateDirectory(workspace);
         if (string.IsNullOrWhiteSpace(task.WorkingNwfPath)) task.WorkingNwfPath = Path.Combine(workspace, "Working.nwf");
-        if (string.IsNullOrWhiteSpace(task.NwdPath)) task.NwdPath = Path.Combine(runDirectory, "Published.nwd");
+        var nwdPath = task.PublishNwd && operation == "RunPlan"
+            ? ResolveNwdPath(task, runId, runDirectory)
+            : "";
         var request = new NavisworksAdapterRequest
         {
             RunId = runId,
@@ -206,15 +223,21 @@ public sealed class CoordinationRunService
             Operation = operation,
             OutputDirectory = runDirectory,
             WorkingNwfPath = task.WorkingNwfPath,
-            PublishedNwdPath = task.PublishNwd && operation == "RunPlan" ? Path.Combine(runDirectory, "Published.nwd") : "",
+            PublishedNwdPath = nwdPath,
             ExchangeXmlPath = Path.Combine(runDirectory, "Clashes.xml"),
             NwcFiles = models.Select(model => model.NwcPath).ToList(),
             ModelIds = models.Select(model => model.ModelId).ToList(),
+            ModelRepresentationIds = models.Select(model => string.IsNullOrWhiteSpace(model.RepresentationId) ? model.ModelId : model.RepresentationId).ToList(),
             ModelSections = models.Select(model => model.SectionCode).ToList(),
             UpdatedModelIndex = -1,
         };
         if (operation != "RunPlan") return request;
         request.Grouping = task.GroupingEnabled ? task.Grouping : null;
+        var previousRuns = Directory.Exists(task.ReportsRoot)
+            ? new RunHistoryStore(task.ReportsRoot).RebuildIndex(task.ProjectId)
+                .Where(run => run.TaskId == task.TaskId).OrderByDescending(run => run.StartedAtUtc).ToList()
+            : new List<ClashRunSnapshot>();
+        request.ExistingGroups = RunHistoryStore.RestoreGroupMetadata(previousRuns);
         request.ParameterPropertyMap = task.ParameterPropertyMap;
         foreach (var test in task.Tests.Where(test => test.State != ClashPlanState.Excluded))
         {
@@ -274,6 +297,16 @@ public sealed class CoordinationRunService
         throw new InvalidDataException("Для GUID параметра нет подтверждённой карты свойства NWC: " + guid);
     }
 
+    private static string ResolveNwdPath(CoordinationTask task, string runId, string runDirectory)
+    {
+        if (!task.NwdPathIsCustom || string.IsNullOrWhiteSpace(task.NwdPath)) return Path.Combine(runDirectory, "Published.nwd");
+        var path = task.NwdPath.Replace("{RunId}", runId).Replace("{ProjectId}", task.ProjectId).Replace("{TaskId}", task.TaskId)
+            .Replace("{Date}", DateTime.Now.ToString("yyyy-MM-dd")).Replace("{Time}", DateTime.Now.ToString("HH-mm"));
+        if (!Path.IsPathRooted(path)) path = Path.Combine(runDirectory, path);
+        if (!string.Equals(Path.GetExtension(path), ".nwd", StringComparison.OrdinalIgnoreCase)) path = Path.Combine(path, "Published.nwd");
+        return path;
+    }
+
     private ClashRunSnapshot CreateSnapshot(CoordinationTask task, string runId, NavisworksAdapterResponse response,
         IList<NavisworksAdapterTest> executedTests)
     {
@@ -288,7 +321,15 @@ public sealed class CoordinationRunService
             IsComplete = executedTests.Count(test => !test.Frozen) == task.Tests.Count(test => test.State == ClashPlanState.Active),
             ConfigurationFingerprint = HashText(Json.Serialize(executedTests)),
             GroupCount = response.Tests.Sum(test => test.GroupCount),
-            UniqueCheckedElements = task.Models.Where(model => model.Selected).Sum(model => model.AnalyzedElementCount),
+            Groups = response.Groups ?? new List<ClashGroupRecord>(),
+            GroupingCriteria = (task.Grouping?.Criteria ?? new List<GroupingCriterion>()).Select(criterion => new GroupingCriterion
+            {
+                CriterionId = criterion.CriterionId,
+                Kind = criterion.Kind,
+                StablePropertyId = criterion.StablePropertyId,
+                LayerLevel = criterion.LayerLevel,
+            }).ToList(),
+            UniqueCheckedElements = response.Tests.SelectMany(test => test.CheckedElementKeys ?? new List<string>()).Distinct(StringComparer.Ordinal).Count(),
         };
         foreach (var test in task.Tests.Where(test => test.State != ClashPlanState.Excluded))
         {
@@ -306,7 +347,8 @@ public sealed class CoordinationRunService
             var planned = task.Tests.FirstOrDefault(item => item.DisplayName == test.Name);
             foreach (var result in test.Results)
             {
-                snapshot.Results.Add(new ClashResultRecord
+                var detailed = response.Results?.FirstOrDefault(item => item.NativeGuid == result.Guid && item.TestId == (planned?.TestId ?? test.Name));
+                var record = new ClashResultRecord
                 {
                     ProjectId = task.ProjectId,
                     RunId = runId,
@@ -317,7 +359,9 @@ public sealed class CoordinationRunService
                     Kind = planned?.Kind ?? ClashKind.Hard,
                     ElementA = Identity(result.Objects.ElementAtOrDefault(0)),
                     ElementB = Identity(result.Objects.ElementAtOrDefault(1)),
-                    GroupId = result.GroupName ?? "",
+                    GroupId = detailed?.GroupId ?? result.GroupName ?? "",
+                    GroupingValuesA = detailed?.GroupingValuesA ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                    GroupingValuesB = detailed?.GroupingValuesB ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                     Point = result.PointXFeet.HasValue ? new ClashPointMeters
                     {
                         X = result.PointXFeet.Value * 0.3048,
@@ -325,11 +369,12 @@ public sealed class CoordinationRunService
                         Z = result.PointZFeet.Value * 0.3048,
                     } : null,
                     DistanceMeters = result.Distance,
-                });
+                };
+                snapshot.Results.Add(record);
             }
         }
         if (snapshot.UniqueCheckedElements == 0)
-            snapshot.UniqueCheckedElements = snapshot.Results.SelectMany(result => new[] { result.ElementA.StableKey(), result.ElementB.StableKey() }).Distinct().Count();
+            snapshot.UniqueCheckedElements = task.Models.Where(model => model.Selected).Sum(model => model.AnalyzedElementCount);
         snapshot.Artifacts.Add(new RunArtifact { Kind = "NWF", Path = response.WorkingNwfPath });
         snapshot.Artifacts.Add(new RunArtifact { Kind = "NWD", Path = response.PublishedNwdPath });
         snapshot.Artifacts.Add(new RunArtifact { Kind = "XML", Path = response.ExchangeXmlPath });
@@ -350,10 +395,14 @@ public sealed class CoordinationRunService
     private static void WriteBusinessHtmlReport(CoordinationTask task, ClashRunSnapshot snapshot, string directory)
     {
         var open = snapshot.Results.Count(result => NativeClashStatusInfo.IsOpen(result.Status));
+        var openRate = snapshot.UniqueCheckedElements > 0
+            ? (1000.0 * open / snapshot.UniqueCheckedElements).ToString("0.###")
+            : "недоступно — состав проверенных сторон не определён";
         var html = "<!doctype html><html lang='ru'><meta charset='utf-8'><title>Сводка коллизий</title>" +
                    "<style>body{font-family:Segoe UI;margin:32px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}</style>" +
                    $"<h1>{System.Net.WebUtility.HtmlEncode(task.Name)}</h1><p>RunId: {snapshot.RunId}</p><p>Запланировано: {snapshot.Tests.Count}; выполнено: {snapshot.Tests.Count(test => test.State == "Executed")}</p>" +
                    $"<p>Исходных результатов: {snapshot.Results.Count}; открыто: {open}; групп: {snapshot.GroupCount}</p>" +
+                   $"<p>Проверенных элементов: {(snapshot.UniqueCheckedElements > 0 ? snapshot.UniqueCheckedElements.ToString() : "не определено")}; открытых на 1000: {openRate}</p>" +
                    (snapshot.IsComplete ? "" : "<strong>Проверка неполная</strong>") + "</html>";
         File.WriteAllText(Path.Combine(directory, "Summary.html"), html, Encoding.UTF8);
     }
@@ -367,7 +416,7 @@ public sealed class CoordinationRunService
 
     private static string RunDirectory(CoordinationTask task, string runId)
     {
-        return Path.Combine(task.ReportsRoot, task.ProjectId, DateTime.Now.ToString("yyyy-MM-dd_HH-mm") + "_" + runId);
+        return Path.Combine(task.ReportsRoot, task.ProjectId, task.TaskId, DateTime.Now.ToString("yyyy-MM-dd_HH-mm") + "_" + runId);
     }
 
     private static string NewRunId() => "R" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + Guid.NewGuid().ToString("N").Substring(0, 6);

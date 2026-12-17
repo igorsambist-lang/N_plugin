@@ -7,6 +7,9 @@ public static class ExportErrorClassifier
 {
     public static ExportErrorCode Classify(Exception ex)
     {
+        if (ex != null && (ex.Message?.IndexOf("3D-вид не найден", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                           ex.Message?.IndexOf("3D view", StringComparison.OrdinalIgnoreCase) >= 0 && ex.Message?.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0))
+            return ExportErrorCode.ViewNotFound;
         switch (ex)
         {
             case null:

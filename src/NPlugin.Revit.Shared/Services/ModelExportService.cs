@@ -35,7 +35,11 @@ public class ModelExportService
             _activeCancellation = new CancellationTokenSource();
             _ = ExportWithGateAsync(settings, vm, _activeCancellation.Token);
         };
-        vm.CancelRequested += () => _activeCancellation?.Cancel();
+        vm.CancelRequested += () =>
+        {
+            vm.Status = "Остановка запрошена. Выгрузка прекратится после текущего вызова Revit.";
+            _activeCancellation?.Cancel();
+        };
         vm.LoadViewsRequested += model => _runner.Run(ui => LoadViews(ui, model, vm));
     }
 
@@ -343,7 +347,7 @@ public class ModelExportService
                     var target = !string.IsNullOrWhiteSpace(model.RvtOutputFile)
                         ? model.RvtOutputFile
                         : CombineOutputPath(formatOutputDir, outputName + ".rvt");
-                    SaveRvt(doc, target, format == ModelExportFormats.RvtCentral, model.Options);
+                    SaveRvt(doc, target, model.Options);
                     var files = new List<string> { target };
                     if (format == ModelExportFormats.RvtAudit)
                     {
@@ -381,7 +385,7 @@ public class ModelExportService
         return IsServerPath(directory) ? directory.TrimEnd('/', '\\') + "/" + fileName : Path.Combine(directory, fileName);
     }
 
-    private static void SaveRvt(Document doc, string target, bool central, ExportOptionsSettings configured)
+    private static void SaveRvt(Document doc, string target, ExportOptionsSettings configured)
     {
         configured = configured ?? new ExportOptionsSettings();
         if (!IsServerPath(target))
@@ -392,11 +396,14 @@ public class ModelExportService
             Compact = true,
             MaximumBackups = 1
         };
-        options.SetWorksharingOptions(new WorksharingSaveAsOptions
+        if (doc.IsWorkshared)
         {
-            SaveAsCentral = central,
-            ClearTransmitted = true
-        });
+            options.SetWorksharingOptions(new WorksharingSaveAsOptions
+            {
+                SaveAsCentral = true,
+                ClearTransmitted = true
+            });
+        }
         if (IsServerPath(target))
             doc.SaveAs(ModelPathUtils.ConvertUserVisiblePathToModelPath(target), options);
         else

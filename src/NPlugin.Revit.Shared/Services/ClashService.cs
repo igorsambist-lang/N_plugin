@@ -470,10 +470,14 @@ public class ClashService
 
     private static List<ResolvedElement> ResolveRow(Document doc, ClashRow row)
     {
-        var result = new List<ResolvedElement>();
-        result.AddRange(Resolve(doc, row.AId, row.AModel));
-        result.AddRange(Resolve(doc, row.BId, row.BModel));
-        return result;
+        var left = ResolveGeometry(doc, row.AId, row.AUniqueId, row.AModel, row.ALinkInstanceId, Transform.Identity,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToList();
+        var right = ResolveGeometry(doc, row.BId, row.BUniqueId, row.BModel, row.BLinkInstanceId, Transform.Identity,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToList();
+        if (left.Count != 1 || right.Count != 1 || left[0].DataUnavailable || right[0].DataUnavailable ||
+            left[0].Element == null || right[0].Element == null)
+            throw new InvalidOperationException("Элементы не найдены однозначно по ModelId, UniqueId и экземпляру связи. Проверьте загрузку связей и актуальность XML.");
+        return left.Concat(right).ToList();
     }
 
     private static IEnumerable<ResolvedElement> Resolve(Document host, long id, string modelName)
@@ -598,10 +602,8 @@ public class ClashService
             box = item.Link.get_BoundingBox(null);
         if (box == null)
             return null;
-        if (item.Link == null || item.Element == item.Link)
-            return new BoundingBoxXYZ { Min = box.Min, Max = box.Max, Transform = Transform.Identity };
-
-        var transform = item.Link.GetTotalTransform();
+        var transform = item.HostTransform ?? Transform.Identity;
+        if (transform.IsIdentity) return new BoundingBoxXYZ { Min = box.Min, Max = box.Max, Transform = Transform.Identity };
         var points = new List<XYZ>();
         foreach (var z in new[] { box.Min.Z, box.Max.Z })
             foreach (var y in new[] { box.Min.Y, box.Max.Y })

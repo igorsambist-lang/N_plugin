@@ -2,6 +2,7 @@
                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                   xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure;assembly=NPlugin.UI"
+                  xmlns:views="clr-namespace:NPlugin.Manager.Views"
                   Title="N Plugin · Поиск коллизий через Navisworks" Width="1220" Height="800" MinWidth="1000" MinHeight="680"
                   WindowStartupLocation="CenterScreen" Closing="OnClosing">
     <Grid Margin="16,12">
@@ -23,7 +24,7 @@
             </StackPanel>
         </DockPanel>
 
-        <TabControl x:Name="Steps" Grid.Row="1">
+        <TabControl x:Name="Steps" Grid.Row="1" SelectionChanged="StepChanged">
             <TabItem Header="1 · Объект и экспорт">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="12">
                     <GroupBox Header="Объект и существующий шаблон «Экспорт моделей»">
@@ -74,7 +75,7 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <CheckBox IsChecked="{Binding Selected}" Margin="0,0,8,0" />
                                                 <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" MinWidth="220" Margin="0,0,12,0" />
-                                                <TextBlock Text="{Binding SectionCode}" Margin="0,0,12,0" />
+                                                <TextBlock Text="{Binding SectionCode, TargetNullValue=Раздел не указан}" Margin="0,0,12,0" />
                                                 <TextBlock Text="{Binding RevitVersion, StringFormat=Revit {0}}" Foreground="#FF667085" />
                                             </StackPanel>
                                         </Expander.Header>
@@ -84,6 +85,12 @@
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                     <TextBlock Text="Исходный RVT" VerticalAlignment="Center" Margin="0,0,10,0" />
                                                     <TextBox Grid.Column="1" Text="{Binding SourcePath, UpdateSourceTrigger=PropertyChanged}" />
+                                                </Grid>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Раздел" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="1" Text="{Binding SectionCode, UpdateSourceTrigger=PropertyChanged}"
+                                                             ToolTip="Укажите код раздела, например АР, КР или ОВ. Поле обязательно для выбранной модели." />
                                                 </Grid>
                                                 <Grid Margin="0,0,0,6">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -114,6 +121,8 @@
                         <Button Content="NWC для выбранной модели…" Click="BrowseNwcClick" Margin="0,0,6,0" />
                         <Button Content="Проверить комплект и SHA-256" Command="{Binding VerifyNwcCommand}" Margin="0,0,12,0" />
                         <CheckBox Content="Частичный режим: пропускать зависимые пары" IsChecked="{Binding AllowPartialRun}" />
+                        <TextBlock Text="Заполните «Раздел» в карточках выбранных моделей, если он не распознан." Margin="12,0,0,0"
+                                   Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Grid>
             </TabItem>
@@ -126,7 +135,10 @@
                         <CheckBox Content="Объединять модели по коду раздела" IsChecked="{Binding MergeSections}" Margin="0,0,12,0" />
                         <Button Content="Сформировать строки" Command="{Binding CreateRowsCommand}" />
                     </StackPanel>
-                    <Button Grid.Row="1" Content="Определить автоматически · экспорт/анализ NWC" Command="{Binding AnalyzeCommand}" HorizontalAlignment="Left" Margin="0,0,0,10" />
+                    <StackPanel Grid.Row="1" Margin="0,0,0,10">
+                        <Button Content="Определить автоматически · экспорт/анализ NWC" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding IsDetailedMatrix}" HorizontalAlignment="Left" />
+                        <TextBlock Text="{Binding MatrixWorkflowHint}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
                     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
                         <ItemsControl ItemsSource="{Binding Rows}">
                             <ItemsControl.ItemTemplate>
@@ -151,7 +163,7 @@
                                             <TextBlock Grid.Row="3" Text="Значение" VerticalAlignment="Center" />
                                             <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ParameterValue}" Margin="0,0,0,5" />
                                             <TextBlock Grid.Row="4" Text="Состав объединения" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding MergedModelIds.Count, StringFormat=Моделей: {0}}" IsReadOnly="True" />
+                                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding MergedModelIds.Count, Mode=OneWay, StringFormat=Моделей: {0}}" IsReadOnly="True" />
                                         </Grid>
                                     </Expander>
                                 </DataTemplate>
@@ -189,7 +201,8 @@
             </TabItem>
 
             <TabItem Header="4 · Матрица">
-                <StackPanel Margin="12">
+                <DockPanel Margin="12">
+                <StackPanel DockPanel.Dock="Top">
                     <TextBlock Text="Допуск Hard перед первым утверждением" FontWeight="SemiBold" />
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,12">
                         <ComboBox ItemsSource="{Binding ToleranceChoices}" SelectedItem="{Binding ToleranceChoice}" MinWidth="200" Margin="0,0,8,0" />
@@ -197,9 +210,24 @@
                     </StackPanel>
                     <CheckBox Content="Дополнительный Duplicates всей модели между категориями/кодами (возможен повторный учёт)" IsChecked="{Binding IncludeWholeModelDuplicates}" Margin="0,0,0,12" />
                     <Button Content="Сгенерировать / обновить план проверок" Command="{Binding GenerateTestsCommand}" HorizontalAlignment="Left" />
-                    <TextBlock Text="Порядок: диагональ Duplicates → диагональ Hard → пары i→j без зеркальных повторов. Порядок строк хранится по объекту и режиму в JSON задачи."
-                               Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                    <TextBlock Text="Диагональ — самопроверки. Ниже диагонали — зеркальные пары. Выберите ячейку, чтобы задать типы проверок."
+                               Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,8,0,8" />
                 </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <TextBlock x:Name="MatrixPairLabel" Text="Выберите ячейку на диагонали или выше." />
+                    <WrapPanel x:Name="MatrixRuleOptions" IsEnabled="False" Margin="0,4,0,0">
+                        <CheckBox Content="Hard" Tag="Hard" Click="MatrixRuleClicked" Margin="0,0,16,0" />
+                        <CheckBox Content="Hard (Conservative)" Tag="HardConservative" Click="MatrixRuleClicked" Margin="0,0,16,0" />
+                        <CheckBox Content="Clearance" Tag="Clearance" Click="MatrixRuleClicked" Margin="0,0,16,0" />
+                        <CheckBox Content="Duplicates" Tag="Duplicates" Click="MatrixRuleClicked" />
+                    </WrapPanel>
+                </StackPanel>
+                <DataGrid x:Name="MatrixGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                          HeadersVisibility="Column" SelectionUnit="Cell" SelectionMode="Single"
+                          FrozenColumnCount="1" EnableColumnVirtualization="True"
+                          CurrentCellChanged="MatrixCurrentCellChanged" />
+                </DockPanel>
             </TabItem>
 
             <TabItem Header="5 · Проверки">
@@ -232,7 +260,7 @@
                                             <TextBlock Grid.Row="4" Text="Допуск" VerticalAlignment="Center" />
                                             <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Tolerance.Value}" Margin="0,0,0,5" />
                                             <TextBlock Grid.Row="5" Text="Предупреждений" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Warnings.Count}" IsReadOnly="True" />
+                                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Warnings.Count, Mode=OneWay}" IsReadOnly="True" />
                                         </Grid>
                                     </Expander>
                                 </DataTemplate>
@@ -247,36 +275,11 @@
             </TabItem>
 
             <TabItem Header="6 · Исключения">
-                <StackPanel Margin="12">
-                    <GroupBox Header="Библиотека BEP · пресеты по умолчанию выключены">
-                        <StackPanel>
-                            <CheckBox Content="Исключить мелкие трубопроводы: DN &lt; 25 мм" IsChecked="{Binding EnableSmallPipesPreset}" />
-                            <TextBox Text="{Binding DnParameterGuid, UpdateSourceTrigger=PropertyChanged}" ToolTip="GUID DN из ФОП; DN не смешивается с наружным диаметром" Margin="0,8,0,4" />
-                            <TextBlock Text="Числовое условие не совпадает при отсутствии свойства. DN 25 и объект без DN не исключаются. Исключения не распространяются автоматически на Duplicates и критические пары."
-                                       Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </GroupBox>
-                </StackPanel>
+                <views:CoordinationExclusionsView DataContext="{Binding ExclusionsEditor}" Margin="12" />
             </TabItem>
 
             <TabItem Header="7 · Группировка">
-                <StackPanel Margin="12">
-                    <CheckBox Content="Применять группировку после расчёта и до отчётов" IsChecked="{Binding GroupingEnabled}" FontWeight="SemiBold" />
-                    <ComboBox ItemsSource="{Binding GroupingKinds}" SelectedItem="{Binding PrimaryGroupingKind}" Margin="0,10,0,10" />
-                    <TextBlock Text="Группировать только статусы" Style="{StaticResource NPluginCardTitle}" />
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
-                        <CheckBox Content="New" IsChecked="{Binding IncludeNew}" Margin="0,0,10,0" />
-                        <CheckBox Content="Active" IsChecked="{Binding IncludeActive}" Margin="0,0,10,0" />
-                        <CheckBox Content="Reviewed" IsChecked="{Binding IncludeReviewed}" Margin="0,0,10,0" />
-                        <CheckBox Content="Approved" IsChecked="{Binding IncludeApproved}" Margin="0,0,10,0" />
-                        <CheckBox Content="Resolved" IsChecked="{Binding IncludeResolved}" />
-                    </StackPanel>
-                    <CheckBox Content="Сохранить существующие группы" IsChecked="{Binding PreserveGroups}" />
-                    <CheckBox Content="Пополнять существующие группы" IsChecked="{Binding AppendGroups}" Margin="0,4" />
-                    <CheckBox Content="Собрать остальные в Other" IsChecked="{Binding CollectOther}" />
-                    <TextBlock Text="Ключ: TestId + приоритетная сторона + ID критериев + нормализованные значения. Дата и пользовательская метка в ключ не входят. Ручные группы защищаются."
-                               Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,12,0,0" />
-                </StackPanel>
+                <views:CoordinationGroupingView DataContext="{Binding GroupingEditor}" Margin="12" />
             </TabItem>
 
             <TabItem Header="8 · Отчёты и файлы">
@@ -300,7 +303,6 @@
                         <ComboBox ItemsSource="{Binding ScheduleModes}" SelectedItem="{Binding ScheduleMode}" Width="120" Margin="0,0,8,0" />
                         <DatePicker SelectedDate="{Binding ScheduleDate}" Width="130" Margin="0,0,8,0" />
                         <TextBox Text="{Binding ScheduleTime, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,12,0" />
-                        <CheckBox Content="Отмена" Command="{Binding CancelCommand}" Visibility="Collapsed" />
                     </StackPanel>
                     <TextBlock Grid.Row="1" Text="{Binding NextRunsText, Mode=OneWay}" Style="{StaticResource NPluginHintText}" Margin="0,0,0,10" />
                     <GroupBox Grid.Row="2" Header="Предстартовая сверка">
@@ -316,6 +318,8 @@
 
         <TextBlock Grid.Row="2" Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,8,0,8" />
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Остановить" Command="{Binding CancelCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,12,0" Padding="18,5"
+                    ToolTip="Остановить после текущего вызова Autodesk на безопасной границе" />
             <Button Content="Назад" Click="BackClick" Margin="0,0,6,0" Padding="18,5" />
             <Button Content="Далее" Click="NextClick" Padding="18,5" />
         </StackPanel>

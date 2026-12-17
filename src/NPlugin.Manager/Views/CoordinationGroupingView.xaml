@@ -1,0 +1,82 @@
+<UserControl x:Class="NPlugin.Manager.Views.CoordinationGroupingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="245"/><ColumnDefinition Width="*"/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+        <GroupBox Header="Выполненные тесты" Margin="0,0,8,0">
+            <ListBox ItemsSource="{Binding Tests}" BorderThickness="0">
+                <ListBox.ItemTemplate><DataTemplate>
+                    <CheckBox Content="{Binding Name}" IsChecked="{Binding Selected}" Margin="0,4" />
+                </DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+        </GroupBox>
+
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+            <StackPanel>
+                <CheckBox Content="Группировать результаты после расчёта" IsChecked="{Binding Enabled}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <GroupBox Header="Группировать по">
+                    <StackPanel>
+                        <ItemsControl ItemsSource="{Binding Criteria}">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <Border BorderBrush="#FFE6EBF0" BorderThickness="1" Padding="6" Margin="0,0,0,5">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <ComboBox ItemsSource="{Binding DataContext.Kinds, RelativeSource={RelativeSource AncestorType=UserControl}}" SelectedItem="{Binding Kind}" Margin="0,0,5,5" />
+                                        <TextBox Grid.Column="1" Text="{Binding StablePropertyId, UpdateSourceTrigger=PropertyChanged}" ToolTip="Стабильный ID свойства / критерия" Margin="0,0,5,5" />
+                                        <Button Grid.Column="2" Grid.RowSpan="2" Content="✕" Command="{Binding DataContext.RemoveCriterionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Padding="8,2" />
+                                        <TextBox Grid.Row="1" Text="{Binding CriterionId, UpdateSourceTrigger=PropertyChanged}" ToolTip="Постоянный CriterionId" Margin="0,0,5,0" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding LayerLevel, UpdateSourceTrigger=PropertyChanged}" ToolTip="Уровень иерархии Layer" Margin="0,0,5,0" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="+" Command="{Binding AddCriterionCommand}" HorizontalAlignment="Left" Padding="12,2" ToolTip="Добавить критерий комбинации" />
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="Приоритет" Margin="0,8,0,0">
+                    <StackPanel>
+                        <RadioButton Content="Selection A · свойства левой стороны" IsChecked="{Binding PriorityA}" GroupName="GroupingPriority" Margin="0,3" />
+                        <RadioButton Content="Selection B · свойства правой стороны" IsChecked="{Binding PriorityB}" GroupName="GroupingPriority" Margin="0,3" />
+                        <TextBlock Text="При перестановке осей проверьте приоритетную модель. Привязка хранится по ModelId." Style="{DynamicResource NPluginHintText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="Имя группы" Margin="0,8,0,0">
+                    <StackPanel>
+                        <CheckBox Content="Добавлять дату запуска" IsChecked="{Binding IncludeRunDate}" />
+                        <TextBox Text="{Binding RunDateText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Дата в имени; в постоянный ключ не входит" Margin="0,5,0,5" />
+                        <TextBox Text="{Binding CustomLabel, UpdateSourceTrigger=PropertyChanged}" ToolTip="Пользовательская метка" />
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="Группировать только статусы" Margin="0,8,0,0">
+                    <WrapPanel>
+                        <CheckBox Content="New" IsChecked="{Binding IncludeNew}" Margin="0,3,10,3" />
+                        <CheckBox Content="Active" IsChecked="{Binding IncludeActive}" Margin="0,3,10,3" />
+                        <CheckBox Content="Reviewed" IsChecked="{Binding IncludeReviewed}" Margin="0,3,10,3" />
+                        <CheckBox Content="Approved" IsChecked="{Binding IncludeApproved}" Margin="0,3,10,3" />
+                        <CheckBox Content="Resolved" IsChecked="{Binding IncludeResolved}" Margin="0,3,10,3" />
+                    </WrapPanel>
+                </GroupBox>
+                <StackPanel Margin="0,8,0,0">
+                    <CheckBox Content="Сохранить существующие группы" IsChecked="{Binding Preserve}" />
+                    <CheckBox Content="Пополнять существующие группы" IsChecked="{Binding Append}" Margin="0,4" />
+                    <CheckBox Content="Собрать остальные в Other" IsChecked="{Binding Other}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <GroupBox Grid.Column="2" Header="Предпросмотр до записи">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <TextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontFamily="Consolas" />
+                </ScrollViewer>
+                <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                    <Button Content="Обновить предпросмотр" Command="{Binding PreviewCommand}" Margin="0,0,0,6" />
+                    <TextBlock Text="Ключ: TestId + сторона + ID критериев + значения. Дата и подпись не входят в ключ. Повторная обработка не создаёт дубли."
+                               Style="{DynamicResource NPluginHintText}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </GroupBox>
+    </Grid>
+</UserControl>

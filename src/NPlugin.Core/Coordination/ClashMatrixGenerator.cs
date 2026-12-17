@@ -12,7 +12,7 @@ public static class ClashMatrixGenerator
         var selected = (models ?? Enumerable.Empty<CoordinationModel>()).Where(model => model.Selected).ToList();
         if (mergeBySection)
         {
-            return selected.GroupBy(model => model.SectionCode ?? "")
+            return selected.GroupBy(model => model.SectionCode?.Trim() ?? "", StringComparer.OrdinalIgnoreCase)
                 .Select(group => new ClashSide
                 {
                     RowId = "section:" + group.Key,
@@ -20,24 +20,55 @@ public static class ClashMatrixGenerator
                     DisplayName = group.Key,
                     SectionCode = group.Key,
                     IsSectionMerge = true,
-                    MergedModelIds = group.Select(model => model.RepresentationId).ToList(),
+                    MergedModelIds = group.Select(ModelIdentity).Distinct(StringComparer.Ordinal).ToList(),
                 })
                 .OrderBy(row => row.DisplayName, RussianNameComparer)
                 .Select((row, index) => { row.Order = index; return row; })
                 .ToList();
         }
 
+        var multipleViews = new HashSet<string>(selected.GroupBy(model => model.ModelId)
+            .Where(group => group.Count() > 1).Select(group => group.Key), StringComparer.Ordinal);
         return selected.OrderBy(model => model.DisplayName, RussianNameComparer)
+            .ThenBy(model => model.ViewName, RussianNameComparer)
             .Select((model, index) => new ClashSide
             {
-                RowId = "model:" + model.ModelId,
+                RowId = "model:" + (multipleViews.Contains(model.ModelId) ? ModelIdentity(model) : model.ModelId),
                 ModelId = model.ModelId,
                 RepresentationId = model.RepresentationId,
-                DisplayName = model.DisplayName,
-                SectionCode = model.SectionCode,
+                DisplayName = multipleViews.Contains(model.ModelId) && !string.IsNullOrWhiteSpace(model.ViewName)
+                    ? model.DisplayName + " · " + model.ViewName : model.DisplayName,
+                SectionCode = model.SectionCode?.Trim() ?? "",
                 Order = index,
-                MergedModelIds = new List<string> { model.RepresentationId },
+                MergedModelIds = new List<string> { ModelIdentity(model) },
             }).ToList();
+    }
+
+    private static string ModelIdentity(CoordinationModel model)
+    {
+        return string.IsNullOrWhiteSpace(model.RepresentationId) ? model.ModelId : model.RepresentationId;
+    }
+
+    public static string MissingModelSections(IEnumerable<CoordinationModel> models)
+    {
+        var missing = models.Where(model => model.Selected && string.IsNullOrWhiteSpace(model.SectionCode))
+            .Select(model => string.IsNullOrWhiteSpace(model.DisplayName) ? model.ModelId : model.DisplayName)
+            .Distinct().ToList();
+        return missing.Count == 0 ? "" :
+            "Укажите раздел на шаге «Версия и модели» для: " + string.Join(", ", missing) + ".";
+    }
+
+    public static bool SameModelSide(ClashSide first, ClashSide second)
+    {
+        IEnumerable<string> Members(ClashSide side)
+        {
+            var ids = (side.MergedModelIds ?? new List<string>()).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+            return ids.Count > 0 ? ids : new[] { string.IsNullOrWhiteSpace(side.RepresentationId) ? side.ModelId : side.RepresentationId };
+        }
+
+        return first != null && second != null && first.RowId == second.RowId && first.IsSectionMerge == second.IsSectionMerge &&
+            string.Equals(first.SectionCode?.Trim(), second.SectionCode?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            new HashSet<string>(Members(first), StringComparer.Ordinal).SetEquals(Members(second));
     }
 
     public static List<PlannedClashTest> Generate(CoordinationTask task)
@@ -47,14 +78,15 @@ public static class ClashMatrixGenerator
             throw new InvalidOperationException("Перед первым утверждением выберите допуск Hard: 0,02 мм, 20 мм (0,02 м) или своё значение.");
 
         var rows = task.Rows.OrderBy(row => row.Order).ToList();
+        if (rows.Select(row => row.RowId).Distinct(StringComparer.Ordinal).Count() != rows.Count)
+            throw new InvalidOperationException("В матрице повторяются идентификаторы строк. Проверьте, что у выбранных представлений разные идентификаторы.");
         var existing = (task.Tests ?? new List<PlannedClashTest>()).ToDictionary(test => test.RuleKey, StringComparer.Ordinal);
         var result = new List<PlannedClashTest>();
         for (var i = 0; i < rows.Count; i++)
         {
             for (var j = i; j < rows.Count; j++)
             {
-                var cell = FindCell(task.Cells, rows[i].RowId, rows[j].RowId);
-                var rules = cell?.Rules ?? DefaultRules(i == j, task.DefaultHardTolerance);
+                var rules = RulesForCell(task, rows[i].RowId, rows[j].RowId);
                 foreach (var rule in rules.Where(rule => rule.IsEnabled))
                 {
                     var key = RuleKey(rows[i].RowId, rows[j].RowId, rule.RuleId);
@@ -115,8 +147,22 @@ public static class ClashMatrixGenerator
             errors.Add("Версия шаблона экспорта не утверждена явно.");
         if (!task.ToleranceChoiceConfirmed)
             errors.Add("Не подтверждён физический допуск Hard.");
+        if (task.InvalidatedSteps.Contains("Проверки после изменения матрицы"))
+            errors.Add("Матрица изменена. Сгенерируйте план проверок перед запуском.");
         if (!task.Models.Any(model => model.Selected))
             errors.Add("Не выбрана ни одна модель.");
+        var sectionsError = MissingModelSections(task.Models);
+        if (sectionsError.Length > 0) errors.Add(sectionsError);
+        if (sectionsError.Length == 0 && task.MatrixMode == MatrixMode.ModelOrSection && task.Rows.Count > 0)
+        {
+            var expected = CreateDefaultRows(task.Models, task.Rows.Any(row => row.IsSectionMerge));
+            if (expected.Count != task.Rows.Count ||
+                expected.Any(row => !task.Rows.Any(current => SameModelSide(current, row))) ||
+                task.Tests.Where(test => test.State != ClashPlanState.Excluded).Any(test =>
+                    !expected.Any(row => SameModelSide(test.SideA, row)) ||
+                    !expected.Any(row => SameModelSide(test.SideB, row))))
+                errors.Add("Состав моделей или разделов изменился. Обновите план на шаге «Матрица».");
+        }
         if (string.IsNullOrWhiteSpace(task.NavisworksVersion))
             errors.Add("Не выбрана версия Navisworks Manage.");
         if (task.Rows.Any(row => string.IsNullOrWhiteSpace(row.ModelId)))
@@ -212,9 +258,24 @@ public static class ClashMatrixGenerator
         };
     }
 
+    public static IReadOnlyList<MatrixRule> RulesForCell(CoordinationTask task, string leftRowId, string rightRowId)
+    {
+        var rules = FindCell(task.Cells, leftRowId, rightRowId)?.Rules ??
+            DefaultRules(leftRowId == rightRowId, task.DefaultHardTolerance);
+        return rules.Select(rule => rule.UseDefaultHardTolerance ? new MatrixRule
+        {
+            RuleId = rule.RuleId,
+            Kind = rule.Kind,
+            IsEnabled = rule.IsEnabled,
+            UseDefaultHardTolerance = true,
+            Tolerance = task.DefaultHardTolerance?.Clone() ?? LinearTolerance.FromMillimeters(0.02),
+        } : rule).ToList();
+    }
+
     private static List<MatrixRule> DefaultRules(bool diagonal, LinearTolerance defaultHardTolerance)
     {
-        var hard = new MatrixRule { RuleId = "hard", Kind = ClashKind.Hard, Tolerance = defaultHardTolerance?.Clone() ?? LinearTolerance.FromMillimeters(0.02) };
+        var hard = new MatrixRule { RuleId = "hard", Kind = ClashKind.Hard, UseDefaultHardTolerance = true,
+            Tolerance = defaultHardTolerance?.Clone() ?? LinearTolerance.FromMillimeters(0.02) };
         if (!diagonal) return new List<MatrixRule> { hard };
         return new List<MatrixRule>
         {

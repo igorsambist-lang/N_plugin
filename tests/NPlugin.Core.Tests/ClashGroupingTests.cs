@@ -97,6 +97,79 @@ public class ClashGroupingTests
     }
 
     [Fact]
+    public void Preview_PreserveWithoutAppendCreatesBatchOnlyForNewMembers()
+    {
+        var old = Result("old", NativeClashStatus.New, "ОВ");
+        var fresh = Result("new", NativeClashStatus.New, "ОВ");
+        var initial = ClashGroupPlanner.Preview(new[] { old }, new List<ClashGroupRecord>(), Options());
+        var existing = new ClashGroupRecord
+        {
+            GroupId = "G1", TestId = "T", GroupKey = initial.Groups.Single().CompositeKey,
+            ResultIds = new List<string> { "old" },
+        };
+
+        var preview = ClashGroupPlanner.Preview(new[] { old, fresh }, new[] { existing }, Options());
+
+        var unchanged = preview.Groups.Single(group => group.Action == GroupAction.Unchanged);
+        var created = preview.Groups.Single(group => group.Action == GroupAction.Create);
+        Assert.Equal(new[] { "old" }, unchanged.ResultIds);
+        Assert.Equal(new[] { "new" }, created.ResultIds);
+    }
+
+    [Fact]
+    public void Preview_PreserveDoesNotMoveExistingMembersWhenCriterionChanges()
+    {
+        var old = Result("old", NativeClashStatus.New, "ОВ");
+        var fresh = Result("new", NativeClashStatus.New, "ОВ");
+        var existing = new ClashGroupRecord { GroupId = "G1", TestId = "T", GroupKey = "old-criterion", ResultIds = new List<string> { "old" } };
+
+        foreach (var append in new[] { false, true })
+        {
+            var options = Options();
+            options.AppendExistingGroups = append;
+            var preview = ClashGroupPlanner.Preview(new[] { old, fresh }, new[] { existing }, options);
+
+            Assert.Contains("old", preview.UntouchedResultIds);
+            Assert.DoesNotContain("old", preview.Groups.SelectMany(group => group.ResultIds));
+            Assert.Equal("new", Assert.Single(preview.Groups).ResultIds.Single());
+        }
+    }
+
+    [Fact]
+    public void Preview_ReplaceTracksDeletedGroupsWhenCriterionChanges()
+    {
+        var old = Result("old", NativeClashStatus.New, "ОВ");
+        var existing = new ClashGroupRecord { GroupId = "G1", TestId = "T", GroupKey = "old-criterion", ResultIds = new List<string> { "old" } };
+        var options = Options();
+        options.PreserveExistingGroups = false;
+
+        var preview = ClashGroupPlanner.Preview(new[] { old }, new[] { existing }, options);
+
+        Assert.Equal(GroupAction.Create, preview.Groups.Single().Action);
+        Assert.Equal("G1", preview.DeletedGroupIds.Single());
+        Assert.True(preview.RequiresBackup);
+    }
+
+    [Fact]
+    public void Preview_ManualGroupMembersRemainUntouched()
+    {
+        var result = Result("1", NativeClashStatus.New, "ОВ");
+        var existing = new ClashGroupRecord
+        {
+            GroupId = "manual",
+            TestId = "T",
+            IsManualLocked = true,
+            ResultIds = new List<string> { "1" },
+        };
+
+        var preview = ClashGroupPlanner.Preview(new[] { result }, new[] { existing }, Options());
+
+        Assert.Empty(preview.Groups);
+        Assert.Equal(new[] { "1" }, preview.UntouchedResultIds);
+        Assert.Equal(0, preview.Created);
+    }
+
+    [Fact]
     public void Proximity_ChainRespectsMaximumDiameter()
     {
         var results = new[] { Point("0", 0), Point("400", 0.4), Point("800", 0.8) };

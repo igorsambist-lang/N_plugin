@@ -148,6 +148,18 @@ public sealed class ClashAutomationAddIn : AddInPlugin
             SaveResponse(request, response);
             return 0;
         }
+        catch (OperationCanceledException ex)
+        {
+            EarlyLog(ex.Message);
+            response.Succeeded = false;
+            response.Canceled = true;
+            response.Error = ex.Message;
+            if (request != null && !string.IsNullOrWhiteSpace(request.OutputDirectory))
+            {
+                try { SaveResponse(request, response); } catch { }
+            }
+            return 3;
+        }
         catch (Exception ex)
         {
             EarlyLog(ex.ToString());
@@ -247,13 +259,20 @@ public sealed class ClashAutomationAddIn : AddInPlugin
     private static int ExecuteAnalyzeNwc(NavisworksAdapterRequest request, NavisworksAdapterResponse response)
     {
         var document = Application.ActiveDocument;
+        CheckCancellation(request);
         document.Clear();
         if (!document.TryAppendFiles(request.NwcFiles)) throw new InvalidDataException("Не удалось открыть NWC для анализа.");
         var models = document.Models.Cast<Model>().ToList();
         var analyses = new List<NwcModelAnalysis>();
         for (var index = 0; index < models.Count; index++)
-            analyses.Add(AnalyzeModel(document, models[index], index, request.NwcFiles[index],
-                request.ModelIds != null && index < request.ModelIds.Count ? request.ModelIds[index] : ""));
+        {
+            CheckCancellation(request);
+            var modelId = request.ModelIds != null && index < request.ModelIds.Count ? request.ModelIds[index] : "";
+            var representationId = request.ModelRepresentationIds != null && index < request.ModelRepresentationIds.Count
+                ? request.ModelRepresentationIds[index] : modelId;
+            analyses.Add(AnalyzeModel(document, models[index], index, request.NwcFiles[index], modelId, representationId,
+                () => CheckCancellation(request)));
+        }
         if (string.IsNullOrWhiteSpace(request.AnalysisJsonPath)) request.AnalysisJsonPath = Path.Combine(request.OutputDirectory, "nwc-analysis.json");
         File.WriteAllText(request.AnalysisJsonPath, Json.Serialize(analyses));
         response.AnalysisJsonPath = request.AnalysisJsonPath;
@@ -262,19 +281,23 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         return 0;
     }
 
-    private static NwcModelAnalysis AnalyzeModel(Document document, Model model, int modelIndex, string sourcePath, string modelId)
+    private static NwcModelAnalysis AnalyzeModel(Document document, Model model, int modelIndex, string sourcePath, string modelId,
+        string representationId, Action checkCancellation)
     {
         var analysis = new NwcModelAnalysis
         {
             ModelId = string.IsNullOrWhiteSpace(modelId) ? NPlugin.Core.Exporting.ModelIdentity.HashPath(sourcePath) : modelId,
+            RepresentationId = representationId,
             SourceSha256 = HashFile(sourcePath),
         };
+        if (string.IsNullOrWhiteSpace(analysis.RepresentationId)) analysis.RepresentationId = analysis.ModelId;
         var logicalItems = model.RootItem.DescendantsAndSelf.Cast<ModelItem>().Where(IsLeafObject)
             .Select(item => item.FindFirstObjectAncestor() ?? item)
             .GroupBy(item => string.Join(".", document.Models.CreateIndexPath(item)))
             .Select(group => group.First());
         foreach (var item in logicalItems)
         {
+            if (analysis.Elements.Count % 50 == 0) checkCancellation();
             var properties = item.PropertyCategories.Cast<PropertyCategory>().SelectMany(category => category.Properties.Cast<DataProperty>()
                 .Select(property => new { Category = category, Property = property })).ToList();
             var path = document.Models.CreateIndexPath(item);
@@ -361,6 +384,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
     private static int ExecuteRunPlan(NavisworksAdapterRequest request, NavisworksAdapterResponse response)
     {
         var document = Application.ActiveDocument;
+        CheckCancellation(request);
         if (request.ContinueExistingNwf && File.Exists(request.WorkingNwfPath))
         {
             document.Clear();
@@ -374,6 +398,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 throw new InvalidDataException("Navisworks не смог добавить NWC-комплект.");
         }
 
+        CheckCancellation(request);
         var models = document.Models.Cast<Model>().ToList();
         if (models.Count != request.NwcFiles.Count)
             throw new InvalidDataException($"Состав NWF не совпадает с заданием: ожидалось {request.NwcFiles.Count}, загружено {models.Count}.");
@@ -382,6 +407,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         var savedStates = request.ContinueExistingNwf ? CaptureResultStates(document, request) : new Dictionary<string, TestResultState>(StringComparer.Ordinal);
         foreach (var planned in request.Tests)
         {
+            CheckCancellation(request);
             var test = CreateTest(planned, document, models, selectionSets);
             if (!planned.Frozen) ApplyExclusions(document, request, planned, test, response);
             var persisted = (ClashTest)tests.ResolveGuid(test.Guid);
@@ -396,11 +422,14 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 persisted = (ClashTest)tests.ResolveGuid(test.Guid);
             }
             if (!planned.Frozen) tests.TestsRunTest(persisted);
+            CheckCancellation(request);
         }
+        CheckCancellation(request);
         if (request.ContinueExistingNwf) RestoreResultStates(document, request, savedStates, response);
-        if (request.Grouping != null) ApplyGrouping(document, request);
+        if (request.Grouping != null) ApplyGrouping(document, request, response);
 
         var temporaryNwf = request.WorkingNwfPath + "." + request.RunId + ".tmp.nwf";
+        CheckCancellation(request);
         document.SaveFile(temporaryNwf);
         var temporaryNwd = request.PublishedNwdPath + "." + request.RunId + ".tmp.nwd";
         if (!string.IsNullOrWhiteSpace(request.PublishedNwdPath))
@@ -521,7 +550,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         response.Warnings.Add(testName + ": сторона " + side + ", исключено элементов: " + matched.Values.Count(value => value) + ".");
     }
 
-    private static void ApplyGrouping(Document document, NavisworksAdapterRequest request)
+    private static void ApplyGrouping(Document document, NavisworksAdapterRequest request, NavisworksAdapterResponse response)
     {
         var options = request.Grouping;
         if (options.AppendExistingGroups && !options.PreserveExistingGroups)
@@ -531,11 +560,20 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         foreach (var planned in request.Tests.Where(test => !test.Frozen && (selected.Count == 0 || selected.Contains(test.TestId))))
         {
             var test = (ClashTest)tests.ResolveGuid(StableGuid(planned.TestId));
-            var groups = test.Children.OfType<ClashResultGroup>().Select(group => new GroupState
+            var savedGroups = (request.ExistingGroups ?? new List<ClashGroupRecord>())
+                .Where(group => group.TestId == planned.TestId).GroupBy(group => group.GroupId)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            var groups = test.Children.OfType<ClashResultGroup>().Select(group =>
             {
-                Guid = group.Guid,
-                DisplayName = group.DisplayName,
-                ResultGuids = AllResults(group.Children).Select(item => item.Guid).ToList(),
+                savedGroups.TryGetValue(group.Guid.ToString(), out var saved);
+                return new GroupState
+                {
+                    Guid = group.Guid,
+                    DisplayName = group.DisplayName,
+                    ResultGuids = AllResults(group.Children).Select(item => item.Guid).ToList(),
+                    GroupKey = saved?.GroupKey ?? "",
+                    IsManualLocked = saved?.IsManualLocked ?? true,
+                };
             }).ToList();
             var byResult = AllResults(test).ToDictionary(item => item.Guid.ToString());
             var records = byResult.Values.Select(result =>
@@ -557,9 +595,25 @@ public sealed class ClashAutomationAddIn : AddInPlugin
             planOptions.TestIds = new List<string> { planned.TestId };
             if (planOptions.IncludeRunDateInName && string.IsNullOrWhiteSpace(planOptions.RunDateText))
                 planOptions.RunDateText = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var preview = ClashGroupPlanner.Preview(records, null, planOptions);
-            var used = new HashSet<Guid>(groups.SelectMany(group => group.ResultGuids));
-            foreach (var assignment in preview.Groups.Where(group => group.Action != GroupAction.Ungrouped))
+            var existingRecords = groups.Select(group => new ClashGroupRecord
+            {
+                GroupId = group.Guid.ToString(),
+                GroupKey = group.GroupKey,
+                DisplayName = group.DisplayName,
+                TestId = planned.TestId,
+                IsManualLocked = group.IsManualLocked,
+                ResultIds = group.ResultGuids.Select(guid => guid.ToString()).ToList(),
+            }).ToList();
+            var preview = ClashGroupPlanner.Preview(records, existingRecords, planOptions);
+            if (preview.DecisionCount > 0)
+                throw new InvalidDataException("Группировка требует решения координатора: найдены дубли составных ключей.");
+            if (!options.PreserveExistingGroups)
+                groups.RemoveAll(group => preview.DeletedGroupIds.Contains(group.Guid.ToString()));
+            var used = options.PreserveExistingGroups
+                ? new HashSet<Guid>(groups.SelectMany(group => group.ResultGuids))
+                : new HashSet<Guid>(groups.Where(group => group.IsManualLocked).SelectMany(group => group.ResultGuids));
+            var replaced = new HashSet<Guid>();
+            foreach (var assignment in preview.Groups.Where(group => group.Action != GroupAction.Ungrouped && group.Action != GroupAction.Unchanged))
             {
                 var members = records.Where(record => assignment.ResultIds.Contains(record.ResultId)).ToList();
                 var nearby = options.ProximityRadiusMeters > 0 || options.Criteria.Any(criterion => criterion.Kind == GroupingCriterionKind.Distance);
@@ -570,26 +624,70 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 foreach (var cluster in clusters)
                 {
                     var key = assignment.CompositeKey + (nearby ? "|near:" + cluster[0].ResultId : "");
-                    var id = StableGuid("group:" + key);
-                    var group = groups.FirstOrDefault(item => item.Guid == id);
+                    GroupState group = null;
+                    if (Guid.TryParse(assignment.TargetGroupId, out var targetId))
+                        group = groups.FirstOrDefault(item => item.Guid == targetId);
+                    var id = group?.Guid ?? StableGuid("group:" + key);
+                    if (group == null) group = groups.FirstOrDefault(item => item.Guid == id);
                     var additions = cluster.Select(record => byResult[record.ResultId].Guid).Where(guid => !used.Contains(guid)).ToList();
-                    if (additions.Count == 0) continue;
-                    if (group != null && options.PreserveExistingGroups && !options.AppendExistingGroups)
+                    if (additions.Count == 0 && assignment.Action != GroupAction.Replace) continue;
+                    if (group != null && options.PreserveExistingGroups && !options.AppendExistingGroups && additions.Count > 0)
                     {
                         id = StableGuid("group:" + key + "|batch:" + additions.OrderBy(guid => guid).First());
                         group = groups.FirstOrDefault(item => item.Guid == id);
                     }
                     if (group == null)
                     {
-                        group = new GroupState { Guid = id, DisplayName = assignment.DisplayName };
+                        group = new GroupState { Guid = id, DisplayName = assignment.DisplayName, GroupKey = assignment.CompositeKey };
                         groups.Add(group);
                     }
+                    if (assignment.Action == GroupAction.Replace && replaced.Add(group.Guid)) group.ResultGuids.Clear();
+                    group.DisplayName = assignment.DisplayName;
+                    group.GroupKey = assignment.CompositeKey;
+                    group.IsManualLocked = false;
                     group.ResultGuids.AddRange(additions);
                     used.UnionWith(additions);
                 }
             }
             RestoreGroups(tests, test, groups);
+            response.Groups.RemoveAll(group => group.TestId == planned.TestId);
+            response.Groups.AddRange(groups.Select(group => new ClashGroupRecord
+            {
+                GroupId = group.Guid.ToString(),
+                GroupKey = group.GroupKey,
+                DisplayName = group.DisplayName,
+                TestId = planned.TestId,
+                IsManualLocked = group.IsManualLocked,
+                ResultIds = group.ResultGuids.Select(guid => guid.ToString()).ToList(),
+            }));
         }
+    }
+
+    private static Dictionary<string, string> CollectGroupingValues(Document document, NavisworksAdapterRequest request,
+        ClashResult result, ModelItem item, IList<GroupingCriterion> selectedCriteria)
+    {
+        var values = selectedCriteria.ToDictionary(criterion => criterion.CriterionId,
+            criterion => GroupingValue(document, request, item, result, criterion), StringComparer.OrdinalIgnoreCase);
+        var builtIn = new List<GroupingCriterion>
+        {
+            new GroupingCriterion { Kind = GroupingCriterionKind.Category },
+            new GroupingCriterion { Kind = GroupingCriterionKind.Model },
+            new GroupingCriterion { Kind = GroupingCriterionKind.Section },
+            new GroupingCriterion { Kind = GroupingCriterionKind.Level },
+            new GroupingCriterion { Kind = GroupingCriterionKind.GridIntersection },
+            new GroupingCriterion { Kind = GroupingCriterionKind.Zone },
+            new GroupingCriterion { Kind = GroupingCriterionKind.System },
+            new GroupingCriterion { Kind = GroupingCriterionKind.Responsible },
+            new GroupingCriterion { Kind = GroupingCriterionKind.CommonElement },
+        };
+        for (var level = 1; level <= 8; level++)
+            builtIn.Add(new GroupingCriterion { Kind = GroupingCriterionKind.Layer, LayerLevel = level });
+        foreach (var criterion in builtIn)
+        {
+            var key = ClashGroupingValueKey.Canonical(criterion);
+            values[key] = GroupingValue(document, request, item, result, criterion);
+        }
+        return values;
     }
 
     private static string GroupingValue(Document document, NavisworksAdapterRequest request, ModelItem item, ClashResult result,
@@ -636,6 +734,12 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         Directory.CreateDirectory(Path.GetDirectoryName(destination));
         if (File.Exists(destination)) File.Replace(temporary, destination, destination + ".bak", true);
         else File.Move(temporary, destination);
+    }
+
+    private static void CheckCancellation(NavisworksAdapterRequest request)
+    {
+        if (File.Exists(Path.Combine(request.OutputDirectory, "cancel.request")))
+            throw new OperationCanceledException("Операция остановлена пользователем на безопасной границе.");
     }
 
     private static void Validate(NavisworksAdapterRequest request)
@@ -977,6 +1081,8 @@ public sealed class ClashAutomationAddIn : AddInPlugin
     {
         public Guid Guid { get; set; }
         public string DisplayName { get; set; } = "";
+        public string GroupKey { get; set; } = "";
+        public bool IsManualLocked { get; set; }
         public List<Guid> ResultGuids { get; set; } = new List<Guid>();
     }
 
@@ -987,7 +1093,15 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         {
             var test = (ClashTest)document.GetClash().TestsData.ResolveGuid(StableGuid(planned.TestId));
             var results = AllResults(test).ToList();
+            var nativeGroups = test.Children.OfType<ClashResultGroup>().ToList();
+            var memberships = new Dictionary<Guid, string>();
+            foreach (var nativeGroup in nativeGroups)
+                foreach (var member in AllResults(nativeGroup.Children))
+                    memberships[member.Guid] = nativeGroup.Guid.ToString();
             var first = results.FirstOrDefault();
+            var checkedKeys = CheckedElementKeys(document, test.SelectionA.Selection.GetSelectedItems(document))
+                .Concat(CheckedElementKeys(document, test.SelectionB.Selection.GetSelectedItems(document)))
+                .Distinct(StringComparer.Ordinal).ToList();
             response.Tests.Add(new NavisworksAdapterTestResult
             {
                 TestId = planned.TestId,
@@ -996,13 +1110,78 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 Type = test.TestType.ToString(),
                 ToleranceMeters = test.Tolerance,
                 ResultCount = results.Count,
-                GroupCount = test.Children.OfType<ClashResultGroup>().Count(),
+                GroupCount = nativeGroups.Count,
                 FirstResultGuid = first == null ? "" : first.Guid.ToString(),
                 FirstResultStatus = first == null ? "" : first.Status.ToString(),
                 CommentCount = first == null ? 0 : first.Comments.Count,
+                CheckedElementKeys = checkedKeys,
                 PersistedSelectionSetGuid = selectionSets[planned.SelectionAModelIndex].ToString(),
             });
+
+            var criteria = request.Grouping?.Criteria ?? new List<GroupingCriterion>();
+            var records = new Dictionary<string, ClashResultRecord>(StringComparer.Ordinal);
+            foreach (var clashResult in results)
+            {
+                var record = new ClashResultRecord
+                {
+                    ProjectId = request.ProjectId,
+                    RunId = request.RunId,
+                    TestId = planned.TestId,
+                    ResultId = clashResult.Guid.ToString(),
+                    NativeGuid = clashResult.Guid.ToString(),
+                    Status = NativeClashStatusInfo.Parse(clashResult.Status.ToString()),
+                    GroupId = memberships.TryGetValue(clashResult.Guid, out var groupId) ? groupId : "",
+                    Point = new ClashPointMeters { X = clashResult.Center.X, Y = clashResult.Center.Y, Z = clashResult.Center.Z },
+                    GroupingValuesA = CollectGroupingValues(document, request, clashResult, clashResult.Item1, criteria),
+                    GroupingValuesB = CollectGroupingValues(document, request, clashResult, clashResult.Item2, criteria),
+                };
+                records.Add(record.ResultId, record);
+                response.Results.Add(record);
+            }
+            foreach (var nativeGroup in nativeGroups)
+            {
+                var memberIds = AllResults(nativeGroup.Children).Select(item => item.Guid.ToString()).ToList();
+                var tracked = response.Groups.FirstOrDefault(group => group.TestId == planned.TestId && group.GroupId == nativeGroup.Guid.ToString());
+                if (tracked != null)
+                {
+                    tracked.DisplayName = nativeGroup.DisplayName;
+                    tracked.ResultIds = memberIds;
+                    continue;
+                }
+                var keys = request.Grouping == null ? new List<string>() : memberIds.Where(records.ContainsKey)
+                    .Select(id => ClashGroupPlanner.BuildResultGroupKey(records[id], request.Grouping))
+                    .Where(key => !string.IsNullOrWhiteSpace(key)).Distinct(StringComparer.Ordinal).ToList();
+                var groupKey = keys.Count == 1 ? keys[0] : "";
+                response.Groups.Add(new ClashGroupRecord
+                {
+                    GroupId = nativeGroup.Guid.ToString(),
+                    GroupKey = groupKey,
+                    DisplayName = nativeGroup.DisplayName,
+                    TestId = planned.TestId,
+                    IsManualLocked = string.IsNullOrWhiteSpace(groupKey) || nativeGroup.Guid != StableGuid("group:" + groupKey),
+                    ResultIds = memberIds,
+                });
+            }
         }
+    }
+
+    private static List<string> CheckedElementKeys(Document document, ModelItemCollection selected)
+    {
+        if (selected == null) return new List<string>();
+        return selected.Cast<ModelItem>().SelectMany(item => item.DescendantsAndSelf.Cast<ModelItem>())
+            .Where(IsLeafObject).Select(item => item.FindFirstObjectAncestor() ?? item)
+            .Select(item => new
+            {
+                Item = item,
+                Model = item.Model ?? item.AncestorsAndSelf.Cast<ModelItem>().FirstOrDefault(ancestor => ancestor.HasModel)?.Model,
+            })
+            .Select(entry =>
+            {
+                var modelKey = entry.Model != null && entry.Model.SourceGuid != Guid.Empty ? entry.Model.SourceGuid.ToString()
+                    : entry.Model?.FileName ?? entry.Model?.SourceFileName ?? "model";
+                return modelKey + ":" + string.Join(".", document.Models.CreateIndexPath(entry.Item));
+            })
+            .Distinct(StringComparer.Ordinal).ToList();
     }
 
     private static IEnumerable<ClashResult> AllResults(ClashTest test)

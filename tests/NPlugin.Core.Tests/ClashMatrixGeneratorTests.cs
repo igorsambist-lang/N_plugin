@@ -9,6 +9,67 @@ namespace NPlugin.Core.Tests;
 public class ClashMatrixGeneratorTests
 {
     [Fact]
+    public void ValidateBeforeRun_RequiresSectionsAndAnUpdatedPlan()
+    {
+        var task = TaskWithRows("A", "B");
+        task.Models = new List<CoordinationModel>
+        {
+            new CoordinationModel { ModelId = "A", DisplayName = "Корпус" },
+            new CoordinationModel { ModelId = "B", DisplayName = "Сети", SectionCode = "ОВ" },
+            new CoordinationModel { ModelId = "C", DisplayName = "Не выбрана", Selected = false },
+        };
+
+        Assert.Equal("Укажите раздел на шаге «Версия и модели» для: Корпус.", ClashMatrixGenerator.MissingModelSections(task.Models));
+        task.Models[0].SectionCode = "АР";
+        task.Rows = ClashMatrixGenerator.CreateDefaultRows(task.Models);
+        ClashMatrixGenerator.Generate(task);
+        task.Models[0].SectionCode = "КР";
+        Assert.Contains("Состав моделей или разделов изменился. Обновите план на шаге «Матрица».", ClashMatrixGenerator.ValidateBeforeRun(task));
+
+        task.Rows = ClashMatrixGenerator.CreateDefaultRows(task.Models);
+        ClashMatrixGenerator.Generate(task);
+        Assert.DoesNotContain("Состав моделей или разделов изменился. Обновите план на шаге «Матрица».", ClashMatrixGenerator.ValidateBeforeRun(task));
+    }
+
+    [Fact]
+    public void CreateDefaultRows_TwoViewsHaveDistinctRowsAndBothRemainInMergedSection()
+    {
+        var models = new[]
+        {
+            new CoordinationModel { ModelId = "A", RepresentationId = "A-1", SectionCode = "ОВ" },
+            new CoordinationModel { ModelId = "A", RepresentationId = "A-2", SectionCode = "ов" },
+        };
+
+        var separate = ClashMatrixGenerator.CreateDefaultRows(models);
+        Assert.Equal(2, separate.Select(side => side.RowId).Distinct().Count());
+        var merged = Assert.Single(ClashMatrixGenerator.CreateDefaultRows(models, true));
+        Assert.Equal(new[] { "A-1", "A-2" }, merged.MergedModelIds);
+    }
+
+    [Fact]
+    public void RulesForCell_InheritedHardFollowsDefaultAndExplicitToleranceIsPreserved()
+    {
+        var task = TaskWithRows("A", "B");
+        var a = task.Rows[0].RowId;
+        var b = task.Rows[1].RowId;
+        task.Cells.Add(new MatrixCell
+        {
+            LeftRowId = a,
+            RightRowId = b,
+            Rules = new List<MatrixRule>
+            {
+                new MatrixRule { RuleId = "hard", Kind = ClashKind.Hard, UseDefaultHardTolerance = true },
+                new MatrixRule { RuleId = "clearance", Kind = ClashKind.Clearance, Tolerance = LinearTolerance.FromMillimeters(50) },
+            },
+        });
+        task.DefaultHardTolerance = LinearTolerance.FromMillimeters(20);
+
+        var rules = ClashMatrixGenerator.RulesForCell(task, b, a);
+        Assert.Equal(20, rules.Single(rule => rule.Kind == ClashKind.Hard).Tolerance.ToMillimeters());
+        Assert.Equal(50, rules.Single(rule => rule.Kind == ClashKind.Clearance).Tolerance.ToMillimeters());
+    }
+
+    [Fact]
     public void Generate_ThreeRowsProducesNineTestsInRequiredOrder()
     {
         var task = TaskWithRows("A", "B", "C");

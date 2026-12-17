@@ -21,7 +21,9 @@ public sealed class NavisworksAdapterRequest
     public string AnalysisJsonPath { get; set; } = "";
     public List<string> NwcFiles { get; set; } = new List<string>();
     public List<string> ModelIds { get; set; } = new List<string>();
+    public List<string> ModelRepresentationIds { get; set; } = new List<string>();
     public List<NavisworksAdapterTest> Tests { get; set; } = new List<NavisworksAdapterTest>();
+    public List<ClashGroupRecord> ExistingGroups { get; set; } = new List<ClashGroupRecord>();
     public List<NavisworksResponseUpdate> Responses { get; set; } = new List<NavisworksResponseUpdate>();
     public int UpdatedModelIndex { get; set; } = -1;
     public string UpdatedModelReplacementPath { get; set; } = "";
@@ -70,6 +72,7 @@ public sealed class NavisworksAdapterResponse
     public int SchemaVersion { get; set; } = 1;
     public string RunId { get; set; } = "";
     public bool Succeeded { get; set; }
+    public bool Canceled { get; set; }
     public string Error { get; set; } = "";
     public string NavisworksBuild { get; set; } = "";
     public string Runtime { get; set; } = "";
@@ -85,6 +88,8 @@ public sealed class NavisworksAdapterResponse
     public List<string> Warnings { get; set; } = new List<string>();
     public List<NavisworksResponseUpdateResult> ResponseUpdates { get; set; } = new List<NavisworksResponseUpdateResult>();
     public List<NavisworksAdapterTestResult> Tests { get; set; } = new List<NavisworksAdapterTestResult>();
+    public List<ClashResultRecord> Results { get; set; } = new List<ClashResultRecord>();
+    public List<ClashGroupRecord> Groups { get; set; } = new List<ClashGroupRecord>();
 }
 
 public sealed class NavisworksAdapterTestResult
@@ -99,5 +104,6 @@ public sealed class NavisworksAdapterTestResult
     public string FirstResultGuid { get; set; } = "";
     public string FirstResultStatus { get; set; } = "";
     public int CommentCount { get; set; }
+    public List<string> CheckedElementKeys { get; set; } = new List<string>();
     public string PersistedSelectionSetGuid { get; set; } = "";
 }

@@ -54,6 +54,8 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
     private string _analysisSummary = "Анализ NWC ещё не выполнялся.";
 
     public CoordinationTask Task { get; }
+    public CoordinationExclusionsViewModel ExclusionsEditor { get; }
+    public CoordinationGroupingViewModel GroupingEditor { get; }
     public ObservableCollection<ExportTemplateDescriptor> Templates { get; }
     public ObservableCollection<NavisworksInstallation> NavisworksVersions { get; }
     public ObservableCollection<MatrixModeOption> MatrixModes { get; }
@@ -68,14 +70,21 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
     public string Name { get => Task.Name; set { Task.Name = value; OnPropertyChanged(); } }
     public string ReportsRoot { get => Task.ReportsRoot; set { Task.ReportsRoot = value; OnPropertyChanged(); } }
     public string WorkingNwfPath { get => Task.WorkingNwfPath; set { Task.WorkingNwfPath = value; OnPropertyChanged(); } }
-    public string NwdPath { get => Task.NwdPath; set { Task.NwdPath = value; OnPropertyChanged(); } }
+    public string NwdPath { get => Task.NwdPath; set { Task.NwdPath = value; Task.NwdPathIsCustom = true; OnPropertyChanged(); } }
     public bool PublishNwd { get => Task.PublishNwd; set { Task.PublishNwd = value; OnPropertyChanged(); } }
     public bool UseVerifiedNwcSet { get => Task.UseVerifiedNwcSet; set { Task.UseVerifiedNwcSet = value; OnPropertyChanged(); OnPropertyChanged(nameof(FreshExport)); } }
     public bool FreshExport { get => !UseVerifiedNwcSet; set => UseVerifiedNwcSet = !value; }
     public bool AllowPartialRun { get => Task.AllowPartialRun; set { Task.AllowPartialRun = value; OnPropertyChanged(); } }
     public bool IncludeWholeModelDuplicates { get => Task.IncludeWholeModelDuplicates; set { Task.IncludeWholeModelDuplicates = value; OnPropertyChanged(); } }
     public bool ApproveVersion { get => Task.ApprovedExportTemplateVersion == Task.ExportTemplateVersion; set { Task.ApprovedExportTemplateVersion = value ? Task.ExportTemplateVersion : (int?)null; OnPropertyChanged(); } }
-    public bool MergeSections { get => _mergeSections; set => SetProperty(ref _mergeSections, value); }
+    public bool MergeSections
+    {
+        get => _mergeSections;
+        set
+        {
+            if (SetProperty(ref _mergeSections, value)) PrepareMatrix();
+        }
+    }
     public string CustomTolerance { get => _customTolerance; set => SetProperty(ref _customTolerance, value); }
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public string AnalysisSummary { get => _analysisSummary; private set => SetProperty(ref _analysisSummary, value); }
@@ -118,11 +127,19 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         set
         {
             if (!SetProperty(ref _selectedTemplate, value) || value == null) return;
+            var previousModels = Task.ExportTemplateId == value.Id ? Task.Models : new List<CoordinationModel>();
             Task.ExportTemplateId = value.Id;
             Task.ExportTemplateVersion = value.Version;
             Task.ApprovedExportTemplateVersion = null;
             Task.Models = Json.Deserialize<List<CoordinationModel>>(Json.Serialize(value.Models));
-            foreach (var model in Task.Models) model.Selected = true;
+            foreach (var model in Task.Models)
+            {
+                var previous = previousModels.FirstOrDefault(item => item.ModelId == model.ModelId &&
+                    item.RepresentationId == model.RepresentationId);
+                if (previous == null) continue;
+                model.SectionCode = previous.SectionCode;
+                model.Selected = previous.Selected;
+            }
             Task.InvalidatedSteps = new List<string> { "Версия и модели", "Состав матрицы", "Матрица", "Проверки", "Исключения", "Группировка", "Отчёты и файлы", "Расписание и запуск" };
             RefreshModels();
             OnPropertyChanged(nameof(ApproveVersion));
@@ -145,8 +162,15 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
             if (!SetProperty(ref _selectedMatrixMode, value) || value == null) return;
             Task.MatrixMode = value.Mode;
             Task.InvalidatedSteps = new List<string> { "Матрица", "Проверки", "Исключения", "Группировка", "Расписание и запуск" };
+            OnPropertyChanged(nameof(IsDetailedMatrix));
+            OnPropertyChanged(nameof(MatrixWorkflowHint));
         }
     }
+
+    public bool IsDetailedMatrix => Task.MatrixMode != MatrixMode.ModelOrSection;
+    public string MatrixWorkflowHint => IsDetailedMatrix
+        ? "Для категорий и значений параметров состав определяется обязательным анализом реальных NWC."
+        : "Строки формируются из наименований разделов моделей. Анализ NWC для этой матрицы не выполняется.";
 
     public CoordinationModel SelectedModel { get => _selectedModel; set => SetProperty(ref _selectedModel, value); }
     public PlannedClashTest SelectedTest { get => _selectedTest; set => SetProperty(ref _selectedTest, value); }
@@ -157,9 +181,8 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         set
         {
             if (!SetProperty(ref _toleranceChoice, value)) return;
-            if (value == "Своё значение") return;
-            Task.DefaultHardTolerance = value == "20 мм (0,02 м)" ? LinearTolerance.FromMillimeters(20) : LinearTolerance.FromMillimeters(0.02);
-            Task.ToleranceChoiceConfirmed = true;
+            if (string.IsNullOrWhiteSpace(value) || value == "Своё значение") return;
+            UpdateHardTolerance(LinearTolerance.FromMillimeters(value == "20 мм (0,02 м)" ? 20 : 0.02));
         }
     }
 
@@ -212,11 +235,15 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
     public RelayCommand DeleteTemplateCommand { get; }
 
     public event Action ExportOptionsRequested;
+    public event Action MatrixChanged;
+    public event Action ModelSectionsRequired;
     public event Action EditTemplateRequested;
 
     public CoordinationWizardViewModel(CoordinationTask task, CoordinationTaskStore store, CoordinationRunService runService)
     {
         Task = task ?? throw new ArgumentNullException(nameof(task));
+        ExclusionsEditor = new CoordinationExclusionsViewModel(task);
+        GroupingEditor = new CoordinationGroupingViewModel(task);
         var smallPipes = Task.ExclusionRules.FirstOrDefault(rule => rule.RuleId == "small-pipes");
         EnableSmallPipesPreset = smallPipes?.IsEnabled == true;
         DnParameterGuid = smallPipes?.Root?.Condition?.ParameterGuid ?? "";
@@ -234,6 +261,9 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         _selectedTemplate = Templates.FirstOrDefault(template => template.Id == Task.ExportTemplateId && template.Version == Task.ExportTemplateVersion);
         _selectedNavisworks = NavisworksVersions.FirstOrDefault(version => version.Version == Task.NavisworksVersion);
         _selectedMatrixMode = MatrixModes.FirstOrDefault(mode => mode.Mode == Task.MatrixMode);
+        _mergeSections = Task.Rows.Any(row => row.IsSectionMerge);
+        foreach (var model in Task.Models.Where(model => string.IsNullOrWhiteSpace(model.SectionCode)))
+            model.SectionCode = DesktopExportTemplateProvider.SectionFromName(model.DisplayName);
         _scheduleMode = Task.Schedule.Mode;
         _scheduleDate = Task.Schedule.StartAt?.Date ?? DateTime.Today.AddDays(1);
         _scheduleTime = Task.Schedule.StartAt?.ToString("HH:mm") ?? "03:00";
@@ -247,7 +277,7 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         VerifyNwcCommand = new RelayCommand(_ => VerifyNwcSet());
         RunCommand = new RelayCommand(async _ => await RunAsync(), _ => !IsBusy);
         QueueCommand = new RelayCommand(_ => Queue(), _ => !IsBusy);
-        CancelCommand = new RelayCommand(_ => _cancellation?.Cancel(), _ => IsBusy);
+        CancelCommand = new RelayCommand(_ => CancelOperation(), _ => IsBusy);
         SaveCommand = new RelayCommand(_ => Save());
         ImportTemplatesCommand = new RelayCommand(_ => ImportTemplates());
         NewTemplateCommand = new RelayCommand(_ => NewTemplate());
@@ -315,13 +345,12 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
     public void Save()
     {
         if (ToleranceChoice == "Своё значение")
-        {
-            Task.DefaultHardTolerance = LinearTolerance.Parse(CustomTolerance, LengthUnit.Millimeters);
-            Task.ToleranceChoiceConfirmed = true;
-        }
+            UpdateHardTolerance(LinearTolerance.Parse(CustomTolerance, LengthUnit.Millimeters));
         Task.Name = Name;
         Task.ProjectId = ProjectId;
         CaptureSchedule();
+        ExclusionsEditor.Save();
+        GroupingEditor.Save();
         var smallPipes = Task.ExclusionRules.FirstOrDefault(rule => rule.RuleId == "small-pipes");
         if (EnableSmallPipesPreset)
         {
@@ -346,22 +375,119 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         foreach (var row in Task.Rows) Rows.Add(row);
         Tests.Clear();
         foreach (var test in Task.Tests) Tests.Add(test);
+        GroupingEditor.RefreshTests();
+        MatrixChanged?.Invoke();
         OnPropertyChanged(nameof(PreflightSummary));
+    }
+
+    public bool ValidateModelSections(bool showModels = true)
+    {
+        foreach (var model in Task.Models)
+            model.SectionCode = model.SectionCode?.Trim() ?? "";
+        var message = ClashMatrixGenerator.MissingModelSections(Task.Models);
+        if (message.Length == 0) return true;
+        Status = message;
+        if (showModels)
+        {
+            MatrixChanged?.Invoke();
+            ModelSectionsRequired?.Invoke();
+        }
+        return false;
+    }
+
+    public void PrepareMatrix()
+    {
+        if (ValidateModelSections(false) && Task.MatrixMode == MatrixMode.ModelOrSection)
+            UpdateModelRows();
+        MatrixChanged?.Invoke();
+    }
+
+    private void UpdateModelRows()
+    {
+        var rows = ClashMatrixGenerator.CreateDefaultRows(Task.Models, MergeSections);
+        if (rows.Count == Task.Rows.Count &&
+            rows.All(row => Task.Rows.Any(existing => ClashMatrixGenerator.SameModelSide(existing, row)))) return;
+
+        var previous = Task.Rows.GroupBy(row => row.RowId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        foreach (var row in rows)
+            if (previous.TryGetValue(row.RowId, out var existing))
+                row.Order = existing.Order;
+        Task.Rows = rows;
+        RefreshModels();
     }
 
     private void CreateRows()
     {
-        Task.Rows = ClashMatrixGenerator.CreateDefaultRows(Task.Models, MergeSections);
-        RefreshModels();
-        Status = MergeSections ? "Разделы объединены; состав раскрыт в MergedModelIds. Внутренние пары видны на диагонали." : "Каждая модель оставлена отдельной строкой.";
+        if (!ValidateModelSections()) return;
+        if (Task.MatrixMode == MatrixMode.ModelOrSection) UpdateModelRows();
+        else
+        {
+            Task.Rows = ClashMatrixGenerator.CreateDefaultRows(Task.Models, MergeSections);
+            RefreshModels();
+        }
+        Status = MergeSections ? "Разделы объединены. Самопроверки показаны на диагонали." : "Каждая модель оставлена отдельной строкой.";
+    }
+
+    public void SetMatrixRule(string leftRowId, string rightRowId, ClashKind kind, bool enabled)
+    {
+        var cell = Task.Cells.FirstOrDefault(item =>
+            item.LeftRowId == leftRowId && item.RightRowId == rightRowId ||
+            item.LeftRowId == rightRowId && item.RightRowId == leftRowId);
+        if (cell == null)
+        {
+            cell = new MatrixCell
+            {
+                LeftRowId = leftRowId,
+                RightRowId = rightRowId,
+                Rules = ClashMatrixGenerator.RulesForCell(Task, leftRowId, rightRowId).ToList(),
+            };
+            Task.Cells.Add(cell);
+        }
+
+        var rules = cell.Rules.Where(rule => rule.Kind == kind).ToList();
+        if (rules.Count == 0 && enabled)
+            cell.Rules.Add(new MatrixRule
+            {
+                RuleId = kind == ClashKind.Duplicates ? "duplicates" : kind == ClashKind.Hard ? "hard" : kind.ToString(),
+                Kind = kind,
+                UseDefaultHardTolerance = kind == ClashKind.Hard,
+                Tolerance = kind == ClashKind.Duplicates ? LinearTolerance.FromMillimeters(0) : Task.DefaultHardTolerance.Clone(),
+            });
+        foreach (var rule in rules) rule.IsEnabled = enabled;
+
+        MarkPlanStale();
+        Status = "Матрица изменена. Сгенерируйте план проверок перед запуском.";
+        MatrixChanged?.Invoke();
+    }
+
+    private void MarkPlanStale()
+    {
+        if (!Task.InvalidatedSteps.Contains("Проверки после изменения матрицы"))
+            Task.InvalidatedSteps.Add("Проверки после изменения матрицы");
+    }
+
+    private void UpdateHardTolerance(LinearTolerance tolerance)
+    {
+        if (Task.Tests.Count > 0 && Task.DefaultHardTolerance.ToMeters() != tolerance.ToMeters())
+            MarkPlanStale();
+        Task.DefaultHardTolerance = tolerance;
+        Task.ToleranceChoiceConfirmed = true;
+        MatrixChanged?.Invoke();
     }
 
     private void GenerateTests()
     {
         try
         {
-            if (Task.Rows.Count == 0) CreateRows();
+            if (!ValidateModelSections()) return;
+            if (Task.MatrixMode == MatrixMode.ModelOrSection) UpdateModelRows();
+            else if (Task.Rows.Count == 0) CreateRows();
+            if (ToleranceChoice == "Своё значение")
+                UpdateHardTolerance(LinearTolerance.Parse(CustomTolerance, LengthUnit.Millimeters));
             ClashMatrixGenerator.Generate(Task);
+            Task.InvalidatedSteps.RemoveAll(step => step == "Состав матрицы" || step == "Матрица" || step == "Проверки" ||
+                step == "Проверки после изменения матрицы");
             RefreshModels();
             Status = "План обновлён. Постоянные TestId и ручные имена сохранены.";
         }
@@ -389,12 +515,18 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
 
     private async System.Threading.Tasks.Task AnalyzeAsync()
     {
+        if (!IsDetailedMatrix)
+        {
+            Status = "Для матрицы «Модель / раздел» анализ NWC не требуется. Строки уже формируются из разделов моделей.";
+            return;
+        }
         Save();
         IsBusy = true;
         _cancellation = new CancellationTokenSource();
         try
         {
             var analyses = await _runService.AnalyzeAsync(Task, _cancellation.Token);
+            ExclusionsEditor.SetAnalyses(analyses);
             AnalysisCategories.Clear();
             foreach (var analysis in analyses)
             {
@@ -411,6 +543,7 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
             AnalysisSummary = $"Проанализировано моделей: {analyses.Count}; элементов: {analyses.Sum(analysis => analysis.Elements.Count)}. Утвердите состав перед запуском.";
             Status = AnalysisSummary;
         }
+        catch (OperationCanceledException) { Status = "Анализ NWC остановлен."; }
         catch (Exception ex) { Status = "Ошибка анализа: " + ex.Message; }
         finally { IsBusy = false; Save(); }
     }
@@ -436,6 +569,7 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
 
     private async System.Threading.Tasks.Task RunAsync()
     {
+        if (!ValidateModelSections()) return;
         Save();
         IsBusy = true;
         _cancellation = new CancellationTokenSource();
@@ -446,11 +580,18 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         }
         catch (OperationCanceledException) { Status = "Отменено на безопасной границе."; }
         catch (Exception ex) { Status = "Ошибка: " + ex.Message; }
-        finally { IsBusy = false; Save(); }
+        finally
+        {
+            IsBusy = false;
+            var runStatus = Status;
+            Save();
+            Status = runStatus;
+        }
     }
 
     private void Queue()
     {
+        if (!ValidateModelSections()) return;
         Save();
         var readyAt = DateTime.UtcNow;
         var uniqueKey = Task.TaskId + ":manual:" + Guid.NewGuid().ToString("N");
@@ -475,6 +616,13 @@ public sealed class CoordinationWizardViewModel : ViewModelBase
         Task.State = Task.Schedule.Mode == "Now" ? CoordinationTaskState.Queued : CoordinationTaskState.Scheduled;
         Save();
         Status = "Задача добавлена в общую очередь.";
+    }
+
+    private void CancelOperation()
+    {
+        Status = "Остановка запрошена. Текущий вызов Autodesk завершится на безопасной границе.";
+        Task.State = CoordinationTaskState.Cancelling;
+        _cancellation?.Cancel();
     }
 
     private void CaptureSchedule()

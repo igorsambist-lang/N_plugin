@@ -47,7 +47,7 @@ public sealed class DesktopExportTemplateProvider
                 DisplayName = string.IsNullOrWhiteSpace(model.DisplayName) ? Path.GetFileNameWithoutExtension(model.Path) : model.DisplayName,
                 SourcePath = model.Path,
                 RevitVersion = template.RevitVersion,
-                SectionCode = SectionFromName(model.DisplayName),
+                SectionCode = SectionFromName(string.IsNullOrWhiteSpace(model.DisplayName) ? Path.GetFileNameWithoutExtension(model.Path) : model.DisplayName),
             }).ToList();
             result.Add(new ExportTemplateDescriptor
             {
@@ -92,7 +92,8 @@ public sealed class DesktopExportTemplateProvider
                         ViewName = view.ViewName ?? "",
                         ViewId = view.ViewName ?? "",
                         RevitVersion = project.RevitVersion,
-                        SectionCode = SectionFromName(model.OutputName),
+                        SectionCode = SectionFromName(string.IsNullOrWhiteSpace(model.OutputName)
+                            ? Path.GetFileNameWithoutExtension(model.Path) : model.OutputName),
                     });
                 }
             }
@@ -164,9 +165,14 @@ public sealed class DesktopExportTemplateProvider
         }
     }
 
-    private static string SectionFromName(string name)
+    private static readonly HashSet<string> KnownSections = new HashSet<string>(
+        DefaultClashCatalog.Create().Groups.SelectMany(group => group.Sections)
+            .Where(code => code.Length <= 6 && code.All(char.IsLetterOrDigit)), StringComparer.OrdinalIgnoreCase);
+
+    internal static string SectionFromName(string name)
     {
-        var parts = (name ?? "").Split(new[] { '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
-        return parts.FirstOrDefault(part => part.Length <= 6 && part.Any(char.IsLetter) && part.All(char.IsLetterOrDigit)) ?? "";
+        var parts = System.Text.RegularExpressions.Regex.Split(name ?? "", @"[^\p{L}\p{N}]+");
+        var matches = parts.Where(KnownSections.Contains).Select(part => part.ToUpperInvariant()).Distinct().ToList();
+        return matches.Count == 1 ? matches[0] : "";
     }
 }

@@ -90,6 +90,7 @@ public sealed class NwcElementRecord
 public sealed class NwcModelAnalysis
 {
     public string ModelId { get; set; } = "";
+    public string RepresentationId { get; set; } = "";
     public string SourceSha256 { get; set; } = "";
     public string ExporterLanguage { get; set; } = "";
     public List<NwcElementRecord> Elements { get; set; } = new List<NwcElementRecord>();

@@ -35,6 +35,8 @@ public sealed class ClashRunSnapshot
     public int GroupCount { get; set; }
     public List<ClashTestRunRecord> Tests { get; set; } = new List<ClashTestRunRecord>();
     public List<ClashResultRecord> Results { get; set; } = new List<ClashResultRecord>();
+    public List<ClashGroupRecord> Groups { get; set; } = new List<ClashGroupRecord>();
+    public List<GroupingCriterion> GroupingCriteria { get; set; } = new List<GroupingCriterion>();
     public List<RunArtifact> Artifacts { get; set; } = new List<RunArtifact>();
 }
 
@@ -194,6 +196,32 @@ public sealed class RunHistoryStore
         }
     }
 
+    public static List<ClashGroupRecord> RestoreGroupMetadata(IEnumerable<ClashRunSnapshot> history)
+    {
+        var runs = (history ?? Enumerable.Empty<ClashRunSnapshot>()).OrderByDescending(run => run.StartedAtUtc).ToList();
+        var automatic = runs.SelectMany(run => run.Groups ?? new List<ClashGroupRecord>())
+            .Where(group => !group.IsManualLocked).GroupBy(group => group.GroupId)
+            .ToDictionary(group => group.Key, group => group.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.GroupKey)) ?? group.First(), StringComparer.Ordinal);
+        return (runs.FirstOrDefault()?.Groups ?? new List<ClashGroupRecord>()).Select(group =>
+        {
+            var restored = new ClashGroupRecord
+            {
+                GroupId = group.GroupId,
+                GroupKey = group.GroupKey,
+                DisplayName = group.DisplayName,
+                TestId = group.TestId,
+                IsManualLocked = group.IsManualLocked,
+                ResultIds = group.ResultIds?.ToList() ?? new List<string>(),
+            };
+            if (automatic.TryGetValue(group.GroupId, out var automaticGroup))
+            {
+                restored.IsManualLocked = false;
+                restored.GroupKey = automaticGroup.GroupKey;
+            }
+            return restored;
+        }).ToList();
+    }
+
     public List<ClashRunSnapshot> RebuildIndex(string projectId)
     {
         var projectRoot = Path.Combine(_historyRoot, projectId);
@@ -223,6 +251,7 @@ public sealed class RunHistoryStore
             {
                 File.WriteAllText(Path.Combine(temporary, "configuration.json"), configurationJson ?? "{}");
                 File.WriteAllText(Path.Combine(temporary, "results.json"), Json.Serialize(snapshot.Results));
+                File.WriteAllText(Path.Combine(temporary, "groups.json"), Json.Serialize(snapshot.Groups ?? new List<ClashGroupRecord>()));
                 File.WriteAllText(Path.Combine(temporary, "events.json"), Json.Serialize(snapshot.Tests));
                 foreach (var file in files ?? new Dictionary<string, string>())
                 {

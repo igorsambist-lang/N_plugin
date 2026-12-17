@@ -15,6 +15,7 @@ public sealed class RevitBridgeMessage
 {
     public string Type { get; set; } = "";
     public string Token { get; set; } = "";
+    public string JobId { get; set; } = "";
     public string RevitVersion { get; set; } = "";
     public string PluginVersion { get; set; } = "";
     public string ActiveDocument { get; set; } = "";
@@ -58,10 +59,10 @@ public static class RevitBridgeProtocol
         }
     }
 
-    public static NamedPipeServerStream CreateServerStream()
+    public static NamedPipeServerStream CreateServerStream(string pipeName = null)
     {
         return new NamedPipeServerStream(
-            PipeName,
+            pipeName ?? PipeName,
             PipeDirection.InOut,
             1,
             PipeTransmissionMode.Byte,
@@ -100,13 +101,20 @@ public static class RevitBridgeProtocol
 
 public sealed class RevitBridgeClient
 {
+    private readonly string _pipeName;
+
+    public RevitBridgeClient(string pipeName = null)
+    {
+        _pipeName = string.IsNullOrWhiteSpace(pipeName) ? RevitBridgeProtocol.PipeName : pipeName;
+    }
+
     public async Task<RevitBridgeMessage> PingAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout);
         try
         {
-            using var client = new NamedPipeClientStream(".", RevitBridgeProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await client.ConnectAsync((int)Math.Max(500, timeout.TotalMilliseconds), cts.Token);
             await RevitBridgeProtocol.WriteAsync(client, new RevitBridgeMessage
             {
@@ -134,18 +142,41 @@ public sealed class RevitBridgeClient
         Action<ExportItemResult> onProgress,
         CancellationToken cancellationToken = default)
     {
-        using var client = new NamedPipeClientStream(".", RevitBridgeProtocol.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(10000, cancellationToken);
         await RevitBridgeProtocol.WriteAsync(client, new RevitBridgeMessage
         {
             Type = "export",
             Token = RevitBridgeProtocol.GetOrCreateToken(),
+            JobId = request.JobId,
             Request = request,
         }, cancellationToken);
 
+        using var readCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var cancellationRegistration = cancellationToken.Register(() =>
+        {
+            try
+            {
+                RevitBridgeProtocol.WriteAsync(client, new RevitBridgeMessage
+                {
+                    Type = "cancel",
+                    Token = RevitBridgeProtocol.GetOrCreateToken(),
+                    JobId = request.JobId,
+                }, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Cannot send Revit export cancellation: " + ex.Message);
+            }
+            finally
+            {
+                readCancellation.Cancel();
+            }
+        });
+
         while (true)
         {
-            var message = await RevitBridgeProtocol.ReadAsync(client, cancellationToken);
+            var message = await RevitBridgeProtocol.ReadAsync(client, readCancellation.Token);
             if (message == null)
                 throw new RemoteApiException(ExportErrorCode.RevitUnavailable, "Соединение с Revit закрыто до завершения экспорта.");
 
