@@ -10,6 +10,13 @@ public partial class CoordinationTasksView : UserControl
     public CoordinationTasksView()
     {
         InitializeComponent();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = System.TimeSpan.FromSeconds(2) };
+        timer.Tick += (_, _) =>
+        {
+            if (DataContext is CoordinationTasksViewModel vm) vm.RefreshProgress();
+        };
+        Loaded += (_, _) => timer.Start();
+        Unloaded += (_, _) => timer.Stop();
     }
 
     private void TaskSelected(object sender, MouseButtonEventArgs e)

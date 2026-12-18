@@ -49,7 +49,7 @@ public sealed class NavisworksDetector
         return result;
     }
 
-    public bool IsExporterAvailable(string revitVersion)
+    public static bool HasExporterPackage(string revitVersion)
     {
         if (string.IsNullOrWhiteSpace(revitVersion)) return false;
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Autodesk", "Navisworks Exporters " + revitVersion);
@@ -63,6 +63,7 @@ public sealed class NavisworksDetector
         var candidates = new List<string>
         {
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "navisworks", year, "NPlugin.Navisworks.Runner.exe"),
+            Path.Combine(NPlugin.Core.Paths.ManagerDir, "navisworks", year, "NPlugin.Navisworks.Runner.exe"),
             Path.Combine(NPlugin.Core.Paths.BaseDir, "navisworks", year, "NPlugin.Navisworks.Runner.exe"),
         };
         var directory = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);

@@ -476,7 +476,7 @@
   "Error_Loading": "Loading error: ",
   "Error_LoadingSettings": "Error loading settings: ",
   "Error_NotWorkshared": "The active model is not workshared — worksets are unavailable. Open the central model.",
-  "Error_NwcNotCreated": "Revit did not create NWC. Check Autodesk Navisworks Exporters installation.",
+  "Error_NwcNotCreated": "The Navisworks exporter did not create the NWC file. Check the Revit log and output path.",
   "Error_ParamNotBool": "Parameter does not support a boolean value.",
   "Error_ParamNotNumeric": "Parameter does not support a numeric value.",
   "Error_PdfNotCreated": "Revit did not create the PDF file.",

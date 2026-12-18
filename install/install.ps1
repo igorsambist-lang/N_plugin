@@ -12,7 +12,8 @@ param(
     [switch]$SkipAutostart,
     [switch]$ManagerOnly,
     [switch]$SkipLaunch,
-    [switch]$All
+    [switch]$All,
+    [string]$ExporterSource
 )
 $ErrorActionPreference = 'Stop'
 $installDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -82,6 +83,13 @@ if ($ManagerOnly) {
 }
 
 # --- Step 2: Detect Revit versions and offer plugin installation ---
+if (-not $ExporterSource) {
+    $defaultExporterSource = Join-Path $installDir 'nwc-exporters'
+    if (Test-Path -LiteralPath $defaultExporterSource) { $ExporterSource = $defaultExporterSource }
+}
+if ($ExporterSource) {
+    & (Join-Path $installDir 'install-nwc-exporters.ps1') -Source $ExporterSource
+}
 $manifest = Get-Content (Join-Path $serverDir 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $detected = @()
 $notDetected = @()

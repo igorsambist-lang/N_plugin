@@ -118,6 +118,8 @@ public static class ClashGroupingValueKey
     public static string Canonical(GroupingCriterion criterion)
     {
         if (criterion == null) return "";
+        if (NwcSharedParameterResolver.TryGroupingGuid(criterion.StablePropertyId, out var guid))
+            return "property:" + criterion.Kind + ":" + guid.ToString("D");
         switch (criterion.Kind)
         {
             case GroupingCriterionKind.CategoryAndProperties when string.IsNullOrWhiteSpace(criterion.StablePropertyId):

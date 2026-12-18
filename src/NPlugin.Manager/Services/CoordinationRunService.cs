@@ -39,46 +39,62 @@ public sealed class CoordinationRunService
         ValidateTask(task);
         var runId = NewRunId();
         task.LastRunId = runId;
+        task.LastPublishedReportDirectory = "";
         task.State = CoordinationTaskState.Running;
         task.StartedAtUtc = DateTime.UtcNow;
         task.FinishedAtUtc = null;
         task.LastError = "";
+        task.ProgressPercent = 0;
+        task.CurrentStage = "Ожидание свободного исполнителя";
+        task.CurrentModelOrTest = "";
         _store.Save(task);
         try
         {
             using (var lease = await HeavyWorkGate.AcquireAsync(cancellationToken))
             {
                 var installation = Installation(task.NavisworksVersion);
+                if (string.IsNullOrWhiteSpace(task.WorkingNwfPath)) task.WorkingNwfPath = CoordinationStorage.DefaultWorkingNwf(task);
                 var runDirectory = RunDirectory(task, runId);
                 Directory.CreateDirectory(runDirectory);
+                task.LastReportDirectory = runDirectory;
                 File.WriteAllText(Path.Combine(runDirectory, "run.json"), Json.Serialize(new { task.TaskId, RunId = runId }));
                 UpdateProgress(task, 5, "Валидация", "");
-                var selectedModels = await PrepareNwcAsync(task, runId, installation, lease.Token, cancellationToken);
+                var selectedModels = await PrepareNwcAsync(task, runId, lease.Token, cancellationToken);
                 UpdateProgress(task, 35, "Сборка", selectedModels.Count + " NWC");
                 var request = BuildRequest(task, selectedModels, runId, runDirectory, "RunPlan");
                 request.ContinueExistingNwf = File.Exists(task.WorkingNwfPath);
                 if (request.ContinueExistingNwf)
-                    File.Copy(task.WorkingNwfPath, task.WorkingNwfPath + ".before-" + runId + ".bak", true);
+                    File.Copy(task.WorkingNwfPath, Path.Combine(runDirectory, "BeforeRun.nwf"), true);
                 if (request.Tests.Count == 0) throw new InvalidDataException("После пропуска зависимых пар не осталось проверок.");
                 UpdateProgress(task, 45, "Расчёт в Manage", $"Проверок в задании: {request.Tests.Count}; выполненные единицы будут зафиксированы после ответа адаптера.");
                 var response = await _adapter.ExecuteAsync(request, installation, cancellationToken);
                 UpdateProgress(task, 85, "Сохранение и отчёты", "");
+                CoordinationReportWriter.CollectImages(request);
                 var snapshot = CreateSnapshot(task, runId, response, request.Tests);
                 var archivedNwf = Path.Combine(runDirectory, "Snapshot-" + runId + ".nwf");
                 File.Copy(response.WorkingNwfPath, archivedNwf, true);
                 var nwfArtifact = snapshot.Artifacts.FirstOrDefault(artifact => artifact.Kind == "NWF");
                 if (nwfArtifact != null) nwfArtifact.Path = archivedNwf;
-                var history = new RunHistoryStore(task.ReportsRoot).Write(snapshot, _store.CreateImmutableSnapshot(task),
+                snapshot.Artifacts.Add(new RunArtifact { Kind = "Сводка", Path = Path.Combine(runDirectory, "Summary.html") });
+                var reportDirectory = PublishedReportDirectory(task, runId);
+                var reports = CoordinationReportWriter.Write(task.Reports, response.ExchangeXmlPath, reportDirectory);
+                if (reports.Count > 0) task.LastPublishedReportDirectory = reportDirectory;
+                snapshot.Artifacts.AddRange(reports);
+                WriteBusinessHtmlReport(task, snapshot, response, runDirectory, reports);
+                var history = new RunHistoryStore(CoordinationStorage.ServiceRoot(task)).Write(snapshot, _store.CreateImmutableSnapshot(task),
                     new Dictionary<string, string>
                     {
                         ["adapter-response.json"] = File.ReadAllText(Path.Combine(runDirectory, "adapter-response.json")),
                         ["exchange.xml"] = File.ReadAllText(response.ExchangeXmlPath),
                     });
-                WriteBusinessHtmlReport(task, snapshot, runDirectory);
-                task.NwdPath = response.PublishedNwdPath;
+                if (!task.NwdPathIsCustom) task.NwdPath = response.PublishedNwdPath;
                 task.WorkingNwfPath = response.WorkingNwfPath;
                 task.State = snapshot.IsComplete ? CoordinationTaskState.Completed : CoordinationTaskState.PartiallyCompleted;
                 task.ResultSummary = $"Результатов: {snapshot.Results.Count}; групп: {snapshot.GroupCount}; история: {(history.PendingSynchronization ? "ожидает синхронизации" : "записана")}";
+                if (!string.Equals(request.PublishedNwdPath, response.PublishedNwdPath, StringComparison.OrdinalIgnoreCase))
+                    task.ResultSummary += " · новый NWD в служебной папке";
+                if (!string.Equals(request.WorkingNwfPath, response.WorkingNwfPath, StringComparison.OrdinalIgnoreCase))
+                    task.ResultSummary += " · сохранён отдельный рабочий NWF";
                 task.ProgressPercent = 100;
                 task.CurrentStage = "Завершено";
                 task.Schedule.LastRunAt = DateTime.UtcNow;
@@ -88,7 +104,8 @@ public sealed class CoordinationRunService
         catch (OperationCanceledException)
         {
             task.State = CoordinationTaskState.Canceled;
-            task.LastError = "Отменено на безопасной границе операции.";
+            task.CurrentStage = "Остановлено";
+            task.LastError = "Расчёт отменён. Новый отчёт не опубликован.";
             throw;
         }
         catch (Exception ex)
@@ -110,7 +127,10 @@ public sealed class CoordinationRunService
         ValidateTask(task, analysisOnly: true);
         var runId = NewRunId() + "-analysis";
         task.State = CoordinationTaskState.Running;
-        task.CurrentStage = "Анализ NWC";
+        task.LastError = "";
+        task.CurrentStage = "Подготовка анализа NWC";
+        task.ProgressPercent = 0;
+        task.CurrentModelOrTest = "Ожидание очереди фоновых операций";
         _store.Save(task);
         try
         {
@@ -120,11 +140,16 @@ public sealed class CoordinationRunService
                 var runDirectory = RunDirectory(task, runId);
                 Directory.CreateDirectory(runDirectory);
                 File.WriteAllText(Path.Combine(runDirectory, "run.json"), Json.Serialize(new { task.TaskId, RunId = runId }));
-                var models = await PrepareNwcAsync(task, runId, installation, lease.Token, cancellationToken);
+                var models = await PrepareNwcAsync(task, runId, lease.Token, cancellationToken);
+                UpdateProgress(task, 45, "Анализ NWC в Manage", models.Count + " NWC");
                 var request = BuildRequest(task, models, runId, runDirectory, "AnalyzeNwc");
                 request.AnalysisJsonPath = Path.Combine(runDirectory, "nwc-analysis.json");
-                var response = await _adapter.ExecuteAsync(request, installation, cancellationToken);
-                var analyses = Json.Deserialize<List<NwcModelAnalysis>>(File.ReadAllText(response.AnalysisJsonPath));
+                var response = await _adapter.ExecuteAsync(request, installation, cancellationToken,
+                    (percent, message) => UpdateProgress(task, 45 + percent * 40 / 100, "Анализ NWC в Manage", message));
+                UpdateProgress(task, 88, "Загрузка данных анализа", "Чтение свойств объектов");
+                using var analysisStream = File.OpenRead(response.AnalysisJsonPath);
+                var analyses = await System.Text.Json.JsonSerializer.DeserializeAsync<List<NwcModelAnalysis>>(analysisStream,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
                 foreach (var analysis in analyses)
                 {
                     var model = task.Models.FirstOrDefault(item => item.Selected &&
@@ -134,6 +159,7 @@ public sealed class CoordinationRunService
                     if (model != null) model.AnalyzedElementCount = analysis.Elements.Count;
                 }
                 task.State = CoordinationTaskState.RequiresDecision;
+                UpdateProgress(task, 95, "Подготовка матрицы", "Обработка категорий и параметров");
                 task.ResultSummary = "Анализ NWC готов. Утвердите категории и новые значения параметров.";
                 return analyses;
             }
@@ -157,14 +183,19 @@ public sealed class CoordinationRunService
     }
 
     private async Task<List<CoordinationModel>> PrepareNwcAsync(CoordinationTask task, string runId,
-        NavisworksInstallation installation, string ownerToken, CancellationToken cancellationToken)
+        string ownerToken, CancellationToken cancellationToken)
     {
+        var template = _templates.GetTemplates().FirstOrDefault(item => item.Id == task.ExportTemplateId && item.Version == task.ExportTemplateVersion);
+        DesktopExportTemplateProvider.RefreshLocalModelNames(task, template);
         var selected = task.Models.Where(model => model.Selected).ToList();
         if (task.UseVerifiedNwcSet)
         {
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var model in selected)
             {
                 if (!File.Exists(model.NwcPath)) throw new FileNotFoundException("Проверенный NWC недоступен: " + model.DisplayName, model.NwcPath);
+                if (!paths.Add(Path.GetFullPath(model.NwcPath)))
+                    throw new InvalidDataException("Один NWC выбран для нескольких моделей. Назначьте отдельный файл для каждой модели: " + model.DisplayName);
                 if (string.IsNullOrWhiteSpace(model.NwcSha256)) throw new InvalidDataException("NWC не проверен: отсутствует SHA-256 для " + model.DisplayName);
                 var actual = HashFile(model.NwcPath);
                 if (!string.Equals(actual, model.NwcSha256, StringComparison.OrdinalIgnoreCase))
@@ -174,47 +205,120 @@ public sealed class CoordinationRunService
         }
 
         UpdateProgress(task, 10, "Экспорт NWC", "Проверка Revit");
-        var template = _templates.GetTemplates().FirstOrDefault(item => item.Id == task.ExportTemplateId && item.Version == task.ExportTemplateVersion);
         if (template == null) throw new InvalidDataException("Исходный шаблон экспорта не найден.");
-        if (!_detector.IsExporterAvailable(template.RevitVersion))
-            throw new InvalidOperationException("Для Revit " + template.RevitVersion + " не найден Navisworks Exporters. Установите экспортёр или выберите проверенный NWC-комплект.");
-        var exportDirectory = Path.Combine(task.ReportsRoot, "_Workspace", task.TaskId, "NWC");
+        if (string.IsNullOrWhiteSpace(template.RevitVersion))
+            throw new InvalidOperationException("Укажите версию Revit в настройках шаблона «" + template.Name + "».");
+        var exportDirectory = Path.Combine(CoordinationStorage.ServiceRoot(task), "_Workspace", task.TaskId, "NWC", runId);
         Directory.CreateDirectory(exportDirectory);
-        var request = _templates.BuildRequest(task, runId, exportDirectory, ownerToken);
-        await _bridge.EnsureRevitReadyAsync(template.RevitVersion, TimeSpan.FromSeconds(120), cancellationToken);
-        var result = await _bridge.ExecuteAsync(request, item => UpdateProgress(task, 15, "Экспорт NWC", Path.GetFileName(item.ModelPath)), cancellationToken);
-        foreach (var model in selected) model.NwcPath = "";
+        // Native Autodesk exporters may reject long paths and synced directories.
+        var localExportDirectory = Path.Combine(Paths.BaseDir, "NWC-stage", runId);
+        Directory.CreateDirectory(localExportDirectory);
+        var request = _templates.BuildRequest(task, runId, localExportDirectory, ownerToken);
+        var sources = request.Models.ToLookup(model => model.ModelId, StringComparer.OrdinalIgnoreCase);
+        var representations = new Dictionary<string, (CoordinationModel Model, string OutputName)>(StringComparer.Ordinal);
+        request.Models = selected.Select((model, index) =>
+        {
+            var source = sources[model.ModelId].FirstOrDefault()
+                ?? throw new InvalidDataException("Модель отсутствует в исходном шаблоне экспорта: " + model.DisplayName);
+            var templateModel = template.Models.FirstOrDefault(item => item.RepresentationId == model.RepresentationId);
+            if (templateModel == null && (string.IsNullOrEmpty(model.RepresentationId) || model.RepresentationId == model.ModelId))
+            {
+                var options = template.Models.Where(item => item.ModelId == model.ModelId).Take(2).ToList();
+                if (options.Count == 1) templateModel = options[0];
+            }
+            if (templateModel == null)
+                throw new InvalidDataException("Представление отсутствует в исходном шаблоне экспорта: " + model.DisplayName);
+            var exportId = (index + 1).ToString("D2", System.Globalization.CultureInfo.InvariantCulture);
+            var sourceName = Path.GetFileNameWithoutExtension(source.Path);
+            var outputName = FileNameTemplate.Sanitize(exportId + "_" + sourceName.Substring(0, Math.Min(64, sourceName.Length)));
+            representations.Add(exportId, (model, outputName));
+            return new ExportJobModel
+            {
+                ModelId = exportId,
+                Path = source.Path,
+                OutputName = outputName,
+                Formats = source.Formats,
+                Options = source.Options,
+                Views = string.IsNullOrWhiteSpace(templateModel.ViewName) ? new List<ExportJobView>() :
+                    new List<ExportJobView> { new ExportJobView { ViewName = templateModel.ViewName, OutputName = outputName } },
+            };
+        }).ToList();
+        UpdateProgress(task, 10, "Ожидание готовности Revit " + template.RevitVersion, "Запуск Revit и моста N Plugin");
+        var ready = await _bridge.EnsureRevitReadyAsync(template.RevitVersion, TimeSpan.FromMinutes(5), cancellationToken);
+        if (ready.RevitVersion != template.RevitVersion)
+            throw new InvalidOperationException("Мост отвечает из Revit " + ready.RevitVersion + ", а шаблон требует Revit " + template.RevitVersion + ".");
+        if (ready.NwcExporterAvailable == false)
+            throw new InvalidOperationException("Revit " + ready.RevitVersion + " не видит экспортёр NWC. Проверьте установку для этой версии и перезапустите Revit.");
+        var completed = 0;
+        UpdateProgress(task, 15, "Экспорт NWC", $"0 из {request.Models.Count} · {selected[0].DisplayName}");
+        var result = await _bridge.ExecuteAsync(request, item =>
+        {
+            completed++;
+            representations.TryGetValue(item.ModelId, out var representation);
+            UpdateProgress(task, 15 + 19 * completed / Math.Max(1, request.Models.Count), "Экспорт NWC",
+                $"{completed} из {request.Models.Count} · {representation.Model?.DisplayName}");
+        }, cancellationToken, TimeSpan.FromMinutes(2));
+        cancellationToken.ThrowIfCancellationRequested();
+        var exported = new Dictionary<CoordinationModel, (string Path, string Hash)>();
         foreach (var item in result.Items.Where(item => item.Outcome == ExportItemOutcome.Succeeded && item.Format == ModelExportFormats.Nwc))
         {
-            foreach (var file in item.OutputFiles)
-            {
-                var path = Path.IsPathRooted(file) ? file : Path.Combine(exportDirectory, file);
-                if (!File.Exists(path)) throw new FileNotFoundException("Revit сообщил об успехе, но свежий NWC не найден.", path);
-                var candidates = selected.Where(model => model.ModelId == item.ModelId).ToList();
-                var model = candidates.FirstOrDefault(itemModel => string.Equals(Path.GetFileNameWithoutExtension(path), itemModel.DisplayName, StringComparison.OrdinalIgnoreCase)) ?? candidates.FirstOrDefault();
-                if (model == null) continue;
-                model.NwcPath = path;
-                model.NwcSha256 = HashFile(path);
-                model.ExportedAtUtc = DateTime.UtcNow;
-                model.ExporterVersion = template.RevitVersion;
-                model.FreshnessUnknown = true;
-            }
+            if (!representations.TryGetValue(item.ModelId, out var representation)) continue;
+            var output = representation.OutputName + ".nwc";
+            if (!item.OutputFiles.Any(file => string.Equals(Path.GetFileName(file), output, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var localPath = Path.Combine(localExportDirectory, output);
+            if (!File.Exists(localPath)) throw new FileNotFoundException("Revit сообщил об успехе, но свежий NWC не найден.", localPath);
+            var path = Path.Combine(exportDirectory, output);
+            File.Copy(localPath, path, false);
+            var hash = HashFile(localPath);
+            if (!string.Equals(hash, HashFile(path), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Контрольная сумма NWC после копирования не совпала: " + path);
+            exported[representation.Model] = (path, hash);
         }
-        var missing = selected.Where(model => string.IsNullOrWhiteSpace(model.NwcPath)).ToList();
+        var missing = selected.Where(model => !exported.ContainsKey(model)).ToList();
         if (missing.Count > 0 && !task.AllowPartialRun)
-            throw new InvalidDataException("Не выгружены модели: " + string.Join(", ", missing.Select(model => model.DisplayName)));
-        return selected.Where(model => !string.IsNullOrWhiteSpace(model.NwcPath)).ToList();
+        {
+            var errors = result.Items.Where(item => item.Outcome != ExportItemOutcome.Succeeded &&
+                representations.TryGetValue(item.ModelId, out var representation) && missing.Contains(representation.Model))
+                .Select(item => representations[item.ModelId].Model.DisplayName + " — " + item.ErrorMessage)
+                .Distinct().ToList();
+            throw new InvalidDataException(errors.Count > 0
+                ? "Revit не выгрузил NWC." + Environment.NewLine + string.Join(Environment.NewLine, errors)
+                : "В ответе Revit не найдены выходные NWC для: " + string.Join(", ", missing.Select(model => model.DisplayName)));
+        }
+        foreach (var pair in exported)
+        {
+            pair.Key.NwcPath = pair.Value.Path;
+            pair.Key.NwcSha256 = pair.Value.Hash;
+            pair.Key.ExportedAtUtc = DateTime.UtcNow;
+            pair.Key.ExporterVersion = template.RevitVersion;
+            pair.Key.FreshnessUnknown = true;
+        }
+        foreach (var file in Directory.GetFiles(localExportDirectory, "*.nwc"))
+        {
+            try { File.Delete(file); }
+            catch (IOException ex) { Log.Warn("Не удалось удалить временный NWC: " + ex.Message); }
+            catch (UnauthorizedAccessException ex) { Log.Warn("Не удалось удалить временный NWC: " + ex.Message); }
+        }
+        try { Directory.Delete(localExportDirectory, false); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return selected.Where(exported.ContainsKey).ToList();
     }
 
     private NavisworksAdapterRequest BuildRequest(CoordinationTask task, IList<CoordinationModel> models, string runId,
         string runDirectory, string operation)
     {
-        var workspace = Path.Combine(task.ReportsRoot, "_Workspace", task.TaskId);
+        var workspace = Path.Combine(CoordinationStorage.ServiceRoot(task), "_Workspace", task.TaskId);
         Directory.CreateDirectory(workspace);
-        if (string.IsNullOrWhiteSpace(task.WorkingNwfPath)) task.WorkingNwfPath = Path.Combine(workspace, "Working.nwf");
+        if (string.IsNullOrWhiteSpace(task.WorkingNwfPath)) task.WorkingNwfPath = CoordinationStorage.DefaultWorkingNwf(task);
         var nwdPath = task.PublishNwd && operation == "RunPlan"
             ? ResolveNwdPath(task, runId, runDirectory)
             : "";
+        if (operation == "RunPlan")
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(task.WorkingNwfPath)));
+        if (!string.IsNullOrEmpty(nwdPath))
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(nwdPath)));
         var request = new NavisworksAdapterRequest
         {
             RunId = runId,
@@ -231,14 +335,17 @@ public sealed class CoordinationRunService
             ModelSections = models.Select(model => model.SectionCode).ToList(),
             UpdatedModelIndex = -1,
         };
+        request.ParameterPropertyMap = task.ParameterPropertyMap;
+        request.SharedParameterNames = SharedParameterNames(task);
         if (operation != "RunPlan") return request;
         request.Grouping = task.GroupingEnabled ? task.Grouping : null;
-        var previousRuns = Directory.Exists(task.ReportsRoot)
-            ? new RunHistoryStore(task.ReportsRoot).RebuildIndex(task.ProjectId)
-                .Where(run => run.TaskId == task.TaskId).OrderByDescending(run => run.StartedAtUtc).ToList()
-            : new List<ClashRunSnapshot>();
+        request.SaveReportViewpoints = task.Reports?.Viewpoints == true;
+        request.SaveReportImages = task.Reports?.Images == true &&
+            (task.Reports.Xml || task.Reports.Html || task.Reports.HtmlTable || task.Reports.Text);
+        if (request.SaveReportImages)
+            request.ReportImageDirectory = Path.Combine(Paths.BaseDir, "Image-stage", runId);
+        var previousRuns = CoordinationStorage.ReadHistory(task);
         request.ExistingGroups = RunHistoryStore.RestoreGroupMetadata(previousRuns);
-        request.ParameterPropertyMap = task.ParameterPropertyMap;
         foreach (var test in task.Tests.Where(test => test.State != ClashPlanState.Excluded))
         {
             var a = ModelIndices(test.SideA, models);
@@ -262,6 +369,7 @@ public sealed class CoordinationRunService
                 SelectionAModelIndex = a[0],
                 SelectionBModelIndex = b[0],
                 SelfIntersect = test.LeftRowId == test.RightRowId,
+                MergeComposites = task.MergeClashComposites,
                 Frozen = test.State == ClashPlanState.Frozen,
                 SelectionAStableCategoryId = test.SideA.StableCategoryId ?? "",
                 SelectionBStableCategoryId = test.SideB.StableCategoryId ?? "",
@@ -285,10 +393,32 @@ public sealed class CoordinationRunService
         var result = new List<int>();
         foreach (var identity in identities)
         {
-            var index = models.ToList().FindIndex(model => model.RepresentationId == identity || model.ModelId == identity);
-            if (index >= 0 && !result.Contains(index)) result.Add(index);
+            var exact = Enumerable.Range(0, models.Count).Where(index => models[index].RepresentationId == identity).ToList();
+            if (exact.Count == 0)
+                exact = Enumerable.Range(0, models.Count).Where(index => models[index].ModelId == identity).ToList();
+            if (exact.Count != 1) return new List<int>();
+            if (!result.Contains(exact[0])) result.Add(exact[0]);
         }
         return result;
+    }
+
+    private static Dictionary<string, string> SharedParameterNames(CoordinationTask task)
+    {
+        var requested = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { task.MatrixParameterGuid ?? "" };
+        void AddCondition(ExclusionNode node)
+        {
+            if (node?.Condition != null && Guid.TryParse(node.Condition.ParameterGuid, out var guid))
+                requested.Add(guid.ToString("D"));
+            foreach (var child in node?.Children ?? Enumerable.Empty<ExclusionNode>()) AddCondition(child);
+        }
+
+        foreach (var rule in task.ExclusionRules.Where(rule => rule.IsEnabled)) AddCondition(rule.Root);
+        foreach (var criterion in task.Grouping.Criteria)
+            if (NwcSharedParameterResolver.TryGroupingGuid(criterion.StablePropertyId, out var guid)) requested.Add(guid.ToString("D"));
+        return task.SharedParameters.GroupBy(parameter => parameter.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1 && requested.Contains(group.First().Guid.ToString("D")))
+            .Select(group => group.First()).ToDictionary(parameter => parameter.Guid.ToString("D"), parameter => parameter.Name,
+                StringComparer.OrdinalIgnoreCase);
     }
 
     private static string PropertyMap(CoordinationTask task, string guid)
@@ -322,7 +452,7 @@ public sealed class CoordinationRunService
             ConfigurationFingerprint = HashText(Json.Serialize(executedTests)),
             GroupCount = response.Tests.Sum(test => test.GroupCount),
             Groups = response.Groups ?? new List<ClashGroupRecord>(),
-            GroupingCriteria = (task.Grouping?.Criteria ?? new List<GroupingCriterion>()).Select(criterion => new GroupingCriterion
+            GroupingCriteria = ((task.GroupingEnabled ? task.Grouping?.Criteria : null) ?? new List<GroupingCriterion>()).Select(criterion => new GroupingCriterion
             {
                 CriterionId = criterion.CriterionId,
                 Kind = criterion.Kind,
@@ -392,18 +522,35 @@ public sealed class CoordinationRunService
         };
     }
 
-    private static void WriteBusinessHtmlReport(CoordinationTask task, ClashRunSnapshot snapshot, string directory)
+    private static void WriteBusinessHtmlReport(CoordinationTask task, ClashRunSnapshot snapshot,
+        NavisworksAdapterResponse response, string directory, IEnumerable<RunArtifact> reports)
     {
         var open = snapshot.Results.Count(result => NativeClashStatusInfo.IsOpen(result.Status));
         var openRate = snapshot.UniqueCheckedElements > 0
             ? (1000.0 * open / snapshot.UniqueCheckedElements).ToString("0.###")
             : "недоступно — состав проверенных сторон не определён";
+        string Encode(string value) => System.Net.WebUtility.HtmlEncode(value ?? "");
         var html = "<!doctype html><html lang='ru'><meta charset='utf-8'><title>Сводка коллизий</title>" +
                    "<style>body{font-family:Segoe UI;margin:32px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}</style>" +
-                   $"<h1>{System.Net.WebUtility.HtmlEncode(task.Name)}</h1><p>RunId: {snapshot.RunId}</p><p>Запланировано: {snapshot.Tests.Count}; выполнено: {snapshot.Tests.Count(test => test.State == "Executed")}</p>" +
+                   $"<h1>{Encode(task.Name)}</h1><p>RunId: {snapshot.RunId}</p><p>Запланировано: {snapshot.Tests.Count}; выполнено: {snapshot.Tests.Count(test => test.State == "Executed")}</p>" +
                    $"<p>Исходных результатов: {snapshot.Results.Count}; открыто: {open}; групп: {snapshot.GroupCount}</p>" +
                    $"<p>Проверенных элементов: {(snapshot.UniqueCheckedElements > 0 ? snapshot.UniqueCheckedElements.ToString() : "не определено")}; открытых на 1000: {openRate}</p>" +
-                   (snapshot.IsComplete ? "" : "<strong>Проверка неполная</strong>") + "</html>";
+                   (snapshot.IsComplete ? "" : "<strong>Проверка неполная</strong>");
+        html += $"<p>Рабочий NWF · {Encode(response.WorkingNwfPath)}</p>" +
+                $"<p>Группировка · {(task.GroupingEnabled ? "включена" : "выключена")}</p>";
+        if (!string.IsNullOrWhiteSpace(response.PublishedNwdPath))
+            html += $"<p>Опубликованный NWD · {Encode(response.PublishedNwdPath)}</p>";
+        if (task.Reports?.Viewpoints == true)
+            html += $"<p>Точки обзора в NWF · {response.SavedReportViewpointCount}</p>";
+        html += "<h2>Файлы отчётов</h2><ul>" + string.Concat(reports.Select(artifact =>
+            $"<li><a href=\"{Encode(new Uri(Path.GetFullPath(artifact.Path)).AbsoluteUri)}\">{Encode(artifact.Kind + " / " + Path.GetFileName(artifact.Path))}</a></li>")) + "</ul>";
+        html += "<h2>Проверки после контрольного открытия NWF</h2><table><tr><th>Проверка</th><th>Тип</th><th>Допуск, м</th><th>Выборка A</th><th>Выборка B</th><th>Результатов</th><th>Групп</th></tr>" +
+                string.Concat(response.Tests.Select(test => $"<tr><td>{Encode(test.DisplayName)}</td><td>{Encode(test.Type)}</td><td>{test.ToleranceMeters}</td>" +
+                    $"<td>{test.SelectionCountA}</td><td>{test.SelectionCountB}</td><td>{test.ResultCount}</td><td>{test.GroupCount}</td></tr>")) + "</table>";
+        if (response.Warnings.Count > 0)
+            html += "<h2>Исключения и сообщения Manage</h2><ul>" +
+                    string.Concat(response.Warnings.Select(warning => $"<li>{Encode(warning)}</li>")) + "</ul>";
+        html += "</html>";
         File.WriteAllText(Path.Combine(directory, "Summary.html"), html, Encoding.UTF8);
     }
 
@@ -411,12 +558,24 @@ public sealed class CoordinationRunService
     {
         var installation = _detector.DetectManage().FirstOrDefault(item => item.Version == version);
         if (installation == null) throw new InvalidOperationException("Выбранная версия Navisworks Manage недоступна: " + version + ". Версия автоматически не изменяется.");
+        if (!installation.AdapterAvailable)
+            throw new InvalidOperationException("Не найден адаптер N Plugin для Navisworks Manage " + version + ".");
         return installation;
     }
 
-    private static string RunDirectory(CoordinationTask task, string runId)
+    private static string RunDirectory(CoordinationTask task, string runId) =>
+        Path.Combine(CoordinationStorage.ServiceRoot(task), "Runs", task.TaskId, runId);
+
+    private static string PublishedReportDirectory(CoordinationTask task, string runId)
     {
-        return Path.Combine(task.ReportsRoot, task.ProjectId, task.TaskId, DateTime.Now.ToString("yyyy-MM-dd_HH-mm") + "_" + runId);
+        var now = DateTime.Now;
+        var basePath = task.ReportsRoot;
+        if (string.IsNullOrWhiteSpace(task.ReportFolderPattern)) return Path.Combine(basePath, now.ToString("yyyy-MM-dd_HH-mm") + "_" + runId);
+        var name = task.ReportFolderPattern.Replace("{Date}", now.ToString("yyyy-MM-dd")).Replace("{Time}", now.ToString("HH-mm"));
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name == "." || name == "..")
+            throw new InvalidDataException("Недопустимое имя папки отчёта.");
+        var folder = Path.Combine(basePath, name);
+        return Directory.Exists(folder) ? Path.Combine(basePath, name + "_" + runId) : folder;
     }
 
     private static string NewRunId() => "R" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + Guid.NewGuid().ToString("N").Substring(0, 6);
@@ -448,6 +607,9 @@ public sealed class CoordinationRunService
         if (!analysisOnly)
         {
             var errors = ClashMatrixGenerator.ValidateBeforeRun(task);
+            if (task.GroupingEnabled && task.Grouping.Criteria.Any(criterion =>
+                criterion.Kind == GroupingCriterionKind.Property && string.IsNullOrWhiteSpace(criterion.StablePropertyId)))
+                errors.Add("Выберите свойство для критерия группировки «Свойство».");
             var smallPipes = task.ExclusionRules?.FirstOrDefault(rule => rule.RuleId == "small-pipes" && rule.IsEnabled);
             if (smallPipes != null && !Guid.TryParse(smallPipes.Root?.Condition?.ParameterGuid, out _))
                 errors.Add("Для исключения мелких трубопроводов укажите GUID параметра DN.");

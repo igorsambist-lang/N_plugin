@@ -476,7 +476,7 @@
   "Error_Loading": "Erreur de chargement : ",
   "Error_LoadingSettings": "Erreur de chargement des paramètres : ",
   "Error_NotWorkshared": "Le modèle actif n'est pas en travail partagé : les sous-projets sont indisponibles. Ouvrez le modèle central.",
-  "Error_NwcNotCreated": "Revit n'a pas créé le fichier NWC. Vérifiez l'installation d'Autodesk Navisworks Exporters.",
+  "Error_NwcNotCreated": "L'exportateur Navisworks n'a pas créé le fichier NWC. Vérifiez le journal Revit et le chemin de sortie.",
   "Error_ParamNotBool": "Le paramètre n'accepte pas de valeur booléenne.",
   "Error_ParamNotNumeric": "Le paramètre n'accepte pas de valeur numérique.",
   "Error_PdfNotCreated": "Revit n'a pas créé le fichier PDF.",

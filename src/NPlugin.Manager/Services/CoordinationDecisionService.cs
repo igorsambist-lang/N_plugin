@@ -80,7 +80,7 @@ public sealed class CoordinationDecisionService
         var installation = _detector.DetectManage().FirstOrDefault(item => item.Version == task.NavisworksVersion);
         if (installation == null) throw new InvalidOperationException("Нужная версия Manage недоступна.");
         var runId = "RESP-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
-        var directory = Path.Combine(task.ReportsRoot, task.ProjectId, runId);
+        var directory = Path.Combine(CoordinationStorage.ServiceRoot(task), "Runs", task.TaskId, runId);
         Directory.CreateDirectory(directory);
         var request = new NavisworksAdapterRequest
         {
@@ -118,9 +118,8 @@ public sealed class CoordinationDecisionService
     private (CoordinationTask Task, ClashRunSnapshot Source, ClashRunSnapshot Current) ResolveRun(string projectId, string runId)
     {
         var tasks = _tasks.Load().Where(task => task.ProjectId == projectId && !string.IsNullOrWhiteSpace(task.ReportsRoot)).ToList();
-        var matches = tasks.GroupBy(task => Path.GetFullPath(task.ReportsRoot), StringComparer.OrdinalIgnoreCase)
-            .SelectMany(group => new RunHistoryStore(group.Key).RebuildIndex(projectId)
-                .Where(run => group.Any(task => task.TaskId == run.TaskId) && run.ProjectId == projectId)).ToList();
+        var matches = tasks.SelectMany(CoordinationStorage.ReadHistory)
+            .Where(run => run.ProjectId == projectId).ToList();
         var sources = matches.Where(run => run.RunId == runId).ToList();
         if (sources.Count != 1) throw new InvalidDataException("Исходный прогон ответа отсутствует или неоднозначен: " + runId);
         var source = sources[0];

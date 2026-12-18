@@ -77,10 +77,13 @@ public static class ClashMatrixGenerator
         if (!task.ToleranceChoiceConfirmed)
             throw new InvalidOperationException("Перед первым утверждением выберите допуск Hard: 0,02 мм, 20 мм (0,02 м) или своё значение.");
 
-        var rows = task.Rows.OrderBy(row => row.Order).ToList();
+        var excludedRows = task.ExcludedMatrixRowIds ?? new HashSet<string>(StringComparer.Ordinal);
+        var rows = task.Rows.Where(row => !excludedRows.Contains(row.RowId)).OrderBy(row => row.Order).ToList();
         if (rows.Select(row => row.RowId).Distinct(StringComparer.Ordinal).Count() != rows.Count)
             throw new InvalidOperationException("В матрице повторяются идентификаторы строк. Проверьте, что у выбранных представлений разные идентификаторы.");
-        var existing = (task.Tests ?? new List<PlannedClashTest>()).ToDictionary(test => test.RuleKey, StringComparer.Ordinal);
+        var existing = (task.Tests ?? new List<PlannedClashTest>())
+            .Concat(task.SuppressedMatrixTests ?? new List<PlannedClashTest>())
+            .GroupBy(test => test.RuleKey, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var result = new List<PlannedClashTest>();
         for (var i = 0; i < rows.Count; i++)
         {
@@ -101,13 +104,46 @@ public static class ClashMatrixGenerator
         if (task.IncludeWholeModelDuplicates && task.MatrixMode != MatrixMode.ModelOrSection)
             AddWholeModelDuplicates(task, rows, existing, result);
 
-        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < result.Count; index++)
+        ApplyNames(result, task.NameSettings);
+        var generatedKeys = new HashSet<string>(result.Select(test => test.RuleKey), StringComparer.Ordinal);
+        task.SuppressedMatrixTests = existing.Values.Where(test => !generatedKeys.Contains(test.RuleKey) &&
+            (excludedRows.Contains(test.LeftRowId) || excludedRows.Contains(test.RightRowId))).ToList();
+        task.Tests = result;
+        return result;
+    }
+
+    public static void RefreshModelSideNames(CoordinationTask task, IEnumerable<ClashSide> modelRows)
+    {
+        var rows = modelRows.ToLookup(row => row.RowId, StringComparer.Ordinal);
+        bool RefreshName(ClashSide side)
         {
-            var test = result[index];
+            if (side == null) return false;
+            var current = rows[side.RowId].FirstOrDefault(row => SameModelSide(side, row));
+            if (current == null || side.DisplayName == current.DisplayName) return false;
+            side.DisplayName = current.DisplayName;
+            return true;
+        }
+
+        foreach (var row in task.Rows) RefreshName(row);
+        var testsChanged = false;
+        foreach (var test in task.Tests)
+        {
+            if (RefreshName(test.SideA)) testsChanged = true;
+            if (RefreshName(test.SideB)) testsChanged = true;
+        }
+        if (testsChanged) ApplyNames(task.Tests, task.NameSettings);
+    }
+
+    public static void ApplyNames(IList<PlannedClashTest> tests, TestNameSettings settings)
+    {
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < tests.Count; index++)
+        {
+            var test = tests[index];
+            if (test.SideA == null || test.SideB == null) continue;
             var desiredName = !string.IsNullOrWhiteSpace(test.ManualName)
                 ? test.ManualName.Trim()
-                : BuildName(test.SideA, test.SideB, test.Kind, task.NameSettings, index + 1);
+                : BuildName(test.SideA, test.SideB, test.Kind, settings, index + 1);
             var uniqueName = desiredName;
             var suffix = 2;
             while (!usedNames.Add(uniqueName))
@@ -117,8 +153,6 @@ public static class ClashMatrixGenerator
             test.DisplayName = uniqueName;
         }
 
-        task.Tests = result;
-        return result;
     }
 
     public static MatrixForecast Forecast(CoordinationTask task)
@@ -143,12 +177,12 @@ public static class ClashMatrixGenerator
     public static List<string> ValidateBeforeRun(CoordinationTask task)
     {
         var errors = new List<string>();
-        if (task.ApprovedExportTemplateVersion != task.ExportTemplateVersion)
-            errors.Add("Версия шаблона экспорта не утверждена явно.");
         if (!task.ToleranceChoiceConfirmed)
             errors.Add("Не подтверждён физический допуск Hard.");
         if (task.InvalidatedSteps.Contains("Проверки после изменения матрицы"))
             errors.Add("Матрица изменена. Сгенерируйте план проверок перед запуском.");
+        if (task.Tests.Any(test => task.ExcludedMatrixRowIds.Contains(test.LeftRowId) || task.ExcludedMatrixRowIds.Contains(test.RightRowId)))
+            errors.Add("В плане есть проверки с исключёнными строками. Обновите план матрицы.");
         if (!task.Models.Any(model => model.Selected))
             errors.Add("Не выбрана ни одна модель.");
         var sectionsError = MissingModelSections(task.Models);
@@ -207,8 +241,9 @@ public static class ClashMatrixGenerator
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(settings.SidePrefix)) parts.Add(settings.SidePrefix);
-        if (settings.IncludeSectionCode && !string.IsNullOrWhiteSpace(side.SectionCode)) parts.Add(side.SectionCode);
-        parts.Add(side.DisplayName);
+        var useSection = settings.UseSectionNames && !string.IsNullOrWhiteSpace(side.SectionCode);
+        if (!useSection && settings.IncludeSectionCode && !string.IsNullOrWhiteSpace(side.SectionCode)) parts.Add(side.SectionCode);
+        parts.Add(useSection ? side.SectionCode : side.DisplayName);
         if (!string.IsNullOrWhiteSpace(side.LocalizedCategoryName)) parts.Add(side.LocalizedCategoryName);
         if (!string.IsNullOrWhiteSpace(side.ParameterGuid)) parts.Add(side.ParameterValueState == "Normal" ? side.ParameterValue : side.ParameterValueState);
         return string.Join(settings.InnerSeparator, parts.Where(part => !string.IsNullOrWhiteSpace(part)));

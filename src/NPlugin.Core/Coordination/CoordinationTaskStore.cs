@@ -21,8 +21,17 @@ public sealed class CoordinationTaskStore
     {
         lock (_gate)
         {
-            if (!File.Exists(_path)) return new List<CoordinationTask>();
-            var tasks = Json.Deserialize<List<CoordinationTask>>(File.ReadAllText(_path)) ?? new List<CoordinationTask>();
+            var backup = _path + ".bak";
+            var source = File.Exists(_path) ? _path : backup;
+            if (!File.Exists(source)) return new List<CoordinationTask>();
+            List<CoordinationTask> tasks;
+            try { tasks = ReadTasks(source); }
+            catch (System.Text.Json.JsonException) when (source == _path && File.Exists(backup))
+            {
+                File.Copy(_path, _path + ".invalid-" + Guid.NewGuid().ToString("N"));
+                tasks = ReadTasks(backup);
+                WriteTasks(tasks, keepBackup: true);
+            }
             foreach (var task in tasks) Normalize(task);
             return tasks;
         }
@@ -43,11 +52,7 @@ public sealed class CoordinationTaskStore
             var index = tasks.FindIndex(item => item.TaskId == task.TaskId);
             if (index >= 0) tasks[index] = task;
             else tasks.Add(task);
-            Directory.CreateDirectory(Path.GetDirectoryName(_path));
-            var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, Json.Serialize(tasks));
-            if (File.Exists(_path)) File.Replace(temporary, _path, null);
-            else File.Move(temporary, _path);
+            WriteTasks(tasks);
         }
     }
 
@@ -57,12 +62,29 @@ public sealed class CoordinationTaskStore
         {
             var tasks = Load();
             if (tasks.RemoveAll(task => task.TaskId == taskId) == 0) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(_path));
-            var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, Json.Serialize(tasks));
-            if (File.Exists(_path)) File.Replace(temporary, _path, null);
+            WriteTasks(tasks);
+        }
+    }
+
+    private static List<CoordinationTask> ReadTasks(string path) =>
+        Json.Deserialize<List<CoordinationTask>>(File.ReadAllText(path)) ?? throw new System.Text.Json.JsonException("Отсутствует список задач.");
+
+    private void WriteTasks(List<CoordinationTask> tasks, bool keepBackup = false)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path)));
+        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(Json.Serialize(tasks));
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+            if (File.Exists(_path)) File.Replace(temporary, _path, keepBackup ? null : _path + ".bak");
             else File.Move(temporary, _path);
         }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
     public CoordinationTask Clone(string taskId)
@@ -76,6 +98,8 @@ public sealed class CoordinationTaskStore
         clone.StartedAtUtc = null;
         clone.FinishedAtUtc = null;
         clone.LastRunId = "";
+        clone.LastReportDirectory = "";
+        clone.LastPublishedReportDirectory = "";
         clone.LastError = "";
         clone.ResultSummary = "";
         clone.WorkingNwfPath = "";
@@ -102,14 +126,18 @@ public sealed class CoordinationTaskStore
         foreach (var model in task.Models)
             if (string.IsNullOrWhiteSpace(model.RepresentationId)) model.RepresentationId = model.ModelId;
         task.Rows = task.Rows ?? new List<ClashSide>();
+        task.ExcludedMatrixRowIds = task.ExcludedMatrixRowIds ?? new HashSet<string>(StringComparer.Ordinal);
+        task.SuppressedMatrixTests = task.SuppressedMatrixTests ?? new List<PlannedClashTest>();
         task.Cells = task.Cells ?? new List<MatrixCell>();
         task.Tests = task.Tests ?? new List<PlannedClashTest>();
         task.ExcludedRuleKeys = task.ExcludedRuleKeys ?? new HashSet<string>(StringComparer.Ordinal);
         task.NameSettings = task.NameSettings ?? new TestNameSettings();
+        task.Reports = task.Reports ?? new ClashReportOptions();
         task.Schedule = task.Schedule ?? new CoordinationSchedule();
         task.Grouping = task.Grouping ?? new ClashGroupingOptions();
         task.ExclusionRules = task.ExclusionRules ?? new List<ExclusionRule>();
         task.DefaultHardTolerance = task.DefaultHardTolerance ?? LinearTolerance.FromMillimeters(0.02);
+        task.SharedParameters = task.SharedParameters ?? new List<SharedParameterDefinition>();
         task.ParameterPropertyMap = task.ParameterPropertyMap ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         task.InvalidatedSteps = task.InvalidatedSteps ?? new List<string>();
         foreach (var test in task.Tests)

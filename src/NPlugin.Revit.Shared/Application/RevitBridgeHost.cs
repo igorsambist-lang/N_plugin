@@ -87,14 +87,35 @@ public static class RevitBridgeHost
         if (request.Type == "ping")
         {
             var docName = "";
-            RunOnRevit(ui => { docName = ui.ActiveUIDocument?.Document?.Title ?? ""; });
+            bool? nwcAvailable = null;
+            if (!await RunOnRevitAsync(ui =>
+            {
+                docName = ui.ActiveUIDocument?.Document?.Title ?? "";
+                nwcAvailable = Autodesk.Revit.DB.OptionalFunctionalityUtils.IsNavisworksExporterAvailable();
+            }, TimeSpan.FromSeconds(2), cts.Token)) return;
             await RevitBridgeProtocol.WriteAsync(server, new RevitBridgeMessage
             {
                 Type = "pong",
                 RevitVersion = _app?.VersionNumber ?? "",
                 PluginVersion = typeof(RevitBridgeHost).Assembly.GetName().Version?.ToString(3) ?? "",
                 ActiveDocument = docName,
+                NwcExporterAvailable = nwcAvailable,
             }, cts.Token);
+            return;
+        }
+
+        if (request.Type == "views")
+        {
+            var response = new RevitBridgeMessage { Type = "views" };
+            if (!await RunOnRevitAsync(ui =>
+            {
+                try { response.ViewNames = ModelExportService.ReadViewNames(ui, request.ModelPath); }
+                catch (Exception ex) { response.Type = "error"; response.ErrorMessage = ex.Message; }
+            }, TimeSpan.FromMinutes(2), cts.Token))
+            {
+                response = new RevitBridgeMessage { Type = "error", ErrorMessage = "Revit не закончил загрузку видов за две минуты." };
+            }
+            await RevitBridgeProtocol.WriteAsync(server, response, cts.Token);
             return;
         }
 
@@ -125,6 +146,7 @@ public static class RevitBridgeHost
                     {
                         runResult = ModelExportService.ExecuteJob(ui, job, item =>
                         {
+                            if (exportCts.IsCancellationRequested) return;
                             RevitBridgeProtocol.WriteAsync(server, new RevitBridgeMessage
                             {
                                 Type = "progress",
@@ -181,14 +203,25 @@ public static class RevitBridgeHost
         }
     }
 
-    private static void RunOnRevit(Action<UIApplication> action)
+    private static async System.Threading.Tasks.Task<bool> RunOnRevitAsync(Action<UIApplication> action, TimeSpan timeout, CancellationToken token)
     {
-        using var done = new ManualResetEventSlim(false);
+        var completion = new System.Threading.Tasks.TaskCompletionSource<bool>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(timeout);
+        using var registration = deadline.Token.Register(() => completion.TrySetResult(false));
         _runner.Run(ui =>
         {
-            try { action(ui); }
-            finally { done.Set(); }
+            if (completion.Task.IsCompleted) return;
+            try
+            {
+                action(ui);
+                completion.TrySetResult(true);
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
         });
-        done.Wait(TimeSpan.FromSeconds(10));
+        return await completion.Task.ConfigureAwait(false);
     }
 }

@@ -7,6 +7,7 @@ public sealed class NavisworksAdapterRequest
 {
     public List<string> ModelSections { get; set; } = new List<string>();
     public ClashGroupingOptions Grouping { get; set; }
+    public Dictionary<string, string> SharedParameterNames { get; set; } = new Dictionary<string, string>();
     public Dictionary<string, string> ParameterPropertyMap { get; set; } = new Dictionary<string, string>();
     public int SchemaVersion { get; set; } = 1;
     public string RunId { get; set; } = "";
@@ -14,6 +15,9 @@ public sealed class NavisworksAdapterRequest
     public string SourceRevision { get; set; } = "";
     public string Operation { get; set; } = "IntegrationProbe";
     public bool ContinueExistingNwf { get; set; }
+    public bool SaveReportViewpoints { get; set; }
+    public bool SaveReportImages { get; set; }
+    public string ReportImageDirectory { get; set; } = "";
     public string OutputDirectory { get; set; } = "";
     public string WorkingNwfPath { get; set; } = "";
     public string PublishedNwdPath { get; set; } = "";
@@ -41,6 +45,7 @@ public sealed class NavisworksAdapterTest
     public List<int> SelectionAModelIndices { get; set; } = new List<int>();
     public List<int> SelectionBModelIndices { get; set; } = new List<int>();
     public bool SelfIntersect { get; set; }
+    public bool MergeComposites { get; set; }
     public bool Frozen { get; set; }
     public string SelectionAStableCategoryId { get; set; } = "";
     public string SelectionBStableCategoryId { get; set; } = "";
@@ -85,6 +90,7 @@ public sealed class NavisworksAdapterResponse
     public bool NativeXmlExported { get; set; }
     public int PublishedModelCount { get; set; }
     public int PublishedClashTestCount { get; set; }
+    public int SavedReportViewpointCount { get; set; }
     public List<string> Warnings { get; set; } = new List<string>();
     public List<NavisworksResponseUpdateResult> ResponseUpdates { get; set; } = new List<NavisworksResponseUpdateResult>();
     public List<NavisworksAdapterTestResult> Tests { get; set; } = new List<NavisworksAdapterTestResult>();
@@ -106,4 +112,8 @@ public sealed class NavisworksAdapterTestResult
     public int CommentCount { get; set; }
     public List<string> CheckedElementKeys { get; set; } = new List<string>();
     public string PersistedSelectionSetGuid { get; set; } = "";
+    public List<int> BoundModelIndicesA { get; set; } = new List<int>();
+    public List<int> BoundModelIndicesB { get; set; } = new List<int>();
+    public int SelectionCountA { get; set; }
+    public int SelectionCountB { get; set; }
 }

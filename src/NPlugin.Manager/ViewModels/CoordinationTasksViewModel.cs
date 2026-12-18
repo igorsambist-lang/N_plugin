@@ -75,7 +75,6 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     private DateTime? _dateTo;
     private string _status = "Мастер и история доступны без запуска Autodesk.";
     private bool _isBusy;
-    private CancellationTokenSource _cancellation;
 
     public ObservableCollection<CoordinationTaskRowVm> Tasks { get; } = new ObservableCollection<CoordinationTaskRowVm>();
     public ObservableCollection<string> StateFilters { get; } = new ObservableCollection<string>(new[] { "", "Черновик", "Запланировано", "В очереди", "Выполняется", "Требуется решение", "Ошибка", "Завершено" });
@@ -97,8 +96,10 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     public RelayCommand CancelCommand { get; }
     public RelayCommand RetryCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
+    public RelayCommand OpenReportsCommand { get; }
     public RelayCommand OpenLogCommand { get; }
     public RelayCommand OpenSummaryCommand { get; }
+    public RelayCommand OpenWorkingNwfCommand { get; }
     public RelayCommand ScheduleCommand { get; }
     public RelayCommand DecisionsCommand { get; }
     public RelayCommand RefreshCommand { get; }
@@ -111,30 +112,52 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
         ContinueCommand = new RelayCommand(_ => OpenWizard(SelectedTask?.Task), _ => SelectedTask != null);
         CopyCommand = new RelayCommand(_ => { if (SelectedTask != null) { _store.Clone(SelectedTask.Task.TaskId); Refresh(); } }, _ => SelectedTask != null);
         DeleteCommand = new RelayCommand(row => ConfirmDelete(row as CoordinationTaskRowVm), row => row is CoordinationTaskRowVm);
-        RunCommand = new RelayCommand(async _ => await RunSelectedAsync(), _ => SelectedTask != null && !IsBusy);
-        RetryCommand = new RelayCommand(async _ => await RunSelectedAsync(), _ => SelectedTask != null && !IsBusy);
+        RunCommand = new RelayCommand(_ => QueueSelected(), _ => SelectedTask != null && !IsBusy);
+        RetryCommand = new RelayCommand(_ => QueueSelected(), _ => SelectedTask != null && !IsBusy);
         QueueCommand = new RelayCommand(_ => QueueSelected(), _ => SelectedTask != null && !IsBusy);
         CancelCommand = new RelayCommand(_ => CancelSelected(), _ => SelectedTask != null);
-        OpenFolderCommand = new RelayCommand(_ => OpenFolder(), _ => SelectedTask != null);
+        OpenFolderCommand = new RelayCommand(parameter => OpenFolder(parameter as CoordinationTaskRowVm), parameter => parameter is CoordinationTaskRowVm || SelectedTask != null);
+        OpenReportsCommand = new RelayCommand(parameter => OpenFolder(parameter as CoordinationTaskRowVm, true), parameter => parameter is CoordinationTaskRowVm || SelectedTask != null);
         OpenLogCommand = new RelayCommand(_ => OpenLog(), _ => SelectedTask != null);
-        OpenSummaryCommand = new RelayCommand(_ => OpenSummary(), _ => SelectedTask != null);
+        OpenSummaryCommand = new RelayCommand(parameter => OpenSummary(parameter as CoordinationTaskRowVm), parameter => parameter is CoordinationTaskRowVm || SelectedTask != null);
+        OpenWorkingNwfCommand = new RelayCommand(_ =>
+        {
+            var path = SelectedTask?.Task.WorkingNwfPath;
+            if (File.Exists(path)) OpenPath(path);
+            else Status = "Рабочий NWF ещё не создан.";
+        }, _ => SelectedTask != null);
         ScheduleCommand = new RelayCommand(_ => OpenWizard(SelectedTask?.Task, 8), _ => SelectedTask != null);
         DecisionsCommand = new RelayCommand(_ => new Views.CoordinationDecisionWindow().ShowDialog());
         RefreshCommand = new RelayCommand(_ => Refresh());
         Refresh();
     }
 
+    public void RefreshProgress()
+    {
+        foreach (var task in _store.Load())
+        {
+            var row = Tasks.FirstOrDefault(item => item.Task.TaskId == task.TaskId);
+            if (row != null && row.Task.UpdatedAtUtc != task.UpdatedAtUtc)
+            {
+                Refresh();
+                return;
+            }
+        }
+    }
+
     public void Refresh()
     {
         var selectedId = SelectedTask?.Task.TaskId;
+        var expanded = Tasks.Where(row => row.IsExpanded).Select(row => row.Task.TaskId).ToHashSet();
+        var updated = _store.Load();
         Tasks.Clear();
-        foreach (var task in _store.Load().OrderByDescending(task => task.UpdatedAtUtc))
+        foreach (var task in updated.OrderByDescending(task => task.UpdatedAtUtc))
         {
             if (!string.IsNullOrWhiteSpace(ProjectFilter) && task.ProjectId.IndexOf(ProjectFilter, StringComparison.OrdinalIgnoreCase) < 0) continue;
             if (!string.IsNullOrWhiteSpace(StateFilter) && CoordinationText.State(task.State) != StateFilter) continue;
             if (DateFrom.HasValue && task.CreatedAtUtc.ToLocalTime().Date < DateFrom.Value.Date) continue;
             if (DateTo.HasValue && task.CreatedAtUtc.ToLocalTime().Date > DateTo.Value.Date) continue;
-            Tasks.Add(new CoordinationTaskRowVm(task));
+            Tasks.Add(new CoordinationTaskRowVm(task) { IsExpanded = expanded.Contains(task.TaskId) });
         }
         SelectedTask = Tasks.FirstOrDefault(row => row.Task.TaskId == selectedId) ?? Tasks.FirstOrDefault();
     }
@@ -152,31 +175,15 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     private void OpenWizard(CoordinationTask task, int step = 0)
     {
         if (task == null) return;
+        var current = _store.Get(task.TaskId);
+        if (current?.State is CoordinationTaskState.Queued or CoordinationTaskState.Running or CoordinationTaskState.Cancelling)
+        {
+            Status = "Задача сейчас выполняется или стоит в очереди. Её ход виден в списке.";
+            return;
+        }
         var window = new Views.CoordinationWizardWindow(task, _store, _runService, step);
         window.ShowDialog();
         Refresh();
-    }
-
-    private async Task RunSelectedAsync()
-    {
-        if (SelectedTask == null || IsBusy) return;
-        IsBusy = true;
-        _cancellation = new CancellationTokenSource();
-        Status = "Задача выполняется. Можно подготовить другую задачу.";
-        try
-        {
-            var response = await _runService.RunAsync(SelectedTask.Task, _cancellation.Token);
-            Status = "Завершено: " + response.WorkingNwfPath;
-        }
-        catch (OperationCanceledException) { Status = "Задача отменена."; }
-        catch (Exception ex) { Status = "Ошибка: " + ex.Message; }
-        finally
-        {
-            _cancellation?.Dispose();
-            _cancellation = null;
-            IsBusy = false;
-            Refresh();
-        }
     }
 
     private void ConfirmDelete(CoordinationTaskRowVm row)
@@ -206,7 +213,13 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     private void QueueSelected()
     {
         if (SelectedTask == null) return;
-        var task = SelectedTask.Task;
+        var task = _store.Get(SelectedTask.Task.TaskId);
+        if (task == null) return;
+        if (task.State is CoordinationTaskState.Queued or CoordinationTaskState.Running or CoordinationTaskState.Cancelling)
+        {
+            Status = "Задача уже поставлена в очередь или выполняется.";
+            return;
+        }
         var item = new HeavyWorkItem
         {
             JobId = NewRunId(),
@@ -216,47 +229,77 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
             PayloadJson = _store.CreateImmutableSnapshot(task),
         };
         item.RunId = item.JobId;
-        _queue.Enqueue(item);
-        task.LastRunId = item.JobId;
-        task.State = CoordinationTaskState.Queued;
-        _store.Save(task);
-        Status = "Задача поставлена в общую очередь.";
+        try
+        {
+            _queue.Enqueue(item, added =>
+            {
+                task.LastRunId = added.JobId;
+                task.State = CoordinationTaskState.Queued;
+                task.ProgressPercent = 0;
+                task.LastError = "";
+                task.ResultSummary = "";
+                task.CurrentStage = "Ожидание фонового исполнителя";
+                task.CurrentModelOrTest = "";
+                _store.Save(task);
+            });
+            Status = "Задача поставлена в общую очередь.";
+        }
+        catch (Exception ex)
+        {
+            Status = "Не удалось записать состояние фоновой задачи. " + ex.Message;
+        }
         Refresh();
     }
 
     private void CancelSelected()
     {
-        var task = SelectedTask?.Task;
+        var task = SelectedTask == null ? null : _store.Get(SelectedTask.Task.TaskId);
         if (task == null) return;
-        if (task.State == CoordinationTaskState.Queued && _queue.Cancel(task.LastRunId))
+        if ((task.State is CoordinationTaskState.Queued or CoordinationTaskState.Scheduled) && _queue.Cancel(task.LastRunId))
         {
             task.State = CoordinationTaskState.Canceled;
             _store.Save(task);
+            Status = "Задача снята с очереди.";
         }
-        else if (task.State == CoordinationTaskState.Running)
-        {
-            task.State = CoordinationTaskState.Cancelling;
-            _store.Save(task);
-            _cancellation?.Cancel();
-            CoordinationBackgroundWorker.Default.RequestCancel(task.TaskId);
-        }
+        else if (CoordinationBackgroundWorker.Default.RequestCancel(task.TaskId))
+            Status = "Остановка запрошена. Текущая операция Autodesk завершится на безопасной границе.";
         Refresh();
     }
 
-    private void OpenFolder()
+    private void OpenFolder(CoordinationTaskRowVm row = null, bool reports = false)
     {
-        var task = SelectedTask.Task;
+        var task = (row ?? SelectedTask)?.Task;
+        if (task == null) return;
+        if (reports && Directory.Exists(task.LastPublishedReportDirectory))
+        {
+            OpenPath(task.LastPublishedReportDirectory);
+            return;
+        }
         var runDirectory = FindRunDirectory(task);
-        if (runDirectory != null) { OpenPath(runDirectory); return; }
-        var workspace = Path.Combine(task.ReportsRoot, "_Workspace", task.TaskId);
+        if (runDirectory != null)
+        {
+            var reportDirectory = Path.Combine(runDirectory, "Reports");
+            if (!reports) OpenPath(runDirectory);
+            else if (Directory.Exists(reportDirectory)) OpenPath(reportDirectory);
+            else Status = "Для этого прогона файловые отчёты ещё не сформированы.";
+            return;
+        }
+        var workspace = Path.Combine(CoordinationStorage.ServiceRoot(task), "_Workspace", task.TaskId);
         if (Directory.Exists(workspace)) { OpenPath(workspace); return; }
         Status = "Для этой задачи ещё нет сохранённой папки прогона.";
     }
 
-    private void OpenSummary()
+    private void OpenSummary(CoordinationTaskRowVm row = null)
     {
-        var runDirectory = FindRunDirectory(SelectedTask.Task);
+        var task = (row ?? SelectedTask)?.Task;
+        if (task == null) return;
+        var runDirectory = FindRunDirectory(task);
         var summary = runDirectory == null ? "" : Path.Combine(runDirectory, "Summary.html");
+        if (runDirectory != null && task.Reports?.Images == true)
+        {
+            var updated = Path.Combine(runDirectory, "Summary-images.html");
+            if (File.Exists(updated)) summary = updated;
+        }
         if (!string.IsNullOrWhiteSpace(summary) && File.Exists(summary)) { OpenPath(summary); return; }
         Status = "Сводка для выбранной задачи и RunId ещё не создана.";
     }
@@ -274,6 +317,24 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
 
     private static string FindRunDirectory(CoordinationTask task)
     {
+        if (!string.IsNullOrWhiteSpace(task.LastRunId) && Directory.Exists(task.LastReportDirectory))
+        {
+            var markerPath = Path.Combine(task.LastReportDirectory, "run.json");
+            if (File.Exists(markerPath))
+            {
+                try
+                {
+                    var identity = Json.Deserialize<CoordinationRunIdentity>(File.ReadAllText(markerPath));
+                    if (identity?.TaskId == task.TaskId && identity.RunId == task.LastRunId) return task.LastReportDirectory;
+                }
+                catch (Exception ex) { Log.Warn("Cannot read run identity: " + ex.Message); }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(task.LastRunId) && !string.IsNullOrWhiteSpace(task.ReportsRoot))
+        {
+            var serviceRun = Path.Combine(CoordinationStorage.ServiceRoot(task), "Runs", task.TaskId, task.LastRunId);
+            if (File.Exists(Path.Combine(serviceRun, "run.json"))) return serviceRun;
+        }
         var root = Path.Combine(task.ReportsRoot, task.ProjectId);
         if (!Directory.Exists(root)) return null;
         if (!string.IsNullOrWhiteSpace(task.LastRunId))

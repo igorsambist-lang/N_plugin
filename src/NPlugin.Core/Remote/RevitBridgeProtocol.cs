@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,7 +19,10 @@ public sealed class RevitBridgeMessage
     public string JobId { get; set; } = "";
     public string RevitVersion { get; set; } = "";
     public string PluginVersion { get; set; } = "";
+    public bool? NwcExporterAvailable { get; set; }
     public string ActiveDocument { get; set; } = "";
+    public string ModelPath { get; set; } = "";
+    public string[] ViewNames { get; set; } = Array.Empty<string>();
     public ExportJobRequest Request { get; set; }
     public ExportItemResult Item { get; set; }
     public ExportRunResult Result { get; set; }
@@ -72,29 +76,43 @@ public static class RevitBridgeProtocol
     public static async Task WriteAsync(Stream stream, RevitBridgeMessage message, CancellationToken cancellationToken)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(Json.SerializeCompact(message) + "\n");
-        await stream.WriteAsync(bytes, 0, bytes.Length, cancellationToken);
-        await stream.FlushAsync(cancellationToken);
+        await stream.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public static async Task<RevitBridgeMessage> ReadAsync(Stream stream, CancellationToken cancellationToken)
+    private static readonly ConditionalWeakTable<Stream, FrameReader> Readers = new ConditionalWeakTable<Stream, FrameReader>();
+
+    public static Task<RevitBridgeMessage> ReadAsync(Stream stream, CancellationToken cancellationToken)
+        => Readers.GetValue(stream, _ => new FrameReader()).ReadAsync(stream, cancellationToken);
+
+    private sealed class FrameReader
     {
-        using var ms = new MemoryStream();
-        var buffer = new byte[4096];
-        while (true)
+        private readonly byte[] _buffer = new byte[4096];
+        private int _position;
+        private int _available;
+
+        public async Task<RevitBridgeMessage> ReadAsync(Stream stream, CancellationToken cancellationToken)
         {
-            var read = await stream.ReadAsync(buffer, 0, buffer.Length, cancellationToken);
-            if (read == 0)
-                return null;
-
-            for (var i = 0; i < read; i++)
+            using var message = new MemoryStream();
+            while (true)
             {
-                if (buffer[i] == (byte)'\n')
-                    return Json.Deserialize<RevitBridgeMessage>(System.Text.Encoding.UTF8.GetString(ms.ToArray()));
-                ms.WriteByte(buffer[i]);
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_position == _available)
+                {
+                    _available = await stream.ReadAsync(_buffer, 0, _buffer.Length, cancellationToken).ConfigureAwait(false);
+                    _position = 0;
+                    if (_available == 0) return null;
+                }
 
-            if (ms.Length > 16 * 1024 * 1024)
-                throw new InvalidDataException("Bridge message too large.");
+                var newline = Array.IndexOf(_buffer, (byte)'\n', _position, _available - _position);
+                var end = newline < 0 ? _available : newline;
+                message.Write(_buffer, _position, end - _position);
+                _position = newline < 0 ? end : end + 1;
+                if (message.Length > 16 * 1024 * 1024)
+                    throw new InvalidDataException("Bridge message too large.");
+                if (newline >= 0)
+                    return Json.Deserialize<RevitBridgeMessage>(System.Text.Encoding.UTF8.GetString(message.ToArray()));
+            }
         }
     }
 }
@@ -137,10 +155,30 @@ public sealed class RevitBridgeClient
         }
     }
 
-    public async Task<ExportRunResult> ExecuteAsync(
+    public async Task<string[]> ListViewsAsync(string path, CancellationToken token)
+    {
+        using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(10000, token);
+        await RevitBridgeProtocol.WriteAsync(client, new RevitBridgeMessage
+        {
+            Type = "views", ModelPath = path, Token = RevitBridgeProtocol.GetOrCreateToken(),
+        }, token);
+        var reply = await RevitBridgeProtocol.ReadAsync(client, token);
+        if (reply?.Type != "views") throw new InvalidOperationException(reply?.ErrorMessage ?? "Revit не вернул список видов.");
+        return reply.ViewNames;
+    }
+
+    public Task<ExportRunResult> ExecuteAsync(
         ExportJobRequest request,
         Action<ExportItemResult> onProgress,
         CancellationToken cancellationToken = default)
+        => ExecuteAsync(request, onProgress, cancellationToken, TimeSpan.Zero);
+
+    public async Task<ExportRunResult> ExecuteAsync(
+        ExportJobRequest request,
+        Action<ExportItemResult> onProgress,
+        CancellationToken cancellationToken,
+        TimeSpan cancellationGracePeriod)
     {
         using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync(10000, cancellationToken);
@@ -152,17 +190,18 @@ public sealed class RevitBridgeClient
             Request = request,
         }, cancellationToken);
 
-        using var readCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var readCancellation = new CancellationTokenSource();
         using var cancellationRegistration = cancellationToken.Register(() =>
         {
             try
             {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 RevitBridgeProtocol.WriteAsync(client, new RevitBridgeMessage
                 {
                     Type = "cancel",
                     Token = RevitBridgeProtocol.GetOrCreateToken(),
                     JobId = request.JobId,
-                }, CancellationToken.None).GetAwaiter().GetResult();
+                }, deadline.Token).GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -170,7 +209,8 @@ public sealed class RevitBridgeClient
             }
             finally
             {
-                readCancellation.Cancel();
+                if (cancellationGracePeriod <= TimeSpan.Zero) readCancellation.Cancel();
+                else readCancellation.CancelAfter(cancellationGracePeriod);
             }
         });
 
@@ -178,17 +218,22 @@ public sealed class RevitBridgeClient
         {
             var message = await RevitBridgeProtocol.ReadAsync(client, readCancellation.Token);
             if (message == null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 throw new RemoteApiException(ExportErrorCode.RevitUnavailable, "Соединение с Revit закрыто до завершения экспорта.");
+            }
 
             switch (message.Type)
             {
                 case "progress":
-                    if (message.Item != null)
+                    if (message.Item != null && !cancellationToken.IsCancellationRequested)
                         onProgress?.Invoke(message.Item);
                     break;
                 case "result":
+                    cancellationToken.ThrowIfCancellationRequested();
                     return message.Result;
                 case "error":
+                    cancellationToken.ThrowIfCancellationRequested();
                     throw new RemoteApiException(
                         Enum.TryParse<ExportErrorCode>(message.ErrorCode, out var code) ? code : ExportErrorCode.ExportFailed,
                         message.ErrorMessage);
@@ -206,30 +251,22 @@ public sealed class RevitBridgeClient
         if (pong != null)
             return pong;
 
-        if (RevitVersionDetector.IsRevitRunning())
-        {
-            throw new RemoteApiException(ExportErrorCode.RevitBusy,
-                "Revit запущен, но мост плагина ещё не готов или Revit занят стартовым диалогом. Завершите диалоги в Revit и повторите.");
-        }
-
-        if (Process.GetCurrentProcess().SessionId == 0)
+        var alreadyRunning = RevitVersionDetector.IsRevitRunning();
+        if (!alreadyRunning && Process.GetCurrentProcess().SessionId == 0)
         {
             throw new RemoteApiException(ExportErrorCode.RevitUnavailable,
                 "Закрытый Revit нельзя запустить из фоновой сессии без интерактивного входа пользователя.");
         }
 
-        var installDir = RevitVersionDetector.FindRevitInstallPath(revitYear)
-                         ?? RevitVersionDetector.SupportedYears
-                             .Select(RevitVersionDetector.FindRevitInstallPath)
-                             .FirstOrDefault(d => d != null);
-        if (installDir == null)
+        if (!alreadyRunning)
         {
-            throw new RemoteApiException(ExportErrorCode.RevitUnavailable,
-                "На ПК не найдена установленная версия Revit для удалённого экспорта.");
-        }
+            var installDir = RevitVersionDetector.FindRevitInstallPath(revitYear);
+            if (installDir == null)
+                throw new RemoteApiException(ExportErrorCode.RevitUnavailable, $"На ПК не найден Revit {revitYear}.");
 
-        var exe = Path.Combine(installDir, "Revit.exe");
-        Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
+            var exe = Path.Combine(installDir, "Revit.exe");
+            Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized });
+        }
 
         var deadline = DateTime.UtcNow + startupTimeout;
         while (DateTime.UtcNow < deadline)
@@ -242,6 +279,6 @@ public sealed class RevitBridgeClient
         }
 
         throw new RemoteApiException(ExportErrorCode.StartupTimeout,
-            $"Revit не стал доступен за {startupTimeout.TotalSeconds:0} с. Проверьте стартовые диалоги Revit на ПК.");
+            $"Мост Revit {revitYear} не ответил за {startupTimeout.TotalSeconds:0} с. Если Revit ждёт подтверждения загрузки N Plugin, подтвердите доверенную надстройку на ПК и повторите задачу.");
     }
 }

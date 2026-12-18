@@ -14,6 +14,7 @@
             <MenuItem Header="Остановить / отменить" Command="{Binding CancelCommand}" />
             <Separator />
             <MenuItem Header="Открыть сводку прогона" Command="{Binding OpenSummaryCommand}" />
+            <MenuItem Header="Открыть рабочий NWF" Command="{Binding OpenWorkingNwfCommand}" />
             <MenuItem Header="Открыть папку прогона" Command="{Binding OpenFolderCommand}" />
             <MenuItem Header="Открыть журнал прогона" Command="{Binding OpenLogCommand}" />
         </ContextMenu>
@@ -85,11 +86,15 @@
                                     </StackPanel>
                                     <StackPanel Grid.Row="1" Grid.Column="2">
                                         <TextBlock Text="Прогресс" Style="{DynamicResource NPluginMutedText}" />
-                                        <TextBlock Text="{Binding Progress}" />
+                                        <TextBlock Text="{Binding Progress, StringFormat={}{0}%}" />
                                     </StackPanel>
                                     <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0">
                                         <TextBlock Text="Результат" Style="{DynamicResource NPluginMutedText}" />
                                         <TextBlock Text="{Binding Result}" TextWrapping="Wrap" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Открыть отчёты" Command="{Binding DataContext.OpenReportsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Margin="0,0,6,0" />
+                                            <Button Content="Сводка прогона" Command="{Binding DataContext.OpenSummaryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Grid>
                             </Border>

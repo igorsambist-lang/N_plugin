@@ -58,7 +58,9 @@
                                     <DatePicker SelectedDate="{Binding ScheduleDate}" Width="145" Margin="0,0,6,0" />
                                     <TextBox Text="{Binding ScheduleTime}" Width="70" Margin="0,0,12,0" />
                                     <TextBlock Text="Revit" VerticalAlignment="Center" Margin="0,0,5,0" />
-                                    <TextBox Text="{Binding RevitVersion}" Width="70" />
+                                    <ComboBox Text="{Binding RevitVersion, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" Width="92"
+                                              ItemsSource="{Binding DataContext.InstalledRevitYears, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                              ToolTip="Версия Revit для выгрузки этого объекта" />
                                 </StackPanel>
 
                                 <ItemsControl ItemsSource="{Binding Models}">

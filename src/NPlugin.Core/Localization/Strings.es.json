@@ -476,7 +476,7 @@
   "Error_Loading": "Error de carga: ",
   "Error_LoadingSettings": "Error al cargar la configuración: ",
   "Error_NotWorkshared": "El modelo activo no es colaborativo: los worksets no están disponibles. Abra el modelo central.",
-  "Error_NwcNotCreated": "Revit no creó el NWC. Compruebe la instalación de Autodesk Navisworks Exporters.",
+  "Error_NwcNotCreated": "El exportador de Navisworks no creó el archivo NWC. Compruebe el registro de Revit y la ruta de salida.",
   "Error_ParamNotBool": "El parámetro no admite valores booleanos.",
   "Error_ParamNotNumeric": "El parámetro no admite valores numéricos.",
   "Error_PdfNotCreated": "Revit no creó el archivo PDF.",

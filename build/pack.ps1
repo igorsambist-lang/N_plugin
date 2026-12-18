@@ -104,6 +104,7 @@ New-Item -ItemType Directory -Force (Join-Path $bundleDir 'install') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $bundleDir 'dist') | Out-Null
 Copy-Item (Join-Path $root 'install\install.bat') (Join-Path $bundleDir 'install\install.bat') -Force
 Copy-Item (Join-Path $root 'install\install.ps1') (Join-Path $bundleDir 'install\install.ps1') -Force
+Copy-Item (Join-Path $root 'install\install-nwc-exporters.ps1') (Join-Path $bundleDir 'install\install-nwc-exporters.ps1') -Force
 Copy-Item $ServerDir (Join-Path $bundleDir 'dist\server') -Recurse -Force
 Copy-Item $updaterDir (Join-Path $bundleDir 'dist\updater') -Recurse -Force
 Copy-Item $managerDir (Join-Path $bundleDir 'dist\manager') -Recurse -Force

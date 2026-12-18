@@ -35,7 +35,9 @@ public sealed class HeavyWorkQueue
         _mutexName = "Local\\NPlugin.HeavyWorkQueue." + scope.Replace('\\', '_');
     }
 
-    public HeavyWorkItem Enqueue(HeavyWorkItem item)
+    public HeavyWorkItem Enqueue(HeavyWorkItem item) => Enqueue(item, null);
+
+    public HeavyWorkItem Enqueue(HeavyWorkItem item, Action<HeavyWorkItem> onEnqueued)
     {
         if (item == null) throw new ArgumentNullException(nameof(item));
         if (string.IsNullOrWhiteSpace(item.UniqueKey)) throw new InvalidDataException("UniqueKey обязателен для идемпотентного запуска.");
@@ -48,6 +50,7 @@ public sealed class HeavyWorkQueue
             item.State = item.ReadyAtUtc <= DateTime.UtcNow ? "Queued" : "Scheduled";
             jobs.Add(item);
             Save(jobs);
+            onEnqueued?.Invoke(item);
             return item;
         }
     }

@@ -23,8 +23,9 @@ public class NPluginWindow : Window
 
     private bool _chromeBuilt;
     private bool _wrapping;
+    private bool _changingContent;
     private Grid _shell;
-    private Grid _header;
+    private Grid _bodyHost;
     private Border _shellBorder;
     private TextBlock _maximizeGlyph;
     private Button _minimizeButton;
@@ -88,14 +89,30 @@ public class NPluginWindow : Window
     {
         base.OnInitialized(e);
         EnsureTheme();
-        BuildChrome();
+        if (!_changingContent) BuildChrome();
     }
 
     protected override void OnContentChanged(object oldContent, object newContent)
     {
-        base.OnContentChanged(oldContent, newContent);
-        if (_chromeBuilt && !_wrapping && newContent != null && !ReferenceEquals(newContent, _shell))
+        if (_wrapping)
+        {
+            base.OnContentChanged(oldContent, newContent);
+            return;
+        }
+
+        // Assigning Content can initialize a programmatically created window inside WPF's callback.
+        _changingContent = true;
+        try { base.OnContentChanged(oldContent, newContent); }
+        finally { _changingContent = false; }
+
+        if (!_chromeBuilt)
+        {
+            if (IsInitialized) BuildChrome();
+        }
+        else if (!ReferenceEquals(newContent, _shell))
+        {
             WrapContent(newContent as UIElement);
+        }
     }
 
     private void EnsureTheme()
@@ -117,7 +134,7 @@ public class NPluginWindow : Window
         _chromeBuilt = true;
         var body = Content as UIElement;
 
-        _header = BuildHeader();
+        var header = BuildHeader();
         _shellBorder = new Border
         {
             Background = Background,
@@ -129,12 +146,15 @@ public class NPluginWindow : Window
         _shell = new Grid();
         _shell.Children.Add(_shellBorder);
 
-        _wrapping = true;
-        Content = _shell;
-        _wrapping = false;
-
-        if (body != null)
-            WrapContent(body);
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.Children.Add(header);
+        _bodyHost = new Grid();
+        Grid.SetRow(_bodyHost, 1);
+        layout.Children.Add(_bodyHost);
+        _shellBorder.Child = layout;
+        WrapContent(body);
 
         ApplyResizeMode();
         UpdateWindowStateVisuals();
@@ -209,25 +229,16 @@ public class NPluginWindow : Window
 
     private void WrapContent(UIElement body)
     {
-        if (body == null)
-            return;
-
         _wrapping = true;
         try
         {
-            _shellBorder.Child = null;
-            var layout = new Grid();
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            if (!ReferenceEquals(_header.Parent, layout))
-                layout.Children.Add(_header);
-            Grid.SetRow(body, 1);
-            layout.Children.Add(body);
-            _shellBorder.Child = layout;
-
+            // Release the window's logical child before attaching it to the layout.
             if (!ReferenceEquals(Content, _shell))
                 Content = _shell;
+
+            _bodyHost.Children.Clear();
+            if (body != null)
+                _bodyHost.Children.Add(body);
         }
         finally
         {

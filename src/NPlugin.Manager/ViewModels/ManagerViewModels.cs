@@ -213,6 +213,10 @@ public sealed class RevitVersionRowVm : ViewModelBase
 
     public bool CanInstall => !IsDeployed && IsRevitInstalled && !IsBusy;
     public bool CanToggle => IsDeployed && !IsBusy;
+    public bool IsNwcExporterInstalled => NPlugin.Manager.Services.NavisworksDetector.HasExporterPackage(Year);
+    public bool CanInstallNwcExporter => IsRevitInstalled && !IsNwcExporterInstalled;
+    public string NwcExporterText => IsNwcExporterInstalled ? "NWC установлен" :
+        IsRevitInstalled ? "NWC отсутствует" : "NWC —";
 
     public string RevitPresenceText => IsRevitInstalled ? Loc.Get("Manager_RevitFound") : Loc.Get("Manager_RevitNotFound");
 
@@ -272,6 +276,11 @@ public sealed class RevitVersionRowVm : ViewModelBase
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(IsDeployed));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(IsRevitInstalled));
+        OnPropertyChanged(nameof(RevitPresenceText));
+        OnPropertyChanged(nameof(InstallPath));
+        OnPropertyChanged(nameof(NwcExporterText));
+        OnPropertyChanged(nameof(CanInstallNwcExporter));
         OnPropertyChanged(nameof(CanInstall));
         OnPropertyChanged(nameof(CanToggle));
         InstallCommand.RaiseCanExecuteChanged();

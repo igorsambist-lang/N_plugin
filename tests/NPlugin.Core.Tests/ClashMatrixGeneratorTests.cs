@@ -9,6 +9,27 @@ namespace NPlugin.Core.Tests;
 public class ClashMatrixGeneratorTests
 {
     [Fact]
+    public void ExcludedMatrixRow_IsOmittedAndRestoredWithOriginalTests()
+    {
+        var task = TaskWithRows("A", "B", "C");
+        ClashMatrixGenerator.Generate(task);
+        var row = task.Rows[0];
+        var original = task.Tests.Where(test => test.LeftRowId == row.RowId || test.RightRowId == row.RowId).ToList();
+        original[0].ManualName = "Ручное имя";
+        task.ExcludedMatrixRowIds.Add(row.RowId);
+        ClashMatrixGenerator.Generate(task);
+        Assert.Equal(3, task.Rows.Count);
+        Assert.DoesNotContain(task.Tests, test => test.LeftRowId == row.RowId || test.RightRowId == row.RowId);
+        Assert.Equal(original.Count, task.SuppressedMatrixTests.Count);
+        task = NPlugin.Core.Json.Deserialize<CoordinationTask>(NPlugin.Core.Json.Serialize(task));
+        task.ExcludedMatrixRowIds.Remove(row.RowId);
+        ClashMatrixGenerator.Generate(task);
+        Assert.Equal(original.Select(test => test.TestId).OrderBy(id => id), task.Tests.Where(test => test.LeftRowId == row.RowId || test.RightRowId == row.RowId).Select(test => test.TestId).OrderBy(id => id));
+        Assert.Contains(task.Tests, test => test.ManualName == "Ручное имя");
+        Assert.Empty(task.SuppressedMatrixTests);
+    }
+
+    [Fact]
     public void ValidateBeforeRun_RequiresSectionsAndAnUpdatedPlan()
     {
         var task = TaskWithRows("A", "B");
@@ -44,6 +65,34 @@ public class ClashMatrixGeneratorTests
         Assert.Equal(2, separate.Select(side => side.RowId).Distinct().Count());
         var merged = Assert.Single(ClashMatrixGenerator.CreateDefaultRows(models, true));
         Assert.Equal(new[] { "A-1", "A-2" }, merged.MergedModelIds);
+    }
+
+    [Fact]
+    public void RefreshModelSideNames_UpdatesLegacyLabelsAndKeepsTestIdentityAndManualName()
+    {
+        var task = TaskWithRows("A", "B");
+        task.Models = new List<CoordinationModel>
+        {
+            new CoordinationModel { ModelId = "A", DisplayName = "Navisworks", SectionCode = "АР" },
+            new CoordinationModel { ModelId = "B", DisplayName = "Navisworks", SectionCode = "ОВ" },
+        };
+        task.Rows = ClashMatrixGenerator.CreateDefaultRows(task.Models);
+        var tests = ClashMatrixGenerator.Generate(task);
+        var cross = tests.Single(test => test.LeftRowId != test.RightRowId);
+        var frozen = tests.Single(test => test.LeftRowId == "model:A" && test.Kind == ClashKind.Hard && test != cross);
+        var identities = tests.Select(test => test.TestId).ToArray();
+        cross.ManualName = "Согласованное имя";
+        frozen.State = ClashPlanState.Frozen;
+
+        task.Models[0].DisplayName = "Donskaya_PD_AR";
+        task.Models[1].DisplayName = "Донская_ВО_ОВиК_R26";
+        ClashMatrixGenerator.RefreshModelSideNames(task, ClashMatrixGenerator.CreateDefaultRows(task.Models));
+
+        Assert.Equal(identities, task.Tests.Select(test => test.TestId));
+        Assert.Equal("Donskaya_PD_AR", task.Rows.Single(row => row.ModelId == "A").DisplayName);
+        Assert.Equal("Donskaya_PD_AR_Donskaya_PD_AR", frozen.DisplayName);
+        Assert.Equal(ClashPlanState.Frozen, frozen.State);
+        Assert.Equal("Согласованное имя", cross.DisplayName);
     }
 
     [Fact]
@@ -83,6 +132,26 @@ public class ClashMatrixGeneratorTests
         }, tests.Select(test => test.DisplayName));
         Assert.Equal(3, tests.Count(test => test.Kind == ClashKind.Duplicates));
         Assert.Equal(6, tests.Count(test => test.Kind == ClashKind.Hard));
+    }
+
+    [Fact]
+    public void ApplyNames_UsesSectionsWhenEnabledAndKeepsManualNames()
+    {
+        var task = TaskWithRows("Architecture", "Ventilation");
+        task.Rows[0].SectionCode = "АР";
+        task.Rows[1].SectionCode = "ОВ";
+        var tests = ClashMatrixGenerator.Generate(task);
+        var crossing = tests.Single(test => test.LeftRowId != test.RightRowId);
+        var id = crossing.TestId;
+        task.NameSettings.UseSectionNames = true;
+        var manual = tests.First(test => test.LeftRowId == test.RightRowId);
+        manual.ManualName = "Ручная проверка";
+
+        ClashMatrixGenerator.ApplyNames(tests, task.NameSettings);
+
+        Assert.Equal("АР_ОВ", crossing.DisplayName);
+        Assert.Equal(id, crossing.TestId);
+        Assert.Equal("Ручная проверка", manual.DisplayName);
     }
 
     [Fact]

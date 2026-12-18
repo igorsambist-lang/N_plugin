@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using NPlugin.Core;
 using NPlugin.Core.Coordination;
+using NPlugin.Manager.Services;
 using NPlugin.UI.Infrastructure;
 
 namespace NPlugin.Manager.ViewModels;
@@ -17,17 +18,81 @@ public sealed class GroupingTestVm : ViewModelBase
     public bool Selected { get => _selected; set => SetProperty(ref _selected, value); }
 }
 
+public sealed class GroupingCriterionVm : ViewModelBase
+{
+    public GroupingCriterion Model { get; }
+
+    public GroupingCriterionVm(GroupingCriterion model) => Model = model;
+
+    public GroupingCriterionKind Kind
+    {
+        get => Model.Kind;
+        set
+        {
+            if (Model.Kind == value) return;
+            Model.Kind = value;
+            if (UsesLayer && Model.LayerLevel <= 0) Model.LayerLevel = 1;
+            if (!UsesParameter) Model.StablePropertyId = "";
+            OnPropertyChanged(nameof(ParameterOptionId));
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(UsesParameter));
+            OnPropertyChanged(nameof(UsesLayer));
+            OnPropertyChanged(nameof(Model));
+            OnPropertyChanged(nameof(AutomaticCriterion));
+            OnPropertyChanged(nameof(CriterionHint));
+        }
+    }
+
+    public bool UsesParameter => Kind == GroupingCriterionKind.Property || Kind == GroupingCriterionKind.CategoryAndProperties;
+    public bool UsesLayer => Kind == GroupingCriterionKind.Layer;
+    public bool AutomaticCriterion => !UsesParameter && !UsesLayer;
+    public string CriterionHint => Kind switch
+    {
+        GroupingCriterionKind.Level => "Уровень объекта из NWC",
+        GroupingCriterionKind.GridIntersection => "Свойство «Пересечение осей» из NWC, если оно выгружено",
+        GroupingCriterionKind.Category => "Категория объекта из NWC",
+        GroupingCriterionKind.Model => "Модель объекта",
+        GroupingCriterionKind.Section => "Раздел со шага «Версия и модели»",
+        _ => "Значение берётся из модели или результата проверки",
+    };
+    public IEnumerable<int> LayerLevels => Enumerable.Range(1, 8);
+
+    public string ParameterOptionId
+    {
+        get => string.IsNullOrWhiteSpace(Model.StablePropertyId) && Kind == GroupingCriterionKind.CategoryAndProperties
+            ? "none" : Model.StablePropertyId;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var property = value == "none" ? "" : value;
+            if (Model.StablePropertyId == property) return;
+            Model.StablePropertyId = property;
+            OnPropertyChanged(nameof(Model));
+        }
+    }
+}
+
 public sealed class CoordinationGroupingViewModel : ViewModelBase
 {
     private readonly CoordinationTask _task;
-    private string _previewText = "Предпросмотр использует последний сохранённый прогон этой задачи.";
+    private string _previewText;
 
-    public ObservableCollection<GroupingCriterion> Criteria { get; } = new ObservableCollection<GroupingCriterion>();
+    public ObservableCollection<GroupingCriterionVm> Criteria { get; } = new ObservableCollection<GroupingCriterionVm>();
+    public ObservableCollection<CoordinationParameterOption> ParameterOptions { get; } = new ObservableCollection<CoordinationParameterOption>();
     public ObservableCollection<GroupingTestVm> Tests { get; } = new ObservableCollection<GroupingTestVm>();
-    public Array Kinds => Enum.GetValues(typeof(GroupingCriterionKind));
+    public Dictionary<GroupingCriterionKind, string> Kinds { get; } = new Dictionary<GroupingCriterionKind, string>
+    {
+        [GroupingCriterionKind.Layer] = "Слой", [GroupingCriterionKind.CategoryAndProperties] = "Категория и свойства",
+        [GroupingCriterionKind.Level] = "Уровень", [GroupingCriterionKind.GridIntersection] = "Пересечение осей",
+        [GroupingCriterionKind.Model] = "Модель", [GroupingCriterionKind.Section] = "Раздел",
+        [GroupingCriterionKind.Zone] = "Зона", [GroupingCriterionKind.System] = "Система",
+        [GroupingCriterionKind.Category] = "Категория", [GroupingCriterionKind.Property] = "Свойство",
+        [GroupingCriterionKind.Responsible] = "Ответственный", [GroupingCriterionKind.CommonElement] = "Общий элемент",
+        [GroupingCriterionKind.Distance] = "Расстояние",
+    };
     public string PreviewText { get => _previewText; private set => SetProperty(ref _previewText, value); }
 
-    public bool Enabled { get => _task.GroupingEnabled; set { _task.GroupingEnabled = value; OnPropertyChanged(); } }
+    public bool Enabled { get => _task.GroupingEnabled; set { if (_task.GroupingEnabled == value) return; _task.GroupingEnabled = value; OnPropertyChanged(); ShowConfigurationPreview(); } }
     public bool PriorityA { get => _task.Grouping.PrioritySide == GroupingPrioritySide.SelectionA; set { if (value) _task.Grouping.PrioritySide = GroupingPrioritySide.SelectionA; OnPropertyChanged(); OnPropertyChanged(nameof(PriorityB)); } }
     public bool PriorityB { get => _task.Grouping.PrioritySide == GroupingPrioritySide.SelectionB; set { if (value) _task.Grouping.PrioritySide = GroupingPrioritySide.SelectionB; OnPropertyChanged(); OnPropertyChanged(nameof(PriorityA)); } }
     public bool IncludeRunDate { get => _task.Grouping.IncludeRunDateInName; set { _task.Grouping.IncludeRunDateInName = value; OnPropertyChanged(); } }
@@ -45,15 +110,24 @@ public sealed class CoordinationGroupingViewModel : ViewModelBase
     public RelayCommand AddCriterionCommand { get; }
     public RelayCommand RemoveCriterionCommand { get; }
     public RelayCommand PreviewCommand { get; }
+    public RelayCommand SelectAllCommand { get; }
 
     public CoordinationGroupingViewModel(CoordinationTask task)
     {
         _task = task;
-        foreach (var criterion in task.Grouping.Criteria ?? new List<GroupingCriterion>()) Criteria.Add(criterion);
+        foreach (var criterion in task.Grouping.Criteria ?? new List<GroupingCriterion>()) RegisterCriterion(criterion);
+        SetSharedParameters(task.SharedParameters);
         if (string.IsNullOrWhiteSpace(task.Grouping.RunDateText)) task.Grouping.RunDateText = DateTime.Now.ToString("yyyy-MM-dd");
-        AddCriterionCommand = new RelayCommand(_ => AddCriterion());
-        RemoveCriterionCommand = new RelayCommand(parameter => RemoveCriterion(parameter as GroupingCriterion));
+        AddCriterionCommand = new RelayCommand(_ => { AddCriterion(); Enabled = true; });
+        RemoveCriterionCommand = new RelayCommand(parameter => RemoveCriterion(parameter as GroupingCriterionVm));
         PreviewCommand = new RelayCommand(_ => Preview());
+        SelectAllCommand = new RelayCommand(_ =>
+        {
+            foreach (var test in Tests) test.Selected = true;
+            Enabled = true;
+            ShowConfigurationPreview();
+        });
+        if (Criteria.Count == 0) AddCriterion();
         RefreshTests();
     }
 
@@ -62,32 +136,82 @@ public sealed class CoordinationGroupingViewModel : ViewModelBase
         var selected = new HashSet<string>(_task.Grouping.TestIds ?? new List<string>(), StringComparer.Ordinal);
         Tests.Clear();
         foreach (var test in _task.Tests.Where(test => test.State != ClashPlanState.Excluded))
-            Tests.Add(new GroupingTestVm { TestId = test.TestId, Name = test.DisplayName, Selected = selected.Count == 0 || selected.Contains(test.TestId) });
+        {
+            var item = new GroupingTestVm { TestId = test.TestId, Name = test.DisplayName, Selected = selected.Count == 0 || selected.Contains(test.TestId) };
+            item.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(GroupingTestVm.Selected)) Enabled = true;
+            };
+            Tests.Add(item);
+        }
+        ShowConfigurationPreview();
+    }
+
+    private void ShowConfigurationPreview()
+    {
+        var criteria = Criteria.Select(item =>
+        {
+            var label = Kinds.TryGetValue(item.Kind, out var translated) ? translated : item.Kind.ToString();
+            var option = ParameterOptions.FirstOrDefault(entry => entry.Id == item.Model.StablePropertyId);
+            return item.UsesParameter && option != null ? label + " · " + option.Label : label;
+        }).ToList();
+        var selected = Tests.Where(item => item.Selected).ToList();
+        var nameParts = new List<string>();
+        nameParts.AddRange(criteria.Select(label => "[" + label + "]"));
+        if (IncludeRunDate && !string.IsNullOrWhiteSpace(RunDateText)) nameParts.Add(RunDateText);
+        if (!string.IsNullOrWhiteSpace(CustomLabel)) nameParts.Add(CustomLabel);
+        var lines = new List<string>
+        {
+            Enabled ? "Группировка включена" : "Группировка выключена и при запуске не выполняется",
+            "Сторона " + (PriorityA ? "А" : "Б"),
+            criteria.Count == 0 ? "Критерии не заданы" : string.Join(" → ", criteria),
+            "Шаблон имени  " + string.Join("_", nameParts),
+            selected.Count == 0 ? "Выбранных проверок нет" : "Выбрано проверок  " + selected.Count,
+        };
+        lines.AddRange(selected.Select(item => "• " + item.Name));
+        lines.Add("Число и состав групп появятся после расчёта коллизий.");
+        PreviewText = string.Join(Environment.NewLine, lines);
     }
 
     public void Save()
     {
         if (Criteria.Count == 0) AddCriterion();
-        foreach (var criterion in Criteria)
+        foreach (var item in Criteria)
         {
-            if (string.IsNullOrWhiteSpace(criterion.CriterionId)) criterion.CriterionId = Guid.NewGuid().ToString("N");
+            if (string.IsNullOrWhiteSpace(item.Model.CriterionId)) item.Model.CriterionId = Guid.NewGuid().ToString("N");
         }
-        _task.Grouping.Criteria = Criteria.ToList();
+        _task.Grouping.Criteria = Criteria.Select(item => item.Model).ToList();
         _task.Grouping.TestIds = Tests.Where(test => test.Selected).Select(test => test.TestId).ToList();
         _task.GroupingEnabled = Enabled;
     }
 
+    public void SetSharedParameters(IEnumerable<SharedParameterDefinition> definitions)
+    {
+        ParameterOptions.Clear();
+        ParameterOptions.Add(new CoordinationParameterOption { Id = "none", Label = "Без дополнительного свойства" });
+        foreach (var option in CoordinationParameterOption.Create(definitions)) ParameterOptions.Add(option);
+    }
+
     private void AddCriterion()
     {
-        Criteria.Add(new GroupingCriterion
+        RegisterCriterion(new GroupingCriterion
         {
-            CriterionId = Guid.NewGuid().ToString("N"),
             Kind = Criteria.Count == 0 ? GroupingCriterionKind.CategoryAndProperties : GroupingCriterionKind.Level,
-            StablePropertyId = "",
         });
     }
 
-    private void RemoveCriterion(GroupingCriterion criterion)
+    private void RegisterCriterion(GroupingCriterion criterion)
+    {
+        var item = new GroupingCriterionVm(criterion);
+        item.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(GroupingCriterionVm.Kind) || args.PropertyName == nameof(GroupingCriterionVm.Model))
+                Enabled = true;
+        };
+        Criteria.Add(item);
+    }
+
+    private void RemoveCriterion(GroupingCriterionVm criterion)
     {
         if (criterion != null) Criteria.Remove(criterion);
     }
@@ -95,17 +219,16 @@ public sealed class CoordinationGroupingViewModel : ViewModelBase
     private void Preview()
     {
         Save();
-        if (!Directory.Exists(_task.ReportsRoot))
+        if (string.IsNullOrWhiteSpace(_task.ReportsRoot))
         {
-            PreviewText = "Сохранённых прогонов пока нет. Будут созданы группы по выбранным критериям; результаты без ключа попадут в Other при включённом флаге.";
+            ShowConfigurationPreview();
             return;
         }
-        var runs = new RunHistoryStore(_task.ReportsRoot).RebuildIndex(_task.ProjectId)
-            .Where(run => run.TaskId == _task.TaskId).OrderByDescending(run => run.StartedAtUtc).ToList();
+        var runs = CoordinationStorage.ReadHistory(_task);
         var latest = runs.FirstOrDefault();
         if (latest == null)
         {
-            PreviewText = "Для этой задачи ещё нет результатов. Предпросмотр станет доступен после первого расчёта.";
+            ShowConfigurationPreview();
             return;
         }
         var previousCriteria = latest.GroupingCriteria ?? new List<GroupingCriterion>();

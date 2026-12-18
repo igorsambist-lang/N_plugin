@@ -142,7 +142,13 @@ public sealed class RemoteExportWorker : IDisposable
             _queue.SetState(job.JobId, RemoteJobState.StartingRevit);
             Changed?.Invoke();
 
-            await _bridge.EnsureRevitReadyAsync(template?.RevitVersion ?? "", TimeSpan.FromSeconds(120), cancellationToken);
+            var year = template?.RevitVersion;
+            if (string.IsNullOrWhiteSpace(year))
+                throw new RemoteApiException(ExportErrorCode.RevitUnavailable, "Укажите версию Revit в шаблоне удалённого экспорта.");
+            var ready = await _bridge.EnsureRevitReadyAsync(year, TimeSpan.FromMinutes(5), cancellationToken);
+            if (ready.RevitVersion != year)
+                throw new RemoteApiException(ExportErrorCode.RevitBusy,
+                    $"Открыт Revit {ready.RevitVersion}, а заданию требуется Revit {year}.");
 
             _queue.SetState(job.JobId, RemoteJobState.Running);
             Changed?.Invoke();

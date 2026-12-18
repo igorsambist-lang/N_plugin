@@ -26,6 +26,27 @@ public class ExportFileTests : IDisposable
     }
 
     [Theory]
+    [InlineData(".nwc")]
+    [InlineData(".ifc")]
+    public void Write_UsesShortLocalStageForDeepDestination(string extension)
+    {
+        var directory = _directory.FullName;
+        while (directory.Length < 205)
+            directory = Path.Combine(directory, "nested-export-folder");
+
+        ExportFile.Write(directory, "Model", extension, stage =>
+        {
+            Assert.True(Path.Combine(stage, "Model" + extension).Length < 260);
+            Assert.False(stage.StartsWith(directory, StringComparison.OrdinalIgnoreCase));
+            File.WriteAllText(Path.Combine(stage, "Model" + extension), "export");
+            return true;
+        }, "Export failed");
+
+        Assert.Equal("export", File.ReadAllText(Path.Combine(directory, "Model" + extension)));
+        Assert.Single(Directory.GetFiles(directory));
+    }
+
+    [Theory]
     [InlineData("exception")]
     [InlineData("false")]
     [InlineData("missing")]

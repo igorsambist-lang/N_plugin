@@ -9,6 +9,21 @@ namespace NPlugin.Core.Tests;
 public class NwcAnalysisAndExclusionTests
 {
     [Fact]
+    public void SharedParameter_UsesGuidThenConfirmedPathAndRejectsAmbiguousName()
+    {
+        var guid = Guid.NewGuid().ToString("D");
+        var instance = new NwcPropertyValue { CategoryStableId = "Element", PropertyStableId = "A", PropertyDisplayName = "Код", Value = "001" };
+        var type = new NwcPropertyValue { CategoryStableId = "Type", PropertyStableId = "B", PropertyDisplayName = "Код", Value = "1" };
+        var properties = new List<NwcPropertyValue> { instance, type };
+        Assert.Empty(NwcSharedParameterResolver.Resolve(properties, guid, "", "Код"));
+        Assert.Same(instance, Assert.Single(NwcSharedParameterResolver.Resolve(properties, guid, "Element|A", "Код")));
+        type.ParameterGuid = guid;
+        Assert.Same(type, Assert.Single(NwcSharedParameterResolver.Resolve(properties, guid, "Element|A", "Код")));
+        type.ParameterGuid = Guid.NewGuid().ToString("D");
+        Assert.Same(instance, Assert.Single(NwcSharedParameterResolver.Resolve(properties, guid, "", "Код")));
+    }
+
+    [Fact]
     public void SharedParameters_DuplicateNamesRemainSeparateByGuid()
     {
         var first = Guid.NewGuid();
@@ -52,6 +67,33 @@ public class NwcAnalysisAndExclusionTests
     }
 
     [Fact]
+    public void Exclusion_DnPresetUsesRussianNominalDiameterAndPrefersExactDn()
+    {
+        var element = new NwcElementRecord
+        {
+            Properties = new List<NwcPropertyValue>
+            {
+                new NwcPropertyValue { CategoryStableId = "LcRevitData_Element", PropertyDisplayName = "Ду", Value = "0.015", ValueKind = "DoubleLength" },
+                new NwcPropertyValue { CategoryStableId = "LcRevitData_Element", PropertyDisplayName = "Диаметр", Value = "0.020", ValueKind = "DoubleLength" },
+            },
+        };
+        var rule = new ExclusionNode
+        {
+            Condition = new ExclusionCondition
+            {
+                CategoryStableId = "LcRevitData", PropertyStableId = "DN", Operator = ExclusionOperator.LessThan,
+                Unit = LengthUnit.Millimeters, Value = "25",
+            },
+        };
+        Assert.True(ExclusionEvaluator.Matches(element, rule));
+        element.Properties.Add(new NwcPropertyValue { CategoryStableId = "LcRevitData", PropertyStableId = "DN", Value = "25" });
+        Assert.False(ExclusionEvaluator.Matches(element, rule));
+        element.Properties.RemoveAt(2);
+        element.Properties.RemoveAt(0);
+        Assert.False(ExclusionEvaluator.Matches(element, rule));
+    }
+
+    [Fact]
     public void Exclusion_DnLessThan25DoesNotMatch25OrMissingProperty()
     {
         var rule = new ExclusionRule
@@ -75,14 +117,15 @@ public class NwcAnalysisAndExclusionTests
             Element("dn-guid", "25"),
             Element("dn-guid", "0.024 m"),
             Element("dn-guid", "0.025 m"),
+            Element("dn-guid", "0.024999999999999998 m"),
             new NwcElementRecord { StableElementKey = "missing" },
         };
 
         var preview = ExclusionEvaluator.Preview(elements, new[] { rule });
 
-        Assert.Equal(5, preview.Total);
+        Assert.Equal(6, preview.Total);
         Assert.Equal(2, preview.Excluded);
-        Assert.Equal(3, preview.Remaining);
+        Assert.Equal(4, preview.Remaining);
         Assert.Equal(new[] { elements[0].StableElementKey, elements[2].StableElementKey }, preview.SampleElementIds);
     }
 

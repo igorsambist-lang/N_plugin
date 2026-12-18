@@ -43,7 +43,7 @@ public sealed class CoordinationBackgroundWorker : IDisposable
         lock (_cancellationGate)
         {
             if (_activeTaskId != taskId || _activeRunCancellation == null) return false;
-            _activeRunCancellation.Cancel();
+            _ = _activeRunCancellation.CancelAsync();
             return true;
         }
     }
@@ -77,7 +77,7 @@ public sealed class CoordinationBackgroundWorker : IDisposable
             _queue.Complete(item.JobId, owner, "Failed");
             return;
         }
-        if (task.Schedule.Mode != "Now" && item.ReadyAtUtc < _startedUtc && !CoordinationScheduleCalculator.ShouldRunMissed(task.Schedule, item.ReadyAtUtc, _startedUtc))
+        if (!item.UniqueKey.Contains(":manual:", StringComparison.Ordinal) && task.Schedule.Mode != "Now" && item.ReadyAtUtc < _startedUtc && !CoordinationScheduleCalculator.ShouldRunMissed(task.Schedule, item.ReadyAtUtc, _startedUtc))
         {
             task.State = CoordinationTaskState.Scheduled;
             task.ResultSummary = "Запуск пропущен: ПК или агент был выключен. Политика: пропускать.";
@@ -104,8 +104,15 @@ public sealed class CoordinationBackgroundWorker : IDisposable
         {
             _queue.Complete(item.JobId, owner, _cts.IsCancellationRequested ? "Interrupted" : "Canceled");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            if (task.State != CoordinationTaskState.Failed)
+            {
+                task.State = CoordinationTaskState.Failed;
+                task.LastError = ex.Message;
+                task.FinishedAtUtc = DateTime.UtcNow;
+                _store.Save(task);
+            }
             _queue.Complete(item.JobId, owner, "Failed");
         }
         finally
@@ -115,7 +122,8 @@ public sealed class CoordinationBackgroundWorker : IDisposable
                 _activeTaskId = null;
                 _activeRunCancellation = null;
             }
-            EnqueueNextRun(task);
+            if (!item.UniqueKey.Contains(":manual:", StringComparison.Ordinal))
+                EnqueueNextRun(task);
             Changed?.Invoke();
         }
     }

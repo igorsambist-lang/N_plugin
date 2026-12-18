@@ -5,6 +5,25 @@
                   xmlns:views="clr-namespace:NPlugin.Manager.Views"
                   Title="N Plugin · Поиск коллизий через Navisworks" Width="1220" Height="800" MinWidth="1000" MinHeight="680"
                   WindowStartupLocation="CenterScreen" Closing="OnClosing">
+    <ui:NPluginWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="WizardVisibility" />
+        <Style x:Key="MatrixDataText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsExcludedFromMatrix}" Value="True">
+                    <Setter Property="TextDecorations" Value="Strikethrough" />
+                    <Setter Property="Foreground" Value="{StaticResource NPluginTextMutedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CoordinationDetails" TargetType="Expander">
+            <Setter Property="Foreground" Value="{StaticResource NPluginTextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="IsExpanded" Value="False" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+    </ui:NPluginWindow.Resources>
     <Grid Margin="16,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -12,19 +31,46 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,10">
+        <DockPanel Margin="0,0,0,10" IsEnabled="{Binding CanEdit}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Загрузить ФОП…" Click="LoadFopClick" Margin="0,0,6,0"
+                        ToolTip="Общие параметры для матрицы, исключений и группировки" />
                 <Button Content="Настройки экспорта" Click="ExportOptionsClick" Margin="0,0,6,0" />
                 <Button Content="Сохранить черновик" Command="{Binding SaveCommand}" />
             </StackPanel>
             <StackPanel>
                 <TextBlock Text="Поиск коллизий через Navisworks Manage" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock Text="Объект и экспорт → Версия и модели → Состав матрицы → Матрица → Проверки → Исключения → Группировка → Отчёты и файлы → Расписание и запуск"
-                           Style="{StaticResource NPluginMutedText}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                <TextBlock Text="{Binding SharedParameterSummary}" Style="{StaticResource NPluginHintText}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DockPanel>
 
         <TabControl x:Name="Steps" Grid.Row="1" SelectionChanged="StepChanged">
+            <TabControl.Template>
+                <ControlTemplate TargetType="TabControl">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Background="{StaticResource NPluginSegmentBgBrush}" CornerRadius="11" Padding="3" Margin="0,0,0,10">
+                            <UniformGrid Rows="1" IsItemsHost="True" />
+                        </Border>
+                        <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent" />
+                    </Grid>
+                </ControlTemplate>
+            </TabControl.Template>
+            <TabControl.ItemContainerStyle>
+                <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+                    <Setter Property="Padding" Value="5,7" />
+                    <Setter Property="HeaderTemplate">
+                        <Setter.Value>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center" />
+                            </DataTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </TabControl.ItemContainerStyle>
             <TabItem Header="1 · Объект и экспорт">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="12">
                     <GroupBox Header="Объект и существующий шаблон «Экспорт моделей»">
@@ -41,7 +87,7 @@
                                 <Button Content="Модели объекта…" Command="{Binding EditTemplateCommand}" Margin="0,0,6,6" />
                                 <Button Content="Удалить объект" Command="{Binding DeleteTemplateCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,6,6" />
                             </WrapPanel>
-                            <CheckBox Content="Версия шаблона проверена и утверждена явно" IsChecked="{Binding ApproveVersion}" Margin="0,4" />
+                            <TextBlock Text="{Binding SelectedTemplate.Version, StringFormat=Версия шаблона: {0}}" Style="{StaticResource NPluginHintText}" Margin="0,4" />
                             <TextBlock Text="Создание и редактирование выполняется тем же редактором, что и для «Экспорт моделей». Локальная задача не изменяет исходный шаблон."
                                        Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,8,0,0" />
                         </StackPanel>
@@ -84,31 +130,42 @@
                                                 <Grid Margin="0,0,0,6">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                     <TextBlock Text="Исходный RVT" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                    <TextBox Grid.Column="1" Text="{Binding SourcePath, UpdateSourceTrigger=PropertyChanged}" />
+                                                    <TextBox Grid.Column="1" Text="{Binding SourcePath, Mode=OneWay}" IsReadOnly="True"
+                                                             ToolTip="Источник берётся из шаблона экспорта на шаге 1." />
                                                 </Grid>
                                                 <Grid Margin="0,0,0,6">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                     <TextBlock Text="Раздел" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                    <TextBox Grid.Column="1" Text="{Binding SectionCode, UpdateSourceTrigger=PropertyChanged}"
-                                                             ToolTip="Укажите код раздела, например АР, КР или ОВ. Поле обязательно для выбранной модели." />
+                                                    <ComboBox Grid.Column="1" ItemsSource="{Binding DataContext.SectionCodes, RelativeSource={RelativeSource AncestorType=TabControl}}"
+                                                              Text="{Binding SectionCode, UpdateSourceTrigger=PropertyChanged}" IsEditable="True"
+                                                              IsTextSearchEnabled="False" ToolTip="Выберите раздел или введите свой код. Раздел обязателен для выбранной модели." />
                                                 </Grid>
-                                                <Grid Margin="0,0,0,6">
+                                                <Grid Margin="0,0,0,6"
+                                                      Visibility="{Binding DataContext.FreshExport, RelativeSource={RelativeSource AncestorType=TabControl}, Converter={StaticResource WizardVisibility}}">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                     <TextBlock Text="3D-вид" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                    <TextBox Grid.Column="1" Text="{Binding ViewName, UpdateSourceTrigger=PropertyChanged}" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" ToolTip="Представление берётся из шаблона. Выберите нужный вид флажком в списке моделей.">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource NPluginHintText}">
+                                                                <Setter Property="Text" Value="{Binding ViewName}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ViewName}" Value=""><Setter Property="Text" Value="По настройкам шаблона" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding ViewName}" Value="{x:Null}"><Setter Property="Text" Value="По настройкам шаблона" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                 </Grid>
-                                                <Grid Margin="0,0,0,6">
+                                                <Grid Margin="0,0,0,6"
+                                                      Visibility="{Binding DataContext.UseVerifiedNwcSet, RelativeSource={RelativeSource AncestorType=TabControl}, Converter={StaticResource WizardVisibility}}">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                                     <TextBlock Text="Проверенный NWC" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                    <TextBox Grid.Column="1" Text="{Binding NwcPath, UpdateSourceTrigger=PropertyChanged}" />
-                                                    <Button Grid.Column="2" Content="…" Click="BrowseNwcClick" Margin="8,0,0,0" />
+                                                    <TextBox Grid.Column="1" Text="{Binding NwcPath, Mode=OneWay}" IsReadOnly="True" />
+                                                    <Button Grid.Column="2" Content="Выбрать…" Click="BrowseNwcClick" Margin="8,0,0,0" />
                                                 </Grid>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                    <TextBlock Text="SHA-256" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                    <TextBox Grid.Column="1" Text="{Binding NwcSha256}" IsReadOnly="True" />
-                                                </Grid>
-                                                <TextBlock Text="{Binding FreshnessUnknown, StringFormat=Актуальность источника неизвестна: {0}}" Style="{StaticResource NPluginHintText}" Margin="130,6,0,0" />
+                                                <TextBlock Text="После выбора файлов проверьте комплект. SHA-256 будет рассчитан автоматически."
+                                                           Visibility="{Binding DataContext.UseVerifiedNwcSet, RelativeSource={RelativeSource AncestorType=TabControl}, Converter={StaticResource WizardVisibility}}"
+                                                           Style="{StaticResource NPluginHintText}" Margin="130,6,0,0" />
                                             </StackPanel>
                                         </Border>
                                     </Expander>
@@ -118,8 +175,8 @@
                         </ScrollViewer>
                     </Expander>
                     <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button Content="NWC для выбранной модели…" Click="BrowseNwcClick" Margin="0,0,6,0" />
-                        <Button Content="Проверить комплект и SHA-256" Command="{Binding VerifyNwcCommand}" Margin="0,0,12,0" />
+                        <Button Content="Проверить комплект" Command="{Binding VerifyNwcCommand}"
+                                Visibility="{Binding UseVerifiedNwcSet, Converter={StaticResource WizardVisibility}}" Margin="0,0,12,0" />
                         <CheckBox Content="Частичный режим: пропускать зависимые пары" IsChecked="{Binding AllowPartialRun}" />
                         <TextBlock Text="Заполните «Раздел» в карточках выбранных моделей, если он не распознан." Margin="12,0,0,0"
                                    Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
@@ -127,54 +184,72 @@
                 </Grid>
             </TabItem>
 
-            <TabItem Header="3 · Состав матрицы">
+            <TabItem Header="3 · Данные для матрицы">
                 <Grid Margin="12">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10" IsEnabled="{Binding CanEdit}">
                         <ComboBox ItemsSource="{Binding MatrixModes}" SelectedItem="{Binding SelectedMatrixMode}" MinWidth="260" Margin="0,0,12,0" />
                         <CheckBox Content="Объединять модели по коду раздела" IsChecked="{Binding MergeSections}" Margin="0,0,12,0" />
                         <Button Content="Сформировать строки" Command="{Binding CreateRowsCommand}" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Margin="0,0,0,10">
-                        <Button Content="Определить автоматически · экспорт/анализ NWC" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding IsDetailedMatrix}" HorizontalAlignment="Left" />
-                        <TextBlock Text="{Binding MatrixWorkflowHint}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <WrapPanel IsEnabled="{Binding CanEdit}">
+                            <ComboBox ItemsSource="{Binding SharedParameters}" SelectedItem="{Binding SelectedParameter}" DisplayMemberPath="Name" IsEnabled="{Binding IsParameterMatrix}" IsEditable="True" IsTextSearchEnabled="True" TextSearch.TextPath="Name" Width="300" Margin="0,0,6,4" />
+                            <ComboBox ItemsSource="{Binding AnalyzedProperties}" Text="{Binding ParameterPropertyId, UpdateSourceTrigger=PropertyChanged}" IsEditable="True"
+                                      IsEnabled="{Binding IsParameterMatrix}" ToolTip="Свойство NWC, соответствующее параметру ФОП. Можно выбрать или указать ID категории|ID свойства." Width="270" Margin="0,0,6,4" />
+                            <Button Content="Подготовить и проанализировать NWC" Command="{Binding AnalyzeCommand}" IsEnabled="{Binding IsDetailedMatrix}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                        <Border Visibility="{Binding IsBusy, Converter={StaticResource WizardVisibility}}" Background="{StaticResource NPluginCardBgBrush}" Padding="10" CornerRadius="8" Margin="0,4,0,6">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Остановить" Command="{Binding CancelCommand}" Margin="12,0,0,0" ToolTip="Остановить на безопасной границе" />
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding AnalysisProgress, StringFormat={}{0}%}" FontWeight="SemiBold" Margin="10,0,0,0" />
+                                        <TextBlock Text="{Binding AnalysisProgressText}" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding AnalysisProgress, Mode=OneWay}" Height="12" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <TextBlock Text="{Binding SharedParameterSummary}" Style="{StaticResource NPluginHintText}" Margin="0,4,0,0" /><TextBlock Text="{Binding MatrixWorkflowHint}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,6,0,0" />
                     </StackPanel>
-                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
-                        <ItemsControl ItemsSource="{Binding Rows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Expander BorderBrush="#FFDDE3EA" BorderThickness="1" Background="White" Margin="0,0,0,5" Padding="4">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" MinWidth="200" Margin="0,0,12,0" />
-                                                <TextBlock Text="{Binding LocalizedCategoryName}" Margin="0,0,12,0" />
-                                                <TextBlock Text="{Binding ParameterValue}" Foreground="#FF667085" />
-                                            </StackPanel>
-                                        </Expander.Header>
-                                        <Grid Margin="10,6">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                            <TextBlock Text="Название строки" VerticalAlignment="Center" />
-                                            <TextBox Grid.Column="1" Text="{Binding DisplayName}" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="1" Text="ID категории NWC" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StableCategoryId}" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="2" Text="GUID параметра" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ParameterGuid}" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="3" Text="Значение" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ParameterValue}" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="4" Text="Состав объединения" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding MergedModelIds.Count, Mode=OneWay, StringFormat=Моделей: {0}}" IsReadOnly="True" />
-                                        </Grid>
-                                    </Expander>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                    <GroupBox Grid.Row="3" Header="Реальный состав NWC · листовые объекты">
-                        <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                            <TextBlock Text="{Binding AnalysisSummary}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,0,0,6" />
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <DataGrid x:Name="MatrixDataGrid" Grid.Row="2" ItemsSource="{Binding Rows}" IsEnabled="{Binding CanEdit}" IsReadOnly="True" AutoGenerateColumns="False"
+                              CanUserAddRows="False" CanUserSortColumns="False" HeadersVisibility="Column" Margin="0,0,0,10">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Модель или раздел" Binding="{Binding DisplayName}" ElementStyle="{StaticResource MatrixDataText}" Width="*" />
+                            <DataGridTextColumn Header="Раздел" Binding="{Binding SectionCode}" ElementStyle="{StaticResource MatrixDataText}" Width="100" />
+                            <DataGridTextColumn Header="Что попадёт в строку матрицы" Binding="{Binding SelectionDescription}" ElementStyle="{StaticResource MatrixDataText}" Width="2*" />
+                            <DataGridTemplateColumn Header="" Width="52">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Click="ToggleMatrixRowClick" Width="32" Height="26" Padding="0" HorizontalAlignment="Center">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource NPluginGhostButton}">
+                                                    <Setter Property="Content" Value="×" />
+                                                    <Setter Property="ToolTip" Value="Исключить строку из матрицы" />
+                                                    <Style.Triggers><DataTrigger Binding="{Binding IsExcludedFromMatrix}" Value="True"><Setter Property="Content" Value="↶"/><Setter Property="ToolTip" Value="Вернуть строку в матрицу"/></DataTrigger></Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="3" Margin="0,2,0,0">
+                        <TextBlock Text="{Binding MatrixDataNotice}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding AnalysisSummary}" Style="{StaticResource NPluginMutedText}" />
+                        <Expander x:Name="NwcDetails" Header="Категории и примеры">
+                            <Expander.Style>
+                                <Style TargetType="Expander" BasedOn="{StaticResource CoordinationDetails}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AnalysisCategories.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Expander.Style>
+                            <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto" Margin="19,4,0,0">
                                 <ItemsControl ItemsSource="{Binding AnalysisCategories}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -195,12 +270,12 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                        </Grid>
-                    </GroupBox>
+                        </Expander>
+                    </StackPanel>
                 </Grid>
             </TabItem>
 
-            <TabItem Header="4 · Матрица">
+            <TabItem Header="4 · Состав матрицы">
                 <DockPanel Margin="12">
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock Text="Допуск Hard перед первым утверждением" FontWeight="SemiBold" />
@@ -209,9 +284,24 @@
                         <TextBox Text="{Binding CustomTolerance, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTip="Своё значение в мм; принимаются запятая и точка" />
                     </StackPanel>
                     <CheckBox Content="Дополнительный Duplicates всей модели между категориями/кодами (возможен повторный учёт)" IsChecked="{Binding IncludeWholeModelDuplicates}" Margin="0,0,0,12" />
-                    <Button Content="Сгенерировать / обновить план проверок" Command="{Binding GenerateTestsCommand}" HorizontalAlignment="Left" />
+                    <Button x:Name="GeneratePlanButton" Content="Обновить план и сформировать проверки" Command="{Binding GenerateTestsCommand}" HorizontalAlignment="Left">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Style.Triggers><DataTrigger Binding="{Binding Tests.Count}" Value="0">
+                                    <Setter Property="Background" Value="#FFDCEAFF" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger></Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <TextBlock Text="Диагональ — самопроверки. Ниже диагонали — зеркальные пары. Выберите ячейку, чтобы задать типы проверок."
                                Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" Margin="0,8,0,8" />
+                    <TextBlock Text="{Binding MatrixDataNotice}" Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,6">
+                        <TextBlock Text="Ctrl + колесо мыши — масштаб таблицы" Style="{StaticResource NPluginHintText}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="MatrixZoomLabel" Text="100%" FontWeight="SemiBold" Margin="12,0,8,0" VerticalAlignment="Center" />
+                        <Button Content="Сбросить" Click="ResetMatrixZoomClick" Style="{StaticResource NPluginGhostButton}" ToolTip="Вернуть масштаб 100%" />
+                    </StackPanel>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                     <TextBlock x:Name="MatrixPairLabel" Text="Выберите ячейку на диагонали или выше." />
@@ -226,52 +316,52 @@
                           CanUserAddRows="False" CanUserSortColumns="False" CanUserReorderColumns="False"
                           HeadersVisibility="Column" SelectionUnit="Cell" SelectionMode="Single"
                           FrozenColumnCount="1" EnableColumnVirtualization="True"
-                          CurrentCellChanged="MatrixCurrentCellChanged" />
+                          CurrentCellChanged="MatrixCurrentCellChanged" PreviewMouseWheel="MatrixGridPreviewMouseWheel">
+                    <DataGrid.LayoutTransform><ScaleTransform x:Name="MatrixZoomTransform" ScaleX="1" ScaleY="1" /></DataGrid.LayoutTransform>
+                </DataGrid>
                 </DockPanel>
             </TabItem>
 
             <TabItem Header="5 · Проверки">
-                <Grid Margin="12">
-                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding Tests}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Expander IsExpanded="{Binding IsExpanded}" PreviewMouseLeftButtonDown="TestSelected"
-                                              BorderBrush="#FFDDE3EA" BorderThickness="1" Background="White" Margin="0,0,0,5" Padding="4">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" MinWidth="260" Margin="0,0,12,0" />
-                                                <TextBlock Text="{Binding Kind}" Margin="0,0,12,0" />
-                                                <TextBlock Text="{Binding State}" Foreground="#FF667085" />
-                                            </StackPanel>
-                                        </Expander.Header>
-                                        <Grid Margin="10,6">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                            <TextBlock Text="Имя проверки" VerticalAlignment="Center" />
-                                            <TextBox Grid.Column="1" Text="{Binding DisplayName}" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="1" Text="Сторона A" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SideA.DisplayName}" IsReadOnly="True" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="2" Text="Сторона B" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SideB.DisplayName}" IsReadOnly="True" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="3" Text="Тип / состояние" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Kind}" IsReadOnly="True" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="4" Text="Допуск" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Tolerance.Value}" Margin="0,0,0,5" />
-                                            <TextBlock Grid.Row="5" Text="Предупреждений" VerticalAlignment="Center" />
-                                            <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Warnings.Count, Mode=OneWay}" IsReadOnly="True" />
-                                        </Grid>
-                                    </Expander>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button Content="Заморозить / разморозить" Command="{Binding FreezeTestCommand}" Margin="0,0,6,0" />
-                        <Button Content="Удалить из плана" Command="{Binding ExcludeTestCommand}" Style="{StaticResource NPluginGhostButton}" />
-                    </StackPanel>
-                </Grid>
+                <DockPanel Margin="12">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <CheckBox Content="Объединять составные объекты" IsChecked="{Binding Task.MergeClashComposites}" Margin="0,0,16,0" />
+                    <CheckBox Content="Использовать коды разделов в автоименах" IsChecked="{Binding Task.NameSettings.UseSectionNames}" Margin="0,0,16,0" />
+                    <Button Content="Обновить имена" Command="{Binding RefreshTestNamesCommand}" />
+                </WrapPanel>
+                <DataGrid ItemsSource="{Binding Tests}" SelectedItem="{Binding SelectedTest}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                          MouseDoubleClick="EditTestDoubleClick">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Проверка" Binding="{Binding DisplayName}" Width="2*" />
+                        <DataGridTextColumn Header="Сторона A" Binding="{Binding SideA.DisplayName}" Width="*" />
+                        <DataGridTextColumn Header="Сторона B" Binding="{Binding SideB.DisplayName}" Width="*" />
+                        <DataGridTextColumn Header="Тип" Binding="{Binding Kind}" Width="125" />
+                        <DataGridTextColumn Header="Допуск" Binding="{Binding Tolerance.Value}" Width="75" />
+                        <DataGridTemplateColumn Header="Действия" Width="100">
+                            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Click="FreezeTestClick" AutomationProperties.Name="Заморозить или разморозить проверку" Padding="8,2">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                <Setter Property="Content" Value="❄" />
+                                                <Setter Property="ToolTip" Value="Заморозить проверку" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding State}" Value="Frozen">
+                                                        <Setter Property="Content" Value="↻" />
+                                                        <Setter Property="ToolTip" Value="Разморозить проверку" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="×" Click="ExcludeTestClick" ToolTip="Исключить из плана" AutomationProperties.Name="Исключить проверку из плана" Padding="8,2" Margin="4,0,0,0" />
+                                </StackPanel>
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                </DockPanel>
             </TabItem>
 
             <TabItem Header="6 · Исключения">
@@ -284,31 +374,60 @@
 
             <TabItem Header="8 · Отчёты и файлы">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="12">
-                    <TextBlock Text="Корень отчётов и истории" Style="{StaticResource NPluginCardTitle}" />
+                    <TextBlock Text="Папка отчётов" Style="{StaticResource NPluginCardTitle}" />
                     <Grid Margin="0,4,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBox Text="{Binding ReportsRoot, UpdateSourceTrigger=PropertyChanged}" /><Button Grid.Column="1" Content="…" Click="BrowseReportsClick" Margin="6,0,0,0" /></Grid>
+                        <TextBox Text="{Binding ReportsRoot, UpdateSourceTrigger=PropertyChanged}" /><StackPanel Grid.Column="1" Orientation="Horizontal"><Button Content="Выбрать…" Click="BrowseReportsClick" Margin="6,0,0,0" /><Button Content="Следующий номер" Click="CreateReportFolderClick" Margin="6,0,0,0" /></StackPanel></Grid>
+                    <TextBlock Text="Имя папки отчёта" /><TextBox Text="{Binding ReportFolderPattern, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,4" /><TextBlock Text="Подстановки: {Date} — дата запуска, {Time} — время запуска. Их можно удалить или заменить." Style="{StaticResource NPluginHintText}" Margin="0,0,0,12" />
                     <TextBlock Text="Рабочий NWF (внешние ссылки на NWC)" Style="{StaticResource NPluginCardTitle}" />
-                    <TextBox Text="{Binding WorkingNwfPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,10" />
+                    <TextBlock Text="Папка рабочего NWF" Style="{StaticResource NPluginHintText}" />
+                    <DockPanel Margin="0,4,0,8"><Button DockPanel.Dock="Right" Content="Выбрать…" Click="ChooseNwfClick" Margin="6,0,0,0" /><TextBox Text="{Binding WorkingNwfDirectory}" /></DockPanel>
+                    <TextBlock Text="Имя рабочего NWF" /><TextBox Text="{Binding WorkingNwfFileName}" Margin="0,4,0,4" />
+                    <TextBlock Text="Постоянное имя рабочего файла. Используется повторно при следующих расчётах." Style="{StaticResource NPluginHintText}" Margin="0,0,0,12" />
                     <CheckBox Content="Публиковать независимый снимок NWD" IsChecked="{Binding PublishNwd}" />
-                    <TextBox Text="{Binding NwdPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,10" />
-                    <TextBlock Text="Полный обменный XML формируется для каждого прогона без фильтра статусов. Нативный Report отключён до подтверждения поддерживаемого SDK-пути; собственный XML помечается NPlugin. Сводка Desktop сохраняется отдельно в HTML."
+                    <StackPanel IsEnabled="{Binding PublishNwd}" Margin="0,6,0,12">
+                        <TextBlock Text="Папка модели NWD" Style="{StaticResource NPluginHintText}" />
+                        <DockPanel Margin="0,4,0,8"><Button DockPanel.Dock="Right" Content="Выбрать…" Click="ChooseNwdClick" Margin="6,0,0,0" /><TextBox Text="{Binding NwdDirectory}" /></DockPanel>
+                        <TextBlock Text="Имя файла NWD" />
+                        <DockPanel Margin="0,4,0,4"><Button DockPanel.Dock="Right" Content="Следующий номер" Click="SuggestNwdNameClick" Margin="6,0,0,0" /><TextBox Text="{Binding NwdFileNamePattern}" /></DockPanel>
+                        <TextBlock Text="Подстановки: {Date} — дата запуска, {Time} — время запуска. Их можно удалить или заменить." Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock Text="Отчёты по результатам Clash Detective" Style="{StaticResource NPluginCardTitle}" />
+                    <WrapPanel Margin="0,6,0,6">
+                        <CheckBox Content="XML" IsChecked="{Binding Task.Reports.Xml}" Margin="0,0,16,0" />
+                        <CheckBox Content="HTML" IsChecked="{Binding Task.Reports.Html}" Margin="0,0,16,0" />
+                        <CheckBox Content="HTML (таблица)" IsChecked="{Binding Task.Reports.HtmlTable}" Margin="0,0,16,0" />
+                        <CheckBox Content="TXT" IsChecked="{Binding Task.Reports.Text}" Margin="0,0,16,0" />
+                        <CheckBox Content="Точки обзора в NWF" IsChecked="{Binding Task.Reports.Viewpoints}" />
+                    </WrapPanel>
+                    <CheckBox Content="Отдельный файл для каждой проверки" IsChecked="{Binding Task.Reports.SeparateByTest}" />
+                    <CheckBox Content="Изображения коллизий в отчётах (JPEG)" IsChecked="{Binding Task.Reports.Images}" Margin="0,5,0,0" />
+                    <TextBlock Text="Отчёты сохраняются по форматам. Сводка, NWC, история и служебные файлы находятся в папке NPlugin рядом с рабочим NWF." Margin="0,4,0,0"
                                Style="{StaticResource NPluginHintText}" TextWrapping="Wrap" />
                 </StackPanel></ScrollViewer>
             </TabItem>
 
             <TabItem Header="9 · Расписание и запуск">
                 <Grid Margin="12">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <ComboBox ItemsSource="{Binding ScheduleModes}" SelectedItem="{Binding ScheduleMode}" Width="120" Margin="0,0,8,0" />
-                        <DatePicker SelectedDate="{Binding ScheduleDate}" Width="130" Margin="0,0,8,0" />
-                        <TextBox Text="{Binding ScheduleTime, UpdateSourceTrigger=PropertyChanged}" Width="60" Margin="0,0,12,0" />
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Center">
+                        <TextBlock Text="Когда запускать" Margin="0,0,10,0" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding ScheduleModes}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding ScheduleMode}" Width="150" MinHeight="32" Margin="0,0,8,0" />
+                        <DatePicker SelectedDate="{Binding ScheduleDate}" Language="ru-RU" SelectedDateFormat="Short" Width="165" MinHeight="32" VerticalContentAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox Text="{Binding ScheduleTime, UpdateSourceTrigger=PropertyChanged}" Width="90" MinHeight="32" VerticalContentAlignment="Center" Margin="0,0,12,0" />
                     </StackPanel>
-                    <TextBlock Grid.Row="1" Text="{Binding NextRunsText, Mode=OneWay}" Style="{StaticResource NPluginHintText}" Margin="0,0,0,10" />
-                    <GroupBox Grid.Row="2" Header="Предстартовая сверка">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto"><TextBlock Text="{Binding PreflightSummary}" TextWrapping="Wrap" FontFamily="Consolas" /></ScrollViewer>
-                    </GroupBox>
-                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                    <TextBlock Grid.Row="1" Text="{Binding NextRunsText, Mode=OneWay}" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,6" />
+                    <Expander x:Name="PreflightDetails" Grid.Row="2" Header="Предстартовая сверка" Style="{StaticResource CoordinationDetails}">
+                        <ScrollViewer MaxHeight="128" VerticalScrollBarVisibility="Auto" Margin="19,4,0,0">
+                            <TextBlock Text="{Binding PreflightSummary}" Style="{StaticResource NPluginHintText}" />
+                        </ScrollViewer>
+                    </Expander>
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
                         <Button Content="Поставить в очередь" Command="{Binding QueueCommand}" Margin="0,0,8,0" />
                         <Button Content="Выполнить сейчас" Command="{Binding RunCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="22,6" />
                     </StackPanel>
@@ -318,10 +437,8 @@
 
         <TextBlock Grid.Row="2" Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,8,0,8" />
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="Остановить" Command="{Binding CancelCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,12,0" Padding="18,5"
-                    ToolTip="Остановить после текущего вызова Autodesk на безопасной границе" />
-            <Button Content="Назад" Click="BackClick" Margin="0,0,6,0" Padding="18,5" />
-            <Button Content="Далее" Click="NextClick" Padding="18,5" />
+            <Button Content="Назад" Click="BackClick" IsEnabled="{Binding CanEdit}" Margin="0,0,6,0" Padding="18,5" />
+            <Button Content="Далее" Click="NextClick" IsEnabled="{Binding CanEdit}" Padding="18,5" />
         </StackPanel>
     </Grid>
 </ui:NPluginWindow>

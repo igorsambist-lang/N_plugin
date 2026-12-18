@@ -114,6 +114,7 @@ public sealed class CoordinationModel
     public string SectionCode { get; set; } = "";
     public string SourcePath { get; set; } = "";
     public string RevitVersion { get; set; } = "";
+    public string ExportOutputName { get; set; } = "";
     public string ViewId { get; set; } = "";
     public string ViewName { get; set; } = "";
     public string NwcPath { get; set; } = "";
@@ -141,7 +142,13 @@ public sealed class ClashSide
     public string ParameterGuid { get; set; } = "";
     public string ParameterName { get; set; } = "";
     public string ParameterValue { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string SelectionDescription => !string.IsNullOrWhiteSpace(ParameterGuid) ? ParameterName + " = " + ParameterValue :
+        !string.IsNullOrWhiteSpace(LocalizedCategoryName) ? LocalizedCategoryName :
+        IsSectionMerge ? "Все элементы раздела · моделей: " + (MergedModelIds?.Count ?? 0) : "Все элементы модели";
     public string ParameterValueState { get; set; } = "Normal";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsExcludedFromMatrix { get; set; }
     public int Order { get; set; }
     public bool IsSectionMerge { get; set; }
     public List<string> MergedModelIds { get; set; } = new List<string>();
@@ -236,6 +243,7 @@ public sealed class TestNameSettings
     public string InnerSeparator { get; set; } = "_";
     public string SideSeparator { get; set; } = "_";
     public bool IncludeSectionCode { get; set; }
+    public bool UseSectionNames { get; set; }
     public bool IncludeSequence { get; set; }
     public bool IncludeTypeSuffix { get; set; } = true;
     public string CustomSuffix { get; set; } = "";
@@ -284,21 +292,42 @@ public sealed class CoordinationTask
     public int TestLimit { get; set; } = 500;
     public List<CoordinationModel> Models { get; set; } = new List<CoordinationModel>();
     public List<ClashSide> Rows { get; set; } = new List<ClashSide>();
+    public HashSet<string> ExcludedMatrixRowIds { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+    public List<PlannedClashTest> SuppressedMatrixTests { get; set; } = new List<PlannedClashTest>();
+    public string SharedParameterFileName { get; set; } = "";
+    public List<SharedParameterDefinition> SharedParameters { get; set; } = new List<SharedParameterDefinition>();
+    public string MatrixParameterGuid { get; set; } = "";
     public Dictionary<string, string> ParameterPropertyMap { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public List<MatrixCell> Cells { get; set; } = new List<MatrixCell>();
     public List<PlannedClashTest> Tests { get; set; } = new List<PlannedClashTest>();
     public HashSet<string> ExcludedRuleKeys { get; set; } = new HashSet<string>(StringComparer.Ordinal);
     public TestNameSettings NameSettings { get; set; } = new TestNameSettings();
+    public bool MergeClashComposites { get; set; }
     public CoordinationSchedule Schedule { get; set; } = new CoordinationSchedule();
     public ClashGroupingOptions Grouping { get; set; } = new ClashGroupingOptions();
     public bool GroupingEnabled { get; set; }
     public List<ExclusionRule> ExclusionRules { get; set; } = new List<ExclusionRule>();
     public string ReportsRoot { get; set; } = "";
+    public string ReportFolderPattern { get; set; } = "";
+    public string LastReportDirectory { get; set; } = "";
+    public string LastPublishedReportDirectory { get; set; } = "";
+    public ClashReportOptions Reports { get; set; } = new ClashReportOptions();
     public string WorkingNwfPath { get; set; } = "";
     public bool PublishNwd { get; set; } = true;
     public string NwdPath { get; set; } = "";
     public bool NwdPathIsCustom { get; set; }
     public List<string> InvalidatedSteps { get; set; } = new List<string>();
+}
+
+public sealed class ClashReportOptions
+{
+    public bool Xml { get; set; } = true;
+    public bool Html { get; set; }
+    public bool HtmlTable { get; set; }
+    public bool Text { get; set; }
+    public bool Viewpoints { get; set; }
+    public bool Images { get; set; } = true;
+    public bool SeparateByTest { get; set; }
 }
 
 public sealed class MatrixForecast

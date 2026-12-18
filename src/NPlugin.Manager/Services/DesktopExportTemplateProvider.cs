@@ -87,7 +87,9 @@ public sealed class DesktopExportTemplateProvider
                     {
                         ModelId = modelId,
                         RepresentationId = representation,
-                        DisplayName = string.IsNullOrWhiteSpace(view.OutputName) ? model.OutputName : view.OutputName,
+                        DisplayName = Path.GetFileNameWithoutExtension(model.Path),
+                        ExportOutputName = string.IsNullOrWhiteSpace(view.OutputName) ? model.OutputName : view.OutputName,
+                        NwcPath = string.Equals(Path.GetExtension(model.Path), ".nwc", StringComparison.OrdinalIgnoreCase) ? model.Path : "",
                         SourcePath = model.Path,
                         ViewName = view.ViewName ?? "",
                         ViewId = view.ViewName ?? "",
@@ -151,6 +153,25 @@ public sealed class DesktopExportTemplateProvider
         return request;
     }
 
+    internal static void RefreshLocalModelNames(CoordinationTask task, ExportTemplateDescriptor template)
+    {
+        if (template?.LocalProject == null) return;
+        foreach (var model in task.Models)
+        {
+            var source = template.Models.FirstOrDefault(item => item.RepresentationId == model.RepresentationId);
+            if (source != null)
+            {
+                model.DisplayName = source.DisplayName;
+                model.ExportOutputName = source.ExportOutputName;
+            }
+            else if (!string.IsNullOrWhiteSpace(model.SourcePath))
+                model.DisplayName = Path.GetFileNameWithoutExtension(model.SourcePath);
+        }
+        if (task.MatrixMode == MatrixMode.ModelOrSection)
+            ClashMatrixGenerator.RefreshModelSideNames(task,
+                ClashMatrixGenerator.CreateDefaultRows(task.Models, task.Rows.Any(row => row.IsSectionMerge)));
+    }
+
     private static List<ModelExportProjectSettings> LoadScheduledProjects()
     {
         try
@@ -168,6 +189,8 @@ public sealed class DesktopExportTemplateProvider
     private static readonly HashSet<string> KnownSections = new HashSet<string>(
         DefaultClashCatalog.Create().Groups.SelectMany(group => group.Sections)
             .Where(code => code.Length <= 6 && code.All(char.IsLetterOrDigit)), StringComparer.OrdinalIgnoreCase);
+
+    internal static IReadOnlyList<string> SectionCodes { get; } = KnownSections.OrderBy(code => code).ToList();
 
     internal static string SectionFromName(string name)
     {

@@ -476,7 +476,7 @@
   "Error_Loading": "خطأ في التحميل: ",
   "Error_LoadingSettings": "خطأ في تحميل الإعدادات: ",
   "Error_NotWorkshared": "النموذج النشط ليس عملاً مشتركًا — أطقم العمل غير متاحة. افتح النموذج المركزي.",
-  "Error_NwcNotCreated": "لم ينشئ Revit ملف NWC. تحقق من تثبيت Autodesk Navisworks Exporters.",
+  "Error_NwcNotCreated": "لم ينشئ مصدّر Navisworks ملف NWC. تحقق من سجل Revit ومسار الإخراج.",
   "Error_ParamNotBool": "المعامل لا يدعم قيمة منطقية.",
   "Error_ParamNotNumeric": "المعامل لا يدعم قيمة رقمية.",
   "Error_PdfNotCreated": "لم ينشئ Revit ملف PDF.",

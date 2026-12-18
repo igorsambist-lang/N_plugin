@@ -367,7 +367,7 @@ public class ModelExportViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = Loc.Get("Dialog_FilterRvt"),
+            Filter = AllowNwcSources ? "Модели Revit и Navisworks (*.rvt;*.nwc)|*.rvt;*.nwc" : Loc.Get("Dialog_FilterRvt"),
             Multiselect = true,
             Title = Loc.Get("Export_PickModelsTitle")
         };
@@ -437,6 +437,10 @@ public class ModelExportViewModel : ViewModelBase
         if (model?.SelectedView != null)
             model.Views.Remove(model.SelectedView);
     }
+
+    public bool AllowNwcSources { get; set; }
+    public IReadOnlyList<string> InstalledRevitYears { get; } = NPlugin.Core.Manager.RevitVersionDetector.SupportedYears
+        .Where(year => NPlugin.Core.Manager.RevitVersionDetector.FindRevitInstallPath(year) != null).ToList();
 
     private bool CanExport()
     {

@@ -476,7 +476,7 @@
     "Error_Loading":  "Ошибка загрузки: ",
     "Error_LoadingSettings":  "Ошибка загрузки настроек: ",
     "Error_NotWorkshared":  "Активная модель не является совместной — рабочие наборы недоступны. Откройте центральную модель.",
-    "Error_NwcNotCreated":  "Revit не создал NWC. Проверьте установку Autodesk Navisworks Exporters.",
+    "Error_NwcNotCreated":  "Экспортёр Navisworks не создал NWC. Проверьте журнал Revit и доступность пути записи.",
     "Error_ParamNotBool":  "Параметр не поддерживает булево значение.",
     "Error_ParamNotNumeric":  "Параметр не поддерживает числовое значение.",
     "Error_PdfNotCreated":  "Revit не создал PDF-файл.",

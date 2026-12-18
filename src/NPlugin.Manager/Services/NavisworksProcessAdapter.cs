@@ -11,7 +11,7 @@ namespace NPlugin.Manager.Services;
 public sealed class NavisworksProcessAdapter
 {
     public async Task<NavisworksAdapterResponse> ExecuteAsync(NavisworksAdapterRequest request, NavisworksInstallation installation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action<int, string> analysisProgress = null)
     {
         if (request == null) throw new ArgumentNullException(nameof(request));
         if (installation == null || !installation.CanRunClashDetective) throw new InvalidOperationException("Для Clash Detective требуется Navisworks Manage.");
@@ -22,9 +22,15 @@ public sealed class NavisworksProcessAdapter
         var requestPath = Path.Combine(request.OutputDirectory, "request.json");
         var responsePath = Path.Combine(request.OutputDirectory, "adapter-response.json");
         var cancelPath = Path.Combine(request.OutputDirectory, "cancel.request");
+        var startedPath = Path.Combine(request.OutputDirectory, "adapter.started");
+        var openingPath = Path.Combine(request.OutputDirectory, "adapter.opening");
+        var progressPath = Path.Combine(request.OutputDirectory, "analysis-progress.txt");
         File.WriteAllText(requestPath, Json.Serialize(request));
         if (File.Exists(responsePath)) File.Delete(responsePath);
         if (File.Exists(cancelPath)) File.Delete(cancelPath);
+        if (File.Exists(startedPath)) File.Delete(startedPath);
+        if (File.Exists(openingPath)) File.Delete(openingPath);
+        if (File.Exists(progressPath)) File.Delete(progressPath);
 
         var start = new ProcessStartInfo
         {
@@ -48,7 +54,7 @@ public sealed class NavisworksProcessAdapter
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }))
-                await process.WaitForExitAsync(CancellationToken.None);
+                await WaitForManageAsync(process, startedPath, openingPath, cancellationToken, progressPath, analysisProgress);
             File.WriteAllText(Path.Combine(request.OutputDirectory, "runner.stdout.log"), await stdout);
             File.WriteAllText(Path.Combine(request.OutputDirectory, "runner.stderr.log"), await stderr);
             if (process.ExitCode != 0)
@@ -80,5 +86,60 @@ public sealed class NavisworksProcessAdapter
         if (!string.IsNullOrWhiteSpace(result.PublishedNwdPath) && !File.Exists(result.PublishedNwdPath))
             throw new FileNotFoundException("NWD не создан.", result.PublishedNwdPath);
         return result;
+    }
+
+    private static async Task WaitForManageAsync(Process process, string startedPath, string openingPath, CancellationToken cancellationToken,
+        string progressPath, Action<int, string> analysisProgress)
+    {
+        var exited = process.WaitForExitAsync(CancellationToken.None);
+        var startup = Stopwatch.StartNew();
+        Stopwatch cancellation = null;
+        string lastProgress = null;
+        while (!exited.IsCompleted)
+        {
+            if (await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2))) == exited) break;
+            if (analysisProgress != null && !cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    var lines = File.ReadAllLines(progressPath);
+                    if (lines.Length == 2 && int.TryParse(lines[0], out var percent))
+                    {
+                        var current = string.Join("\n", lines);
+                        if (current != lastProgress)
+                        {
+                            lastProgress = current;
+                            analysisProgress(Math.Max(0, Math.Min(100, percent)), lines[1]);
+                        }
+                    }
+                }
+                catch (IOException) { /* Progress may be unavailable while Manage writes it. */ }
+            }
+            if (cancellationToken.IsCancellationRequested) cancellation ??= Stopwatch.StartNew();
+            if (cancellation?.Elapsed > TimeSpan.FromMinutes(3))
+            {
+                StopRunner(process);
+                throw new OperationCanceledException("Navisworks не ответил на отмену в течение трёх минут.", cancellationToken);
+            }
+            if (startup.Elapsed > TimeSpan.FromMinutes(3) && !File.Exists(startedPath))
+            {
+                StopRunner(process);
+                throw new TimeoutException("Navisworks Manage не запустил адаптер за три минуты. Проверьте лицензию и стартовые окна Manage.");
+            }
+            var opening = File.GetLastWriteTimeUtc(openingPath);
+            if (opening.Year > 2000 && DateTime.UtcNow - opening > TimeSpan.FromMinutes(5))
+            {
+                StopRunner(process);
+                throw new TimeoutException("Navisworks Manage не открыл NWF за пять минут. Проверьте доступность ссылок NWC и окна открытия проекта.");
+            }
+        }
+        await exited;
+    }
+
+    private static void StopRunner(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { }
+        catch (System.ComponentModel.Win32Exception ex) { Log.Warn("Не удалось остановить процесс адаптера Manage: " + ex.Message); }
     }
 }

@@ -2,16 +2,29 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:NPlugin.Manager.ViewModels">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="ConditionVisibility" />
+        <CollectionViewSource x:Key="SearchSets" Source="{Binding Rules}">
+            <CollectionViewSource.GroupDescriptions><PropertyGroupDescription PropertyName="Folder" /></CollectionViewSource.GroupDescriptions>
+        </CollectionViewSource>
+    </UserControl.Resources>
     <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="235"/><ColumnDefinition Width="*"/><ColumnDefinition Width="290"/></Grid.ColumnDefinitions>
-        <GroupBox Header="Правила и область" Margin="0,0,8,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/><ColumnDefinition Width="182"/></Grid.ColumnDefinitions>
+        <GroupBox Header="Поисковые наборы" Margin="0,0,8,0">
             <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <WrapPanel Margin="0,0,0,6">
-                    <Button Content="+" Command="{Binding AddRuleCommand}" ToolTip="Новое исключение" Padding="10,2" Margin="0,0,5,5" />
+                    <Button Content="Импорт XML…" Click="ImportSearchSetsClick" Margin="0,0,5,5" /><Button Content="+" Command="{Binding AddRuleCommand}" ToolTip="Новое исключение" Padding="10,2" Margin="0,0,5,5" />
                     <Button Content="Удалить" Command="{Binding DeleteRuleCommand}" Margin="0,0,5,5" />
                 </WrapPanel>
-                <ListBox Grid.Row="1" ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}">
+                <ListBox Grid.Row="1" ItemsSource="{Binding Source={StaticResource SearchSets}}" SelectedItem="{Binding SelectedRule}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate><DataTemplate>
+                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="3,7,2,3" />
+                            </DataTemplate></GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListBox.GroupStyle>
                     <ListBox.ItemTemplate><DataTemplate>
                         <StackPanel Orientation="Horizontal">
                             <CheckBox IsChecked="{Binding IsEnabled}" ToolTip="Включить правило" />
@@ -21,58 +34,101 @@
                 </ListBox>
                 <StackPanel Grid.Row="2" DataContext="{Binding SelectedRule}" Margin="0,8,0,0">
                     <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="Название" Margin="0,0,0,5" />
-                    <ComboBox ItemsSource="{Binding DataContext.Scopes, RelativeSource={RelativeSource AncestorType=UserControl}}" SelectedItem="{Binding Scope}" Margin="0,0,0,5" />
+                    <ComboBox ItemsSource="{Binding DataContext.Scopes, RelativeSource={RelativeSource AncestorType=UserControl}}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Scope}" Margin="0,0,0,5" />
                     <ComboBox ItemsSource="{Binding ScopeTargets}" DisplayMemberPath="DisplayName" IsEditable="True"
                               Text="{Binding ScopeValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding HasScopeTarget}"
                               ToolTip="{Binding ScopeValueHint}" Margin="0,0,0,5" />
-                    <ComboBox ItemsSource="{Binding DataContext.Sides, RelativeSource={RelativeSource AncestorType=UserControl}}" SelectedItem="{Binding Side}" ToolTip="Сторона A/B" />
+                    <ComboBox ItemsSource="{Binding DataContext.Sides, RelativeSource={RelativeSource AncestorType=UserControl}}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Side}" ToolTip="Сторона A/B" />
                 </StackPanel>
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Column="1" Header="Условия · Find Items" Margin="0,0,8,0">
+        <GroupBox Grid.Column="1" Header="Условия выбранного набора" Margin="0,0,8,0">
             <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <WrapPanel Margin="0,0,0,6">
                     <Button Content="+ Условие" Command="{Binding AddConditionCommand}" Margin="0,0,5,5" />
-                    <Button Content="+ Группа И" Command="{Binding AddGroupCommand}" Margin="0,0,5,5" />
+                    <Button Content="+ Группа" Command="{Binding AddGroupCommand}" Margin="0,0,5,5" />
                     <Button Content="+ НЕ" Command="{Binding AddNotCommand}" Margin="0,0,5,5" />
-                    <Button Content="Удалить узел" Command="{Binding DeleteNodeCommand}" Margin="0,0,5,5" />
+                    <Button Content="Удалить строку" Command="{Binding DeleteNodeCommand}" Margin="0,0,5,5" />
                     <Button Content="Предпросмотр" Command="{Binding PreviewCommand}" Margin="0,0,5,5" />
                 </WrapPanel>
-                <TreeView Grid.Row="1" ItemsSource="{Binding RootNodes}" SelectedItemChanged="NodeSelected" BorderBrush="#FFDDE3EA">
-                    <TreeView.ItemTemplate>
-                        <HierarchicalDataTemplate DataType="{x:Type vm:ExclusionNodeVm}" ItemsSource="{Binding Children}">
-                            <Border BorderBrush="#FFE6EBF0" BorderThickness="1" Background="White" Padding="6" Margin="0,2">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                        <ComboBox ItemsSource="{Binding DataContext.LogicalOperators, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  SelectedItem="{Binding LogicalOperator}" IsEnabled="{Binding IsGroup}" Width="70" Margin="0,0,6,0" />
-                                        <ComboBox ItemsSource="{Binding DataContext.Operators, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  SelectedItem="{Binding Condition.Operator}" IsEnabled="{Binding IsCondition}" Width="145" />
-                                        <ComboBox ItemsSource="{Binding DataContext.Units, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  SelectedItem="{Binding Condition.Unit}" IsEnabled="{Binding IsCondition}" Width="105" />
-                                    </StackPanel>
-                                    <Grid IsEnabled="{Binding IsCondition}">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                        <ComboBox ItemsSource="{Binding DataContext.PropertyCategories, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  Text="{Binding Condition.CategoryStableId, UpdateSourceTrigger=PropertyChanged}" IsEditable="True"
-                                                  IsEnabled="{Binding IsCondition}" ToolTip="Внутреннее имя категории свойств NWC; список заполняется анализом" Margin="0,0,4,4" />
-                                        <ComboBox Grid.Column="1" ItemsSource="{Binding DataContext.PropertyStableIds, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                  Text="{Binding Condition.PropertyStableId, UpdateSourceTrigger=PropertyChanged}" IsEditable="True"
-                                                  IsEnabled="{Binding IsCondition}" ToolTip="Внутреннее имя свойства NWC; можно выбрать или ввести вручную" Margin="0,0,0,4" />
-                                        <TextBox Grid.Row="1" Text="{Binding Condition.ParameterGuid, UpdateSourceTrigger=PropertyChanged}" ToolTip="GUID общего параметра" Margin="0,0,4,4" />
-                                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ValuesText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Список значений через |" Margin="0,0,0,4" />
-                                        <TextBox Grid.Row="2" Text="{Binding Condition.Value, UpdateSourceTrigger=PropertyChanged}" ToolTip="Значение" Margin="0,0,4,0" />
-                                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Condition.SecondValue, UpdateSourceTrigger=PropertyChanged}" ToolTip="Второе значение диапазона" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-                        </HierarchicalDataTemplate>
-                    </TreeView.ItemTemplate>
-                </TreeView>
-                <TextBlock Grid.Row="2" Text="{Binding Status}" Style="{DynamicResource NPluginHintText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                <DataGrid Grid.Row="1" ItemsSource="{Binding ConditionRows}" SelectedItem="{Binding SelectedNode}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False"
+                          HeadersVisibility="Column" SelectionMode="Single" SelectionUnit="FullRow"
+                          PreviewGotKeyboardFocus="ConditionFocus">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Логика" Width="76">
+                            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <Grid Margin="{Binding Indent}">
+                                    <ComboBox ItemsSource="{Binding DataContext.LogicalOperators, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                              SelectedValuePath="Key" SelectedValue="{Binding LogicalOperator}"
+                                              Visibility="{Binding IsGroup, Converter={StaticResource ConditionVisibility}}">
+                                        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value}" /></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock Text="Условие" VerticalAlignment="Center" Visibility="{Binding IsCondition, Converter={StaticResource ConditionVisibility}}" />
+                                </Grid>
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Категория" Width="*">
+                            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <ComboBox ItemsSource="{Binding DataContext.PropertyCategories, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                          Text="{Binding CategoryText, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="False"
+                                          Visibility="{Binding IsCondition, Converter={StaticResource ConditionVisibility}}" />
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Свойство" Width="1.35*">
+                            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <ComboBox ItemsSource="{Binding DataContext.PropertyStableIds, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                          Text="{Binding PropertyText, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="False"
+                                          Visibility="{Binding IsCondition, Converter={StaticResource ConditionVisibility}}" />
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Сравнение" Width="1.15*">
+                            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <ComboBox ItemsSource="{Binding DataContext.Operators, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                          SelectedValuePath="Key" SelectedValue="{Binding Operator}"
+                                          Visibility="{Binding IsCondition, Converter={StaticResource ConditionVisibility}}">
+                                    <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value}" /></DataTemplate></ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Значение" Width="1.1*">
+                            <DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                <TextBox Text="{Binding ValueText, UpdateSourceTrigger=PropertyChanged}"
+                                         Visibility="{Binding IsCondition, Converter={StaticResource ConditionVisibility}}" />
+                            </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <Expander Grid.Row="2" Header="Параметры выбранной строки" Margin="0,6,0,0" DataContext="{Binding SelectedNode}"
+                          Visibility="{Binding IsCondition, Converter={StaticResource ConditionVisibility}}">
+                    <StackPanel Margin="16,4,0,0">
+                        <WrapPanel>
+                            <ComboBox ItemsSource="{Binding DataContext.ParameterOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                      DisplayMemberPath="Label" SelectedValuePath="Id" SelectedValue="{Binding ParameterOptionId}"
+                                      Width="210" ToolTip="Подставить готовое свойство или параметр ФОП" Margin="0,0,5,4" />
+                            <ComboBox ItemsSource="{Binding DataContext.ObjectCategories, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                      DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding ObjectCategory}"
+                                      Width="150" ToolTip="Подставить категорию объекта Revit" Margin="0,0,5,4" />
+                        </WrapPanel>
+                        <WrapPanel>
+                            <ComboBox ItemsSource="{Binding DataContext.Units, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                      SelectedValuePath="Key" SelectedValue="{Binding Condition.Unit}" Width="74" Margin="0,0,5,4">
+                                <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value}" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBox Text="{Binding Condition.SecondValue, UpdateSourceTrigger=PropertyChanged}" Width="90" ToolTip="Верхняя граница диапазона" Margin="0,0,5,4" />
+                            <CheckBox Content="Без учёта регистра" IsChecked="{Binding Condition.IgnoreCase}" Margin="0,0,8,4" />
+                            <CheckBox Content="Отрицание" IsChecked="{Binding Condition.Negate}" Margin="0,0,8,4" />
+                            <CheckBox Content="Число" IsChecked="{Binding Condition.CompareNumeric}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Expander>
+                <ScrollViewer Grid.Row="3" MaxHeight="86" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                    <TextBlock Text="{Binding Status}" Style="{DynamicResource NPluginHintText}" TextWrapping="Wrap" />
+                </ScrollViewer>
             </Grid>
         </GroupBox>
 
@@ -87,9 +143,9 @@
                                 <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Style="{DynamicResource NPluginHintText}" />
                                 <TextBlock Text="{Binding Risk}" TextWrapping="Wrap" Style="{DynamicResource NPluginMutedText}" FontSize="10.5" />
                                 <WrapPanel Margin="0,4,0,0">
-                                    <Button Content="Добавить выключенным" Command="{Binding DataContext.AddPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    <Button Content="＋" ToolTip="Добавить выключенным" AutomationProperties.Name="Добавить выключенным" Command="{Binding DataContext.AddPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}" Margin="0,0,5,5" Padding="8,2" />
-                                    <Button Content="Добавить и включить" Command="{Binding DataContext.AddEnabledPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    <Button Content="✓" ToolTip="Добавить и включить" AutomationProperties.Name="Добавить и включить" Command="{Binding DataContext.AddEnabledPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}" Margin="0,0,0,5" Padding="8,2" />
                                 </WrapPanel>
                             </StackPanel>

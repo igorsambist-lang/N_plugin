@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
 using NPlugin.Core;
 using NPlugin.Core.Analytics;
@@ -192,7 +193,8 @@ public class ModelExportService
                         continue;
                     }
 
-                    var item = ExecuteSingle(ui, model, format, request.OutputDir, cancellationToken, request.Preset);
+                    var item = ExecuteSingle(ui, model, format, request.OutputDir, cancellationToken, request.Preset,
+                        request.Source != ExportJobSource.Manual);
                     result.Items.Add(item);
                     analytics.ModelProcessed(AnalyticsCommand, request.JobId, item.ModelId, format,
                         item.Outcome.ToString(), item.ErrorCode.ToString(), item.DurationMs);
@@ -240,7 +242,8 @@ public class ModelExportService
         return result;
     }
 
-    private static ExportItemResult ExecuteSingle(UIApplication ui, ExportJobModel model, string format, string outputDir, CancellationToken cancellationToken, NPlugin.Core.Catalog.ExportPreset preset)
+    private static ExportItemResult ExecuteSingle(UIApplication ui, ExportJobModel model, string format, string outputDir,
+        CancellationToken cancellationToken, NPlugin.Core.Catalog.ExportPreset preset, bool background)
     {
         var watch = Stopwatch.StartNew();
         var item = new ExportItemResult
@@ -253,7 +256,7 @@ public class ModelExportService
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (message, files) = ExportModel(ui, model, format, outputDir, item.ModelId, preset);
+            var (message, files) = ExportModel(ui, model, format, outputDir, item.ModelId, preset, cancellationToken, background);
             item.Outcome = ExportItemOutcome.Succeeded;
             item.ErrorCode = ExportErrorCode.None;
             item.ErrorMessage = message;
@@ -300,7 +303,8 @@ public class ModelExportService
         }
     }
 
-    private static (string message, List<string> files) ExportModel(UIApplication ui, ExportJobModel model, string format, string outputDir, string runId, NPlugin.Core.Catalog.ExportPreset preset)
+    private static (string message, List<string> files) ExportModel(UIApplication ui, ExportJobModel model, string format,
+        string outputDir, string runId, NPlugin.Core.Catalog.ExportPreset preset, CancellationToken cancellationToken, bool background)
     {
         if (string.IsNullOrWhiteSpace(model.Path))
             throw new InvalidOperationException(Loc.Get("Export_ModelPathMissing"));
@@ -327,8 +331,10 @@ public class ModelExportService
         if (IsRvt(format) && FindOpenDocument(ui, model.Path) != null)
             throw new InvalidOperationException(Loc.Get("Export_CloseSourceBeforeRvt"));
 
-        using (var opened = OpenDocument(ui, model.Path, format == ModelExportFormats.RvtAudit))
+        var logOpenWarnings = background && (format == ModelExportFormats.Nwc || format == ModelExportFormats.Ifc);
+        using (var opened = OpenDocument(ui, model.Path, format == ModelExportFormats.RvtAudit, logOpenWarnings))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var doc = opened.Document;
             if (preset != null && !string.IsNullOrWhiteSpace(preset.NameTemplate) && string.IsNullOrWhiteSpace(model.OutputName))
             {
@@ -358,10 +364,10 @@ public class ModelExportService
                     }
                     return (format == ModelExportFormats.RvtCleanup ? Loc.Get("Export_DoneRvtCleanup") : Loc.Get("Export_DoneRvt"), files);
                 case ModelExportFormats.Nwc:
-                    var nwc = ExportNwc(doc, model, formatOutputDir, outputName);
+                    var nwc = ExportNwc(doc, model, formatOutputDir, outputName, cancellationToken);
                     return (Loc.Format("Export_DoneNwc", nwc.count), nwc.files);
                 case ModelExportFormats.Ifc:
-                    var ifc = ExportIfc(doc, model, formatOutputDir, outputName);
+                    var ifc = ExportIfc(doc, model, formatOutputDir, outputName, cancellationToken);
                     return (Loc.Format("Export_DoneIfc", ifc.count), ifc.files);
                 default:
                     throw new InvalidDataException(Loc.Get("Export_UnknownFormat") + format);
@@ -438,17 +444,18 @@ public class ModelExportService
         }
     }
 
-    private static (int count, List<string> files) ExportNwc(Document doc, ExportJobModel model, string outputDir, string outputName)
+    private static (int count, List<string> files) ExportNwc(Document doc, ExportJobModel model, string outputDir,
+        string outputName, CancellationToken cancellationToken)
     {
-        var exports = ViewExports(doc, model, outputName, true);
+        var exports = ViewExports(doc, model, outputName, true, allowWholeModelNwc: true);
         var files = new List<string>();
         foreach (var export in exports)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var configured = model.Options ?? new ExportOptionsSettings();
             var options = new NavisworksExportOptions
             {
-                ExportScope = NavisworksExportScope.View,
-                ViewId = export.View.Id,
+                ExportScope = export.View == null ? NavisworksExportScope.Model : NavisworksExportScope.View,
                 ConvertElementProperties = configured.NwcConvertElementProperties,
                 Parameters = configured.NwcParametersAll ? NavisworksParameters.All : NavisworksParameters.Elements,
                 ExportElementIds = configured.NwcExportElementIds,
@@ -464,9 +471,12 @@ public class ModelExportService
                 ConvertLights = configured.NwcConvertLights,
                 FacetingFactor = configured.NwcFacetingFactor,
             };
+            if (export.View != null) options.ViewId = export.View.Id;
+            else Log.Info("NWC: экспорт всей модели без доступного настроенного 3D-вида — " + doc.Title);
             ExportFile.Write(outputDir, export.OutputName, ".nwc", stage =>
             {
                 doc.Export(stage, export.OutputName, options);
+                cancellationToken.ThrowIfCancellationRequested();
                 return true;
             }, Loc.Get("Error_NwcNotCreated"));
             files.Add(Path.Combine(outputDir, export.OutputName + ".nwc"));
@@ -474,12 +484,14 @@ public class ModelExportService
         return (exports.Count, files);
     }
 
-    private static (int count, List<string> files) ExportIfc(Document doc, ExportJobModel model, string outputDir, string outputName)
+    private static (int count, List<string> files) ExportIfc(Document doc, ExportJobModel model, string outputDir,
+        string outputName, CancellationToken cancellationToken)
     {
         var exports = ViewExports(doc, model, outputName, false);
         var files = new List<string>();
         foreach (var export in exports)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var configured = model.Options ?? new ExportOptionsSettings();
             var options = new IFCExportOptions
             {
@@ -514,6 +526,7 @@ public class ModelExportService
                     AnalyticsStore.Default.Transaction(AnalyticsCommand, outputName, rollbackStatus == TransactionStatus.RolledBack);
                     if (rollbackStatus != TransactionStatus.RolledBack)
                         throw new InvalidOperationException(error);
+                    cancellationToken.ThrowIfCancellationRequested();
                     return exported;
                 }
             }, Loc.Get("Error_IfcNotCreated"));
@@ -529,7 +542,7 @@ public class ModelExportService
     }
 
     private static List<ViewExport> ViewExports(Document doc, ExportJobModel model,
-        string outputName, bool requireView)
+        string outputName, bool requireView, bool allowWholeModelNwc = false)
     {
         var views = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
             .Where(v => !v.IsTemplate).ToList();
@@ -538,9 +551,19 @@ public class ModelExportService
         {
             if (!configured.IsExport) continue;
             var view = views.FirstOrDefault(v => string.Equals(v.Name, configured.ViewName, StringComparison.OrdinalIgnoreCase));
-            if (view == null)
+            // The export editor uses Navisworks as the default name for a new view entry.
+            var defaultNwcView = allowWholeModelNwc &&
+                string.Equals(configured.ViewName, "Navisworks", StringComparison.OrdinalIgnoreCase);
+            if (view == null && defaultNwcView)
+            {
+                view = views.FirstOrDefault(v => string.Equals(v.Name, "3D Navisworks", StringComparison.OrdinalIgnoreCase))
+                    ?? views.FirstOrDefault(v => v.Name == "{3D}" && !v.IsSectionBoxActive);
+                if (view != null)
+                    Log.Info($"NWC: {doc.Title}, выбран вид «{view.Name}» вместо отсутствующего «Navisworks».");
+            }
+            if (view == null && (!defaultNwcView || views.Count > 0))
                 throw new InvalidOperationException(Loc.Get("Navis_3dViewNotFound") + configured.ViewName);
-            var name = string.IsNullOrWhiteSpace(configured.OutputName) ? outputName + "_" + view.Name : configured.OutputName;
+            var name = string.IsNullOrWhiteSpace(configured.OutputName) ? outputName + "_" + configured.ViewName : configured.OutputName;
             result.Add(new ViewExport { View = view, OutputName = FileNameTemplate.Sanitize(name) });
         }
 
@@ -553,7 +576,7 @@ public class ModelExportService
         }
 
         var defaultView = views.FirstOrDefault(v => v.Name == "{3D}") ?? views.FirstOrDefault();
-        if (defaultView == null)
+        if (defaultView == null && !allowWholeModelNwc)
             throw new InvalidOperationException(Loc.Get("Navis_No3dViewForNwc"));
         result.Add(new ViewExport { View = defaultView, OutputName = outputName });
         return result;
@@ -611,18 +634,22 @@ public class ModelExportService
             return;
         try
         {
-            using (var opened = OpenDocument(ui, model.Path, false))
-            {
-                var views = new FilteredElementCollector(opened.Document).OfClass(typeof(View3D)).Cast<View3D>()
-                    .Where(v => !v.IsTemplate).Select(v => v.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-                vm.SetAvailableViews(model, views);
-                vm.Status = Loc.Format("Navis_ViewsLoaded", views.Count);
-            }
+            var views = ReadViewNames(ui, model.Path);
+            vm.SetAvailableViews(model, views);
+            vm.Status = Loc.Format("Navis_ViewsLoaded", views.Length);
         }
         catch (Exception ex)
         {
             vm.Status = Loc.Get("Export_ErrorLoadingViews") + ex.Message;
         }
+    }
+
+    internal static string[] ReadViewNames(UIApplication ui, string path)
+    {
+        using var opened = OpenDocument(ui, path, false);
+        return new FilteredElementCollector(opened.Document).OfClass(typeof(View3D)).Cast<View3D>()
+            .Where(view => !view.IsTemplate).Select(view => view.Name)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public static NPlugin.Core.Catalog.ModelParameterSnapshot ReadModelSnapshot(Document doc, string path, string revitVersion)
@@ -665,7 +692,7 @@ public class ModelExportService
         return string.Equals(left.Trim().Replace('/', '\\'), right.Trim().Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static OpenedDocument OpenDocument(UIApplication ui, string path, bool audit)
+    private static OpenedDocument OpenDocument(UIApplication ui, string path, bool audit, bool logOpenWarnings = false)
     {
         var existing = FindOpenDocument(ui, path);
         if (existing != null)
@@ -679,8 +706,23 @@ public class ModelExportService
             DetachFromCentralOption = DetachFromCentralOption.DetachAndPreserveWorksets
         };
         var modelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
-        var document = ui.Application.OpenDocumentFile(modelPath, options);
-        return new OpenedDocument(document, true);
+        if (!logOpenWarnings)
+            return new OpenedDocument(ui.Application.OpenDocumentFile(modelPath, options), true);
+
+        void LogWarnings(object sender, FailuresProcessingEventArgs args)
+        {
+            var failures = args.GetFailuresAccessor();
+            if (failures.GetSeverity() != FailureSeverity.Warning) return;
+            var warnings = failures.GetFailureMessages().GroupBy(message => message.GetDescriptionText());
+            foreach (var warning in warnings)
+                Log.Warn($"Фоновое открытие {Path.GetFileName(path)}: {warning.Key} ({warning.Count()})");
+            failures.DeleteAllWarnings();
+        }
+
+        var application = ui.Application;
+        application.FailuresProcessing += LogWarnings;
+        try { return new OpenedDocument(application.OpenDocumentFile(modelPath, options), true); }
+        finally { application.FailuresProcessing -= LogWarnings; }
     }
 
     private sealed class OpenedDocument : IDisposable
