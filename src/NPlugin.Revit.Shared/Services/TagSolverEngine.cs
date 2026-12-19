@@ -42,6 +42,7 @@ public enum TagGroupKind
 /// <summary>Настройки маркировки труб.</summary>
 public class PipeTaggingOptions
 {
+    public TagLayoutMode LayoutMode;
     public bool TagVerticalPipes;
     public bool PipeIsSegment;   // true — каждая труба самостоятельна; false — маркировать участки
     public double MinPipeLength; // минимальная длина, футы
@@ -93,7 +94,11 @@ public static class TagSolverEngine
 
         foreach (var plan in TagNetworkTracer.BuildDuctPlans(selected, view))
         {
-            foreach (var chain in plan.Chains)
+            var chains = pipeOptions.LayoutMode == TagLayoutMode.Detailed
+                ? plan.Chains.SelectMany(chain => chain.Segments).GroupBy(segment => segment.Element.Id)
+                    .Select(group => new TagNetworkTracer.DuctChain { Segments = new List<TagNetworkTracer.DuctSegment> { group.OrderByDescending(segment => segment.Length).First() } }).ToList()
+                : plan.Chains;
+            foreach (var chain in chains)
             {
                 try
                 {
@@ -105,7 +110,8 @@ public static class TagSolverEngine
                     }
                     progress?.Invoke(Loc.Get("Tag_DuctTagEllipsis"));
                     var segment = chain.Segments.OrderByDescending(s => s.Length).First();
-                    var point = segment.CenterLine.Evaluate(0.5, true);
+                    var point = segment.Element.GetVisibleLocationPoint(view);
+                    if (point == null) continue;
                     var tag = segment.Element.PlaceTagType(view, plan.TagSymbolId, point, withLeaders);
                     if (tag != null && TagReferencesElement(tag, segment.Element.Id))
                     {
@@ -140,7 +146,8 @@ public static class TagSolverEngine
                     if (pipes.Count == 0)
                         continue;
                     // одна марка на прогон постоянного диаметра
-                    elements = TagNetworkTracer.PickPipeRuns(pipes, pipeOptions.MinPipeLength)
+                    elements = (pipeOptions.PipeIsSegment || pipeOptions.LayoutMode == TagLayoutMode.Detailed ? pipes.Where(pipe => pipe.GetLengthOfElement() >= pipeOptions.MinPipeLength).ToList()
+                        : TagNetworkTracer.PickPipeRuns(pipes, pipeOptions.MinPipeLength))
                         .Cast<Element>()
                         .ToList();
                 }
@@ -159,7 +166,8 @@ public static class TagSolverEngine
                             continue;
                         }
                         progress?.Invoke(Loc.Get("Tag_TagPrefix") + element.Name);
-                        var point = element.GetLocationPoint();
+                        var point = element.GetVisibleLocationPoint(view);
+                        if (point == null) continue;
                         var tag = element.PlaceTagType(view, group.ResolveSymbol(group.SelectedTagTypeId), point, withLeaders);
                         if (tag != null && TagReferencesElement(tag, element.Id))
                         {
@@ -231,7 +239,8 @@ public static class TagSolverEngine
     /// Марки не должны пересекаться никогда; пересечение системы допускается,
     /// только если свободного места нет. Возвращает число перемещённых элементов.
     /// </summary>
-    public static int SolveTagOverlaps(Document doc, View view, Action<string> progress)
+    public static int SolveTagOverlaps(Document doc, View view, Action<string> progress, TagLayoutMode mode = TagLayoutMode.Automatic,
+        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null)
     {
         var marks = CollectMarks(doc, view);
         var fixedAnnotations = CollectFixedAnnotationOutlines(doc, view);
@@ -241,7 +250,7 @@ public static class TagSolverEngine
 
         // Контуры строим по реальным габаритам текста марки: выноска расширяет
         // габарит, поэтому на время замера отключаем её у всех марок (один реген).
-        var tags = marks.Select(m => doc.GetElement(m.Id)).OfType<IndependentTag>().ToList();
+        var tags = marks.Select(m => doc.GetElement(m.Id)).OfType<IndependentTag>().Where(tag => fixedIds == null || !fixedIds.Contains(tag.Id)).ToList();
         var originalLeaderStates = tags.ToDictionary(tag => tag.Id, tag => tag.HasLeader);
         foreach (var tag in tags.Where(tag => tag.HasLeader))
             tag.HasLeader = false;
@@ -254,7 +263,8 @@ public static class TagSolverEngine
             {
                 progress?.Invoke(Loc.Get("Tag_TagContours"));
                 outlines[mark.Id] = mark.GetOutline();
-                annotationIndex.Add(Ids.GetValue(mark.Id), outlines[mark.Id]);
+                if (fixedIds != null && fixedIds.Contains(mark.Id))
+                    annotationIndex.Add(Ids.GetValue(mark.Id), outlines[mark.Id]);
             }
             catch (Exception ex)
             {
@@ -275,36 +285,42 @@ public static class TagSolverEngine
         var moved = 0;
         var clean = 0;
         var crossed = 0;
-        foreach (var mark in marks)
+        var leaderLines = new List<(UV Start, UV End)>();
+        var plane = view.GetAnnotationPlane();
+        var maxDistance = MaxLeaderMm(mode).MillimetersToFeet() * Math.Max(1, view.Scale);
+        var paperGap = 1.0.MillimetersToFeet() * Math.Max(1, view.Scale);
+        var paperUnit = 1.0.MillimetersToFeet() * Math.Max(1, view.Scale);
+        var occupiedPaperArea = outlines.Values.Sum(box => (box.Max.U - box.Min.U) * (box.Max.V - box.Min.V)) / (paperUnit * paperUnit);
+        var overflowRadius = Math.Min(180, Math.Max(60, 20 + 2.5 * Math.Sqrt(occupiedPaperArea / Math.PI)));
+        foreach (var mark in marks.Where(item => fixedIds != null && fixedIds.Contains(item.Id)))
+            try { leaderLines.Add((mark.GetAnchor().ProjectToPlane(plane), mark.GetHead().ProjectToPlane(plane))); } catch { }
+        foreach (var mark in marks.OrderBy(item => item.Priority).ThenBy(item => Ids.GetValue(item.Id)))
         {
             try
             {
                 progress?.Invoke(Loc.Get("Tag_CheckTagPrefix") + Ids.GetValue(mark.Id));
                 if (!outlines.TryGetValue(mark.Id, out var outline))
                     continue;
+                var anchor = mark.GetAnchor().ProjectToPlane(plane);
+                if (fixedIds != null && fixedIds.Contains(mark.Id))
+                    continue;
                 var key = Ids.GetValue(mark.Id);
                 annotationIndex.Remove(key);
-                if (!annotationIndex.Intersects(outline) && !systemIndex.Intersects(outline, mark.ObstacleExclusions))
+                var head = mark.GetHead().ProjectToPlane(plane);
+                var padded = new OutlineUV(new UV(outline.Min.U - paperGap, outline.Min.V - paperGap), new UV(outline.Max.U + paperGap, outline.Max.V + paperGap));
+                if (head.DistanceTo(anchor) <= maxDistance && !annotationIndex.Intersects(padded) && !systemIndex.Intersects(padded, mark.ObstacleExclusions)
+                    && !leaderLines.Any(line => SegmentsCross(anchor, head, line.Start, line.End) || SegmentHitsBox(line.Start, line.End, padded))
+                    && !annotationIndex.IntersectsSegment(anchor, head))
                 {
                     clean++;
                     annotationIndex.Add(key, outline);
+                    leaderLines.Add((anchor, head));
                     continue;
                 }
 
-                // Высотные отметки не перемещаем: их выноска привязана к точке
-                // измерения, любой перенос давал бы длинную выноску обратно.
-                // Марки их учитывают (обтекают), сами отметки остаются на месте.
-                if (mark.IsSpot)
-                {
-                    crossed++;
-                    annotationIndex.Add(key, outline);
-                    continue;
-                }
-
-                // как в Inpad: спиральный поиск чистого места; если не нашлось —
-                // марка остаётся на элементе (пересечение допущено только при
-                // отсутствии свободного места).
-                if (SpiralSearch(mark, outline, annotationIndex, systemIndex, outlines, view))
+                // First use short leaders, then expand the search based on annotation density.
+                if (SearchPosition(mark, outline, annotationIndex, systemIndex, outlines, view, mode, leaderLines) ||
+                    SearchPosition(mark, outline, annotationIndex, systemIndex, outlines, view, mode, leaderLines, true, overflowRadius))
                 {
                     moved++;
                     if (systemIndex.Intersects(outlines[mark.Id], mark.ObstacleExclusions))
@@ -314,7 +330,9 @@ public static class TagSolverEngine
                 {
                     crossed++;
                     annotationIndex.Add(key, outline);
+                    Log.Warn($"TagSolver: не найдено свободное место для {mark.Id}; режим {mode}, масштаб 1:{view.Scale}.");
                 }
+                leaderLines.Add((anchor, mark.GetHead().ProjectToPlane(plane)));
             }
             catch (Exception ex)
             {
@@ -337,6 +355,7 @@ public static class TagSolverEngine
             }
         }
 
+        reportOverlapPairs?.Invoke(overlapPairs);
         Log.Info($"TagSolver: марок {marks.Count}, чистых {clean}, перемещено {moved}, с пересечением системы {crossed}; пересечений марок в итоге: {overlapPairs}");
         return moved;
     }
@@ -346,99 +365,195 @@ public static class TagSolverEngine
     /// половины ширины марки. Работает на 3D-видах и планах.
     /// Возвращает число обработанных марок.
     /// </summary>
-    public static int EnableLeaderLines(Document doc, View view, Action<string> progress)
+    public static int EnableLeaderLines(Document doc, View view, Action<string> progress, ISet<ElementId> fixedIds = null)
     {
         var tags = new FilteredElementCollector(doc, view.Id)
             .OfClass(typeof(IndependentTag))
             .Cast<IndependentTag>()
             .ToList();
 
-        var processed = 0;
-        foreach (var tag in tags)
+        var plane = view.GetAnnotationPlane();
+        var paperUnit = 1.0.MillimetersToFeet() * Math.Max(1, view.Scale);
+        var textBoxes = new Dictionary<ElementId, OutlineUV>();
+        var routes = new List<(UV Start, UV End)>();
+        foreach (var mark in CollectMarks(doc, view))
         {
             try
             {
-                var references = tag.GetTaggedReferences();
-                if (references.Count == 0)
-                    continue;
-                var reference = references[0];
-
-                var taggedElement = doc.GetElement(reference);
-                if (taggedElement == null)
-                    continue;
-
-                var outline = BuildOutline(doc, tag.OwnerViewId, tag.TagHeadPosition, tag.TagText, GetLeaderLength(tag));
-                if (outline == null)
-                    continue;
-                var width = outline.Max.U - outline.Min.U;
-
-                var isAccessoryTag = tag.Category != null &&
-                    (Ids.GetValue(tag.Category.Id) == (long)(int)BuiltInCategory.OST_MechanicalEquipmentTags ||
-                     Ids.GetValue(tag.Category.Id) == (long)(int)BuiltInCategory.OST_DuctAccessory);
-
-                var head = tag.TagHeadPosition;
-                var right = view.RightDirection;
-                var candidateA = head + right * (width / 2.2);
-                var candidateB = head + (-right) * (width / 2.2);
-
-                // Точка прикрепления выноски на элементе.
-                XYZ leaderEnd;
-                try { leaderEnd = tag.GetLeaderEnd(reference); }
-                catch { leaderEnd = null; }
-                if (leaderEnd == null || leaderEnd.DistanceTo(head) < 0.001)
+                var element = doc.GetElement(mark.Id);
+                if (element is IndependentTag tag)
                 {
-                    leaderEnd = taggedElement.GetLocationPoint();
-                    if (leaderEnd == null)
-                        continue;
-                    tag.LeaderEndCondition = LeaderEndCondition.Free;
-                    tag.SetLeaderEnd(reference, leaderEnd);
-                }
-
-                // Для труб конец выноски привязывается к оси от точек локтя
-                // (головка ± ширина/2.2) — как в Inpad: выноска остаётся короткой,
-                // а не тянется по проекции головки вдоль трубы.
-                var elbow = CloserOnViewPlane(candidateA, candidateB, leaderEnd, view);
-                if (taggedElement is Pipe pipe)
-                {
-                    var axisInfo = PipeAxisOnView(pipe, view);
-                    if (axisInfo != null)
+                    textBoxes[mark.Id] = BuildOutline(doc, view.Id, tag.TagHeadPosition, tag.TagText, GetLeaderLength(tag));
+                    if (fixedIds != null && fixedIds.Contains(tag.Id))
                     {
-                        var footA = axisInfo.Axis.Project(candidateA.ProjectToPlane(axisInfo.Plane).ToXYZ(axisInfo.Plane));
-                        var footB = axisInfo.Axis.Project(candidateB.ProjectToPlane(axisInfo.Plane).ToXYZ(axisInfo.Plane));
-                        if (footA != null && footB != null)
+                        var reference = tag.GetTaggedReferences().FirstOrDefault();
+                        if (reference != null && tag.HasLeader)
                         {
-                            var pickA = footA.Distance <= footB.Distance;
-                            leaderEnd = (pickA ? footA : footB).XYZPoint;
-                            elbow = pickA ? candidateA : candidateB;
-                            tag.SetLeaderEnd(reference, leaderEnd);
+                            var anchor = tag.GetLeaderEnd(reference).ProjectToPlane(plane);
+                            var head = tag.TagHeadPosition.ProjectToPlane(plane);
+                            if (tag.HasLeaderElbow(reference))
+                            {
+                                var elbow = tag.GetLeaderElbow(reference).ProjectToPlane(plane);
+                                routes.Add((anchor, elbow));
+                                routes.Add((elbow, head));
+                            }
+                            else routes.Add((anchor, head));
                         }
                     }
                 }
-
-                tag.HasLeader = true;
-                tag.SetLeaderElbow(reference, elbow);
-                if (isAccessoryTag)
+                else if (element is SpotDimension spot)
                 {
-                    tag.LeaderEndCondition = LeaderEndCondition.Free;
-                    tag.SetLeaderEnd(reference, leaderEnd);
+                    textBoxes[mark.Id] = GetSpotOutlineUV(doc, spot);
+                    var anchor = spot.Origin.ProjectToPlane(plane);
+                    var head = spot.TextPosition.ProjectToPlane(plane);
+                    if (spot.HasLeader && spot.LeaderHasShoulder)
+                    {
+                        var elbow = spot.LeaderShoulderPosition.ProjectToPlane(plane);
+                        routes.Add((anchor, elbow));
+                        routes.Add((elbow, head));
+                    }
+                    else routes.Add((anchor, head));
                 }
+            }
+            catch (Exception ex) { Log.Warn($"TagSolver: не удалось прочитать контур выноски {mark.Id}: {ex.Message}"); }
+        }
 
+        var mutable = new List<LeaderPlan>();
+        foreach (var tag in tags.OrderBy(TagPriority).ThenBy(t => Ids.GetValue(t.Id)))
+        {
+            if (fixedIds != null && fixedIds.Contains(tag.Id)) continue;
+            try
+            {
+                var reference = tag.GetTaggedReferences().FirstOrDefault();
+                var taggedElement = reference == null ? null : doc.GetElement(reference);
+                if (taggedElement == null || !textBoxes.TryGetValue(tag.Id, out var outline)) continue;
+                var head = tag.TagHeadPosition;
+                var width = Math.Min(outline.Max.U - outline.Min.U, 12 * paperUnit);
+                var originalAnchor = TagAnchor(tag, view);
+                if (originalAnchor == null) continue;
+                AxisOnView axis = null;
+                if (taggedElement.Location is LocationCurve location && TagElementExtensions.TryGetVisibleAxis(view, location.Curve, out var start, out var end))
+                    axis = new AxisOnView { Start = start, End = end, Plane = plane };
+                var plan = new LeaderPlan { Tag = tag, Reference = reference };
+                foreach (var sign in new[] { -1.0, 1.0 })
+                {
+                    var elbow = head + view.RightDirection * sign * Math.Max(2 * paperUnit, width / 2.2);
+                    var anchors = new List<XYZ> { originalAnchor };
+                    if (axis != null)
+                    {
+                        anchors.Add(axis.Project(elbow).Point);
+                        if (view.Scale >= 100)
+                            foreach (var fraction in new[] { 0.15, 0.35, 0.65, 0.85 })
+                                anchors.Add(axis.Start + (axis.End - axis.Start) * fraction);
+                    }
+                    foreach (var anchor in anchors)
+                    {
+                        var a = anchor.ProjectToPlane(plane);
+                        var b = elbow.ProjectToPlane(plane);
+                        var c = head.ProjectToPlane(plane);
+                        var textCount = textBoxes.Count(pair => pair.Key != tag.Id &&
+                            (SegmentHitsBox(a, b, pair.Value) || SegmentHitsBox(b, c, pair.Value)));
+                        plan.Options.Add(new LeaderOption { Anchor = anchor, Elbow = elbow, Path = new[] { (a, b), (b, c) },
+                            BaseScore = (a.DistanceTo(b) + b.DistanceTo(c)) / paperUnit + 120 * textCount });
+                    }
+                }
+                if (plan.Options.Count > 0) mutable.Add(plan);
+            }
+            catch (Exception ex) { Log.Error($"TagSolver: ошибка расчёта выноски {tag.Id}: {ex.Message}"); }
+        }
+
+        double Cost(LeaderOption option, IEnumerable<(UV Start, UV End)> existing) => option.BaseScore +
+            75 * existing.Sum(line => option.Path.Count(segment => SegmentsConflict(segment.Start, segment.End, line.Start, line.End, 0.4 * paperUnit)));
+        // Start with a greedy solution and then improve the complete network. Later tags can otherwise block earlier tags.
+        var chosenRoutes = new List<(UV Start, UV End)>(routes);
+        foreach (var plan in mutable)
+        {
+            plan.Chosen = plan.Options.OrderBy(option => Cost(option, chosenRoutes)).First();
+            chosenRoutes.AddRange(plan.Chosen.Path);
+        }
+        if (view.Scale >= 100)
+        {
+            for (var pass = 0; pass < 3; pass++)
+            {
+                var changed = false;
+                var sequence = pass % 2 == 0 ? mutable : mutable.AsEnumerable().Reverse();
+                foreach (var plan in sequence)
+                {
+                    var otherRoutes = routes.Concat(mutable.Where(other => other != plan).SelectMany(other => other.Chosen.Path)).ToList();
+                    var best = plan.Options.OrderBy(option => Cost(option, otherRoutes)).First();
+                    if (Cost(best, otherRoutes) + 0.001 >= Cost(plan.Chosen, otherRoutes)) continue;
+                    plan.Chosen = best;
+                    changed = true;
+                }
+                if (!changed) break;
+            }
+        }
+        var processed = 0;
+        foreach (var plan in mutable)
+        {
+            try
+            {
+                plan.Tag.HasLeader = true;
+                plan.Tag.LeaderEndCondition = LeaderEndCondition.Free;
+                plan.Tag.SetLeaderEnd(plan.Reference, plan.Chosen.Anchor);
+                plan.Tag.SetLeaderElbow(plan.Reference, plan.Chosen.Elbow);
                 processed++;
                 progress?.Invoke(Loc.Get("Tag_LeadersProcessed") + processed + Loc.Get("Common_Of") + tags.Count);
             }
-            catch (Exception ex)
-            {
-                Log.Error("TagSolver: ошибка простановки выноски: " + ex.Message);
-            }
+            catch (Exception ex) { Log.Error($"TagSolver: ошибка простановки выноски {plan.Tag.Id}: {ex.Message}"); }
         }
-
         return processed;
     }
 
+    private sealed class LeaderPlan
+    {
+        public IndependentTag Tag;
+        public Reference Reference;
+        public List<LeaderOption> Options = new List<LeaderOption>();
+        public LeaderOption Chosen;
+    }
+
+    private sealed class LeaderOption
+    {
+        public XYZ Anchor;
+        public XYZ Elbow;
+        public (UV Start, UV End)[] Path;
+        public double BaseScore;
+    }
+
+    private static bool SegmentsConflict(UV a, UV b, UV c, UV d, double clearance)
+    {
+        if (SegmentsCross(a, b, c, d)) return true;
+        var direction = b - a;
+        var other = d - c;
+        var length = direction.GetLength();
+        var otherLength = other.GetLength();
+        if (length < clearance || otherLength < clearance) return false;
+        var along = direction / length;
+        double Cross(UV x, UV y) => x.U * y.V - x.V * y.U;
+        if (Math.Abs(Cross(along, other / otherLength)) > 0.08) return false;
+        if (Math.Abs(Cross(along, c - a)) > clearance || Math.Abs(Cross(along, d - a)) > clearance) return false;
+        var first = (c - a).DotProduct(along);
+        var second = (d - a).DotProduct(along);
+        return Math.Min(length, Math.Max(first, second)) - Math.Max(0, Math.Min(first, second)) > 2 * clearance;
+    }
     private class AxisOnView
     {
-        public Line Axis;
+        public XYZ Start;
+        public XYZ End;
         public Plane Plane;
+
+        public (XYZ Point, double Distance) Project(XYZ point)
+        {
+            var start = Start.ProjectToPlane(Plane);
+            var end = End.ProjectToPlane(Plane);
+            var projected = point.ProjectToPlane(Plane);
+            var direction = end - start;
+            var squared = direction.DotProduct(direction);
+            var fraction = squared < 1e-12 ? 0.5 : Math.Max(0, Math.Min(1, (projected - start).DotProduct(direction) / squared));
+            var anchor = Start + (End - Start) * fraction;
+            return (anchor, anchor.ProjectToPlane(Plane).DistanceTo(projected));
+        }
     }
 
     /// <summary>Ось трубы, спроецированная на плоскость вида (null, если не прямая).</summary>
@@ -450,9 +565,8 @@ public static class TagSolverEngine
             return null;
 
         var plane = view.GetAnnotationPlane();
-        var p0 = line.GetEndPoint(0).ProjectToPlane(plane).ToXYZ(plane);
-        var p1 = line.GetEndPoint(1).ProjectToPlane(plane).ToXYZ(plane);
-        return new AxisOnView { Axis = Line.CreateBound(p0, p1), Plane = plane };
+        return TagElementExtensions.TryGetVisibleAxis(view, line, out var start, out var end)
+            ? new AxisOnView { Start = start, End = end, Plane = plane } : null;
     }
 
     // -------- марки и высотные отметки в сцене --------
@@ -463,8 +577,10 @@ public static class TagSolverEngine
         public ElementId Id;
         public Func<OutlineUV> GetOutline;
         public Func<XYZ> GetHead;
+        public Func<XYZ> GetAnchor;
         public Action<XYZ> MoveBy;
-        public bool IsSpot; // высотная отметка — не перемещается (выноска привязана к точке измерения)
+        public bool IsSpot; // высотная отметка: сохраняется измерительная точка
+        public int Priority;
         public HashSet<long> ObstacleExclusions = new HashSet<long>();
     }
 
@@ -485,6 +601,8 @@ public static class TagSolverEngine
                 Id = t.Id,
                 GetOutline = () => GetOutlineUV(t),
                 GetHead = () => t.TagHeadPosition,
+                GetAnchor = () => TagAnchor(t, view),
+                Priority = TagPriority(t),
                 MoveBy = offset => t.TagHeadPosition = t.TagHeadPosition + offset,
                 ObstacleExclusions = GetTaggedElementKeys(t),
             });
@@ -502,12 +620,50 @@ public static class TagSolverEngine
                 Id = s.Id,
                 GetOutline = () => GetSpotOutlineUV(doc, s),
                 GetHead = () => s.TextPosition,
-                MoveBy = offset => ElementTransformUtils.MoveElement(doc, s.Id, offset),
+                GetAnchor = () => s.Origin,
+                MoveBy = offset => MoveSpotHead(s, offset),
+                Priority = 0,
                 IsSpot = true,
             });
         }
 
         return marks;
+    }
+
+    private static void MoveSpotHead(SpotDimension spot, XYZ offset)
+    {
+        // Move the native shoulder together with the text; changing only the text drag
+        // point leaves the elevation symbol at its previous location in some families.
+        var target = spot.TextPosition + offset;
+        if (spot.HasLeader && spot.LeaderHasShoulder)
+            spot.LeaderShoulderPosition = spot.LeaderShoulderPosition + offset;
+        else if (spot.HasLeader)
+            spot.LeaderEndPosition = spot.LeaderEndPosition + offset;
+        if (!spot.TextPosition.IsAlmostEqualTo(target)) spot.TextPosition = target;
+    }
+    private static XYZ TagAnchor(IndependentTag tag, View view)
+    {
+        try
+        {
+            var reference = tag.GetTaggedReferences().FirstOrDefault();
+            var element = reference == null ? null : tag.Document.GetElement(reference);
+            if (element?.Location is LocationCurve location)
+            {
+                if (!TagElementExtensions.TryGetVisibleAxis(view, location.Curve, out var start, out var end)) return tag.TagHeadPosition;
+                var axis = new AxisOnView { Start = start, End = end, Plane = view.GetAnnotationPlane() };
+                return axis.Project(tag.TagHeadPosition).Point;
+            }
+            return element?.GetVisibleLocationPoint(view) ?? tag.TagHeadPosition;
+        }
+        catch { return tag.TagHeadPosition; }
+    }
+
+    private static int TagPriority(IndependentTag tag)
+    {
+        var category = tag.Category == null ? 0L : Ids.GetValue(tag.Category.Id);
+        if (category == (long)(int)BuiltInCategory.OST_MechanicalEquipmentTags || category == (long)(int)BuiltInCategory.OST_DuctTerminalTags) return 1;
+        if (category == (long)(int)BuiltInCategory.OST_PipeAccessoryTags || category == (long)(int)BuiltInCategory.OST_DuctAccessoryTags) return 2;
+        return 3;
     }
 
     private static HashSet<long> GetTaggedElementKeys(IndependentTag tag)
@@ -550,11 +706,29 @@ public static class TagSolverEngine
         if (!(view is View3D) && !(view is ViewPlan)) return index;
         var plane = view.GetAnnotationPlane();
         var categories = new ElementMulticategoryFilter(ObstacleCategories);
+        long obstacleKey = long.MinValue;
         foreach (var element in new FilteredElementCollector(doc, view.Id)
                      .WhereElementIsNotElementType().WherePasses(categories))
         {
             try
             {
+                if (element is MEPCurve curve && curve.Location is LocationCurve location && location.Curve is Line line)
+                {
+                    var connector = curve.GetConnectors().FirstOrDefault();
+                    var radius = connector == null ? 0.05 : connector.Shape == ConnectorProfileType.Round ? connector.Radius :
+                        Math.Sqrt(connector.Width * connector.Width + connector.Height * connector.Height) / 2;
+                    var step = Math.Max(radius, 3.0.MillimetersToFeet() * Math.Max(1, view.Scale));
+                    var pieces = Math.Max(1, Math.Min(80, (int)Math.Ceiling(line.Length / step)));
+                    for (var i = 0; i < pieces; i++)
+                    {
+                        var a = line.Evaluate((double)i / pieces, true).ProjectToPlane(plane);
+                        var b = line.Evaluate((double)(i + 1) / pieces, true).ProjectToPlane(plane);
+                        var outlinePart = new OutlineUV(new UV(Math.Min(a.U, b.U) - radius, Math.Min(a.V, b.V) - radius),
+                            new UV(Math.Max(a.U, b.U) + radius, Math.Max(a.V, b.V) + radius));
+                        index.Add(obstacleKey++, outlinePart, Ids.GetValue(element.Id));
+                    }
+                    continue;
+                }
                 var box = element.get_BoundingBox(view);
                 if (box == null) continue;
                 var points = Enumerable.Range(0, 8).Select(i => new XYZ(
@@ -577,7 +751,7 @@ public static class TagSolverEngine
         var result = new List<OutlineUV>();
         var annotations = new FilteredElementCollector(doc, view.Id)
             .WhereElementIsNotElementType()
-            .Where(e => e is TextNote || e is Dimension);
+            .Where(e => e is TextNote || (e is Dimension && !(e is SpotDimension)));
         foreach (var element in annotations)
         {
             try
@@ -606,49 +780,83 @@ public static class TagSolverEngine
 
 
     /// <summary>
-    /// Спиральный поиск ближайшего свободного места. Если за 12 колец места нет —
-    /// марка остаётся на элементе.
+    /// Поиск позиции с минимальным пересечением выносок и независимым зазором текста.
     /// </summary>
-    private static bool SpiralSearch(PlacedMark mark, OutlineUV outline, OutlineSpatialIndex annotations,
-        OutlineSpatialIndex systems, Dictionary<ElementId, OutlineUV> outlines, View view)
+    private static bool SearchPosition(PlacedMark mark, OutlineUV outline, OutlineSpatialIndex annotations,
+        OutlineSpatialIndex systems, Dictionary<ElementId, OutlineUV> outlines, View view, TagLayoutMode mode,
+        List<(UV Start, UV End)> leaders, bool allowSystemCrossing = false, double overflowRadius = 60)
     {
-        var width = outline.Max.U - outline.Min.U;
-        var height = outline.Max.V - outline.Min.V;
-        // Шаг в модели соответствует размеру марки на листе: фиксированный
-        // шаг в 1 фут перескакивал через маленькие зазоры и чрезмерно уводил текст.
-        var step = Math.Max(Math.Max(width, height) * 0.45,
-            1.0.MillimetersToFeet() * Math.Max(1, view.Scale));
-        for (var ring = 1; ring <= 12; ring++)
+        var paperUnit = 1.0.MillimetersToFeet() * Math.Max(1, view.Scale);
+        var step = (mode == TagLayoutMode.Zoned ? 2.5 : 1.5) * paperUnit;
+        var maximum = (allowSystemCrossing ? overflowRadius : MaxLeaderMm(mode)) * paperUnit;
+        var plane = view.GetAnnotationPlane();
+        var head = mark.GetHead().ProjectToPlane(plane);
+        var anchor = mark.GetAnchor().ProjectToPlane(plane);
+        var gap = paperUnit;
+        (OutlineUV Box, double U, double V, double Score)? best = null;
+        for (var ring = 1; ring * step <= maximum; ring++)
         {
-            var directions = 8 + (ring - 1) * 4;
+            var directions = Math.Min(64, Math.Max(16, (int)Math.Ceiling(Math.PI * ring)));
             for (var i = 0; i < directions; i++)
             {
                 var angle = i * (Math.PI * 2.0) / directions;
-                var du = ring * step * Math.Cos(angle);
-                var dv = ring * step * Math.Sin(angle);
-                var shifted = new OutlineUV(
-                    new UV(outline.Min.U + du, outline.Min.V + dv),
+                var target = new UV(anchor.U + ring * step * Math.Cos(angle), anchor.V + ring * step * Math.Sin(angle));
+                if (mode == TagLayoutMode.Zoned)
+                    target = new UV(Math.Round(target.U / step) * step, Math.Round(target.V / step) * step);
+                var du = target.U - head.U;
+                var dv = target.V - head.V;
+                var shifted = new OutlineUV(new UV(outline.Min.U + du, outline.Min.V + dv),
                     new UV(outline.Max.U + du, outline.Max.V + dv));
-                if (annotations.Intersects(shifted))
-                    continue;
-                if (systems.Intersects(shifted, mark.ObstacleExclusions))
-                    continue;
-
-                if (PlaceAt(mark, shifted, du, dv, outlines, view))
-                {
-                    annotations.Add(Ids.GetValue(mark.Id), shifted);
-                    return true;
-                }
+                var padded = new OutlineUV(new UV(shifted.Min.U - gap, shifted.Min.V - gap),
+                    new UV(shifted.Max.U + gap, shifted.Max.V + gap));
+                if (annotations.Intersects(padded)) continue;
+                var systemCrossing = systems.Intersects(padded, mark.ObstacleExclusions);
+                var leaderCrossings = leaders.Count(line => SegmentsCross(anchor, target, line.Start, line.End));
+                var leaderThroughText = leaders.Count(line => SegmentHitsBox(line.Start, line.End, padded));
+                var textThroughLeader = annotations.IntersectsSegment(anchor, target);
+                if (!allowSystemCrossing && (systemCrossing || leaderCrossings > 0 || leaderThroughText > 0 || textThroughLeader)) continue;
+                var score = target.DistanceTo(anchor) / paperUnit + (systemCrossing ? 30 : 0) +
+                    40 * leaderCrossings + 100 * leaderThroughText + (textThroughLeader ? 100 : 0);
+                if (!best.HasValue || score < best.Value.Score)
+                    best = (shifted, du, dv, score);
             }
+            if (best.HasValue && best.Value.Score <= ring * step / paperUnit + 0.01) break;
         }
+        if (!best.HasValue) return false;
+        var position = best.Value;
+        if (!PlaceAt(mark, position.Box, position.U, position.V, outlines, view)) return false;
+        annotations.Add(Ids.GetValue(mark.Id), outlines[mark.Id]);
+        return true;
+    }
 
-        return false;
+    private static bool SegmentHitsBox(UV start, UV end, OutlineUV box)
+    {
+        var left = Math.Min(start.U, end.U);
+        var right = Math.Max(start.U, end.U);
+        var bottom = Math.Min(start.V, end.V);
+        var top = Math.Max(start.V, end.V);
+        if (right < box.Min.U || left > box.Max.U || top < box.Min.V || bottom > box.Max.V) return false;
+        bool Inside(UV p) => p.U >= box.Min.U && p.U <= box.Max.U && p.V >= box.Min.V && p.V <= box.Max.V;
+        if (Inside(start) || Inside(end)) return true;
+        var a = box.Min;
+        var b = new UV(box.Max.U, box.Min.V);
+        var c = box.Max;
+        var d = new UV(box.Min.U, box.Max.V);
+        return SegmentsCross(start, end, a, b) || SegmentsCross(start, end, b, c) ||
+            SegmentsCross(start, end, c, d) || SegmentsCross(start, end, d, a);
+    }
+    private static double MaxLeaderMm(TagLayoutMode mode) => mode == TagLayoutMode.Zoned ? 35 : mode == TagLayoutMode.Detailed ? 30 : 25;
+
+    private static bool SegmentsCross(UV a, UV b, UV c, UV d)
+    {
+        double Cross(UV p, UV q, UV r) => (q.U - p.U) * (r.V - p.V) - (q.V - p.V) * (r.U - p.U);
+        return Cross(a, b, c) * Cross(a, b, d) < -1e-12 && Cross(c, d, a) * Cross(c, d, b) < -1e-12;
     }
 
     /// <summary>Uniform spatial hash for fast rectangle collision checks on the view plane.</summary>
     private sealed class OutlineSpatialIndex
     {
-        private sealed class Entry { public long Key; public OutlineUV Box; public List<long> Cells; }
+        private sealed class Entry { public long Key; public long Owner; public OutlineUV Box; public List<long> Cells; }
         private readonly double _cell;
         private readonly Dictionary<long, List<Entry>> _buckets = new Dictionary<long, List<Entry>>();
         private readonly Dictionary<long, Entry> _entries = new Dictionary<long, Entry>();
@@ -665,10 +873,10 @@ public static class TagSolverEngine
             for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) cells.Add(CellKey(x, y));
             return cells;
         }
-        public void Add(long key, OutlineUV box)
+        public void Add(long key, OutlineUV box, long? owner = null)
         {
             Remove(key);
-            var e = new Entry { Key = key, Box = box, Cells = GetCells(box) };
+            var e = new Entry { Key = key, Owner = owner ?? key, Box = box, Cells = GetCells(box) };
             _entries[key] = e;
             if (e.Cells.Count == 0) { _overflow.Add(key); return; }
             foreach (var c in e.Cells) { if (!_buckets.TryGetValue(c, out var list)) _buckets[c] = list = new List<Entry>(); list.Add(e); }
@@ -680,14 +888,15 @@ public static class TagSolverEngine
             _overflow.Remove(key);
             foreach (var c in e.Cells) if (_buckets.TryGetValue(c, out var list)) { list.Remove(e); if (list.Count == 0) _buckets.Remove(c); }
         }
+        public bool IntersectsSegment(UV start, UV end) => _entries.Values.Any(entry => SegmentHitsBox(start, end, entry.Box));
         public bool Intersects(OutlineUV box, HashSet<long> excludedKeys = null)
         {
             var cells = GetCells(box);
-            if (cells.Count == 0) return _entries.Values.Any(e => (excludedKeys == null || !excludedKeys.Contains(e.Key)) && e.Box.Intersects(box));
-            foreach (var key in _overflow) if ((excludedKeys == null || !excludedKeys.Contains(key)) && _entries.TryGetValue(key, out var large) && large.Box.Intersects(box)) return true;
+            if (cells.Count == 0) return _entries.Values.Any(e => (excludedKeys == null || !excludedKeys.Contains(e.Owner)) && e.Box.Intersects(box));
+            foreach (var key in _overflow) if (_entries.TryGetValue(key, out var large) && (excludedKeys == null || !excludedKeys.Contains(large.Owner)) && large.Box.Intersects(box)) return true;
             var seen = new HashSet<long>();
             foreach (var c in cells) if (_buckets.TryGetValue(c, out var list))
-                foreach (var e in list) if ((excludedKeys == null || !excludedKeys.Contains(e.Key)) && seen.Add(e.Key) && e.Box.Intersects(box)) return true;
+                foreach (var e in list) if ((excludedKeys == null || !excludedKeys.Contains(e.Owner)) && seen.Add(e.Key) && e.Box.Intersects(box)) return true;
             return false;
         }
     }
@@ -702,7 +911,9 @@ public static class TagSolverEngine
         var after = mark.GetHead();
         if (before == null || after == null || before.IsAlmostEqualTo(after))
             return false;
-        outlines[mark.Id] = outline;
+        var actual = after.ProjectToPlane(plane) - before.ProjectToPlane(plane);
+        outlines[mark.Id] = new OutlineUV(new UV(outline.Min.U + actual.U - du, outline.Min.V + actual.V - dv),
+            new UV(outline.Max.U + actual.U - du, outline.Max.V + actual.V - dv));
         return true;
     }
 
@@ -760,7 +971,8 @@ public static class TagSolverEngine
     /// чтобы контур покрывал текст и полку — иначе решатель коллизий
     /// считает отметки компактнее, чем они есть на виде.</summary>
     private static OutlineUV GetSpotOutlineUV(Document doc, SpotDimension spot) =>
-        BuildOutline(doc, spot.OwnerViewId, spot.TextPosition, null, 0.0, heightOverride: 0.011);
+        BuildOutline(doc, spot.OwnerViewId, spot.TextPosition,
+            string.IsNullOrWhiteSpace(spot.ValueString) ? "+00.000" : spot.ValueString, 0.0, heightOverride: 0.011);
 
     /// <summary>Значение параметра «Длина выносок» семейства марки, умноженное на масштаб.</summary>
     private static double GetLeaderLength(IndependentTag tag)
@@ -792,25 +1004,12 @@ public static class TagSolverEngine
         {
             // таблица оценки ширины по длине текста — как в Inpad:
             // резервирует место с запасом, чтобы марки не налезали друг на друга
-            var textLength = tagText?.Length ?? 12;
-            var factor = textLength switch
-            {
-                11 => 0.018,
-                12 => 0.02,
-                13 => 0.022,
-                14 => 0.024,
-                15 => 0.026,
-                16 => 0.028,
-                17 => 0.03,
-                18 => 0.032,
-                19 => 0.034,
-                20 => 0.036,
-                _ => 0.042,
-            };
-            width = scale * factor;
+            var textLength = (tagText ?? "000000").Split('\n').Max(line => line.Length);
+            width = Math.Max(4.0, textLength * 1.2).MillimetersToFeet() * scale;
         }
 
-        var height = heightOverride > 0.0 ? scale * heightOverride : scale * (5.0 / 381.0);
+        var lineCount = Math.Max(1, (tagText ?? string.Empty).Split('\n').Length);
+        var height = heightOverride > 0.0 ? scale * heightOverride : scale * ((5.0 / 381.0) + (lineCount - 1) * 1.5.MillimetersToFeet());
         width *= 1.1;
 
         var plane = view.GetAnnotationPlane();

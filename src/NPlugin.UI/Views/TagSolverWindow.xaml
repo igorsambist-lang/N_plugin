@@ -98,6 +98,8 @@
 
                 <GroupBox Header="{infra:Tr TagSolver_RulesGroup}" Margin="0,0,0,10">
                     <StackPanel>
+                        <TextBlock Text="Режим оформления" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding LayoutModes}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding LayoutMode}" Margin="0,0,0,8" />
                         <CheckBox Content="{infra:Tr TagSolver_CreateTags}" IsChecked="{Binding CreateTags}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />
                         <CheckBox Content="{infra:Tr TagSolver_SolveCollisions}" IsChecked="{Binding SolveCollisions}"
                                   Style="{StaticResource NPluginSwitch}" Margin="0,2" />

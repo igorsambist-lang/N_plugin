@@ -916,6 +916,7 @@
   "Tag_ElevationMarksPrefix": "Cotes de niveau : ",
   "Tag_EmptyCategoriesHint": "La liste des catégories est vide : actualisez la liste.",
   "Tag_ErrorTagging": "Erreur d'étiquetage : ",
+  "Tag_RemainingOverlaps": "\nChevauchements restants : {0}. Pour les zones denses, réduisez les annotations ou augmentez l’échelle.",
   "Tag_FailedMarksFullSuffix": "erreurs d'étiquetage : {0} ; cotes de niveau : {1} ; étiquettes déplacées : {2}.",
   "Tag_FailedMarksSuffix": "erreurs d'étiquetage : {0} ; cotes de niveau : {1} ; ",
   "Tag_GroupsSummary": "Groupes : {0}. Éléments sélectionnés : {1}.",

@@ -129,11 +129,12 @@ public class TagSolverService
             foreach (var spotType in new FilteredElementCollector(doc)
                 .OfClass(typeof(SpotDimensionType))
                 .Cast<SpotDimensionType>()
+                .Where(t => t.StyleType == DimensionStyleType.SpotElevation)
                 .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase))
             {
                 _vm.ElevationMarkTypes.Add(new TagTypeItem { Id = Ids.GetValue(spotType.Id), Name = spotType.Name });
             }
-            _vm.SelectDefaultElevationType();
+            _vm.SelectDefaultElevationType(targets.OfType<View3D>().Any());
 
             _vm.SetCategories(displayRoots.Select(ToRow));
             _vm.ResetProgress(targets.Count);
@@ -174,6 +175,7 @@ public class TagSolverService
 
         var pipeOptions = new PipeTaggingOptions
         {
+            LayoutMode = settings.LayoutMode,
             TagVerticalPipes = settings.TagVerticalPipes,
             PipeIsSegment = settings.PipeIsSegment,
             MinPipeLength = ParseLength(settings.MinPipeLengthMm),
@@ -187,6 +189,7 @@ public class TagSolverService
         var failedMarks = 0;
         var elevationCreated = 0;
         var moved = 0;
+        var overlapPairs = 0;
         var failedViews = 0;
 
         try
@@ -223,9 +226,13 @@ public class TagSolverService
                         var viewFailedMarks = 0;
                         var viewElevationCreated = 0;
                         var viewMoved = 0;
+                        var viewOverlapPairs = 0;
+                        var newSpotIds = new HashSet<ElementId>();
 
                         // Отметки создаются до решения наложений, чтобы они
                         // учитывались при размещении марок.
+                        var existing = new HashSet<ElementId>(new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).ToElementIds()
+                            .Concat(new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpotDimension)).ToElementIds()));
                         if (settings.PlaceElevationMarks)
                         {
                             var elevationOptions = new ElevationMarkOptions
@@ -236,7 +243,7 @@ public class TagSolverService
                                 OnPipes = settings.ElevationOnPipes,
                                 TypeId = settings.ElevationMarkTypeId != 0 ? Ids.Of(settings.ElevationMarkTypeId) : null,
                             };
-                            viewElevationCreated = TagElevationMarks.Place(view, selected, elevationOptions, _vm.TagStep);
+                            viewElevationCreated = TagElevationMarks.Place(view, selected, elevationOptions, _vm.TagStep, newSpotIds);
                         }
 
                         if (settings.CreateTags)
@@ -250,16 +257,30 @@ public class TagSolverService
 
                         if (settings.SolveCollisions)
                         {
-                            viewMoved = TagSolverEngine.SolveTagOverlaps(doc, view, _vm.TagStep);
-                            TagSolverEngine.EnableLeaderLines(doc, view, _vm.TagStep);
+                            var fixedIds = settings.CreateTags || settings.PlaceElevationMarks ? existing : null;
+                            viewMoved = TagSolverEngine.SolveTagOverlaps(doc, view, _vm.TagStep, settings.LayoutMode, fixedIds, pairs => viewOverlapPairs = pairs);
+                            TagSolverEngine.EnableLeaderLines(doc, view, _vm.TagStep, fixedIds);
                         }
 
-                        tx.Commit();
+                        var layoutFailures = new TagLayoutFailures(newSpotIds);
+                        var handling = tx.GetFailureHandlingOptions();
+                        handling.SetFailuresPreprocessor(layoutFailures);
+                        handling.SetClearAfterRollback(true);
+                        tx.SetFailureHandlingOptions(handling);
+                        if (tx.Commit() != TransactionStatus.Committed)
+                        {
+                            failedViews++;
+                            _vm.ViewStep();
+                            continue;
+                        }
+                        viewElevationCreated = newSpotIds.Count(id => doc.GetElement(id) is SpotDimension);
+                        viewFailedMarks += layoutFailures.RemovedCount;
                         created += viewCreated;
                         alreadyTagged += viewAlreadyTagged;
                         failedMarks += viewFailedMarks;
                         elevationCreated += viewElevationCreated;
                         moved += viewMoved;
+                        overlapPairs += viewOverlapPairs;
                     }
                     catch (Exception ex)
                     {
@@ -276,7 +297,8 @@ public class TagSolverService
             TaskDialog.Show("N Plugin",
                 Loc.Format("Tag_ProcessingDoneSummary", _vm.ViewsDone, failedViews) +
                 Loc.Format("Tag_MarksCreatedSummary", created, alreadyTagged) +
-                Loc.Format("Tag_FailedMarksFullSuffix", failedMarks, elevationCreated, moved));
+                Loc.Format("Tag_FailedMarksFullSuffix", failedMarks, elevationCreated, moved) +
+                (overlapPairs > 0 ? Loc.Format("Tag_RemainingOverlaps", overlapPairs) : string.Empty));
             _vm.ShowResult(created, moved, elevationCreated, alreadyTagged, failedMarks, failedViews);
         }
         catch (Exception ex)
@@ -286,6 +308,45 @@ public class TagSolverService
         }
     }
 
+    private sealed class TagLayoutFailures : IFailuresPreprocessor
+    {
+        private readonly HashSet<ElementId> _newSpots;
+        public int RemovedCount { get; private set; }
+
+        public TagLayoutFailures(HashSet<ElementId> newSpots) => _newSpots = newSpots;
+
+        public FailureProcessingResult PreprocessFailures(FailuresAccessor accessor)
+        {
+            var failures = accessor.GetFailureMessages().Where(f => f.GetSeverity() >= FailureSeverity.Error).ToList();
+            if (failures.Count == 0) return FailureProcessingResult.Continue;
+            var invalidSpots = new HashSet<ElementId>();
+            foreach (var failure in failures)
+            {
+                var definition = failure.GetFailureDefinitionId();
+                var ids = failure.GetFailingElementIds();
+                Log.Warn($"TagSolver: ошибка фиксации вида {definition.Guid}: {failure.GetDescriptionText()}; элементы {string.Join(",", ids.Select(id => Ids.GetValue(id)))}; новые отметки {_newSpots.Count}.");
+                if ((definition != BuiltInFailures.DimensionFailures.SpotDimensionReferencesNoLongerHorizontal &&
+                     definition != BuiltInFailures.DimensionFailures.SpotElevationMissesReference &&
+                     definition != BuiltInFailures.DimensionFailures.SpotDimensionFormerSetMoribundCall &&
+                     definition != BuiltInFailures.DimensionFailures.SpotDimensionFloatingPointError) ||
+                     ids.Count == 0 || ids.Any(id => !_newSpots.Contains(id)))
+                    return FailureProcessingResult.ProceedWithRollBack;
+                invalidSpots.UnionWith(ids);
+            }
+            try
+            {
+                accessor.DeleteElements(invalidSpots.ToList());
+                _newSpots.ExceptWith(invalidSpots);
+                RemovedCount += invalidSpots.Count;
+                return FailureProcessingResult.ProceedWithCommit;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("TagSolver: не удалось убрать недействительную новую высотную отметку: " + ex.Message);
+                return FailureProcessingResult.ProceedWithRollBack;
+            }
+        }
+    }
     private static double ParseLength(string millimeters)
     {
         if (string.IsNullOrWhiteSpace(millimeters))

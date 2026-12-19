@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using NPlugin.UI.Infrastructure;
+using NPlugin.Core;
 
 using Loc = NPlugin.Core.Localization.Loc;
 
@@ -75,6 +76,7 @@ public class TagRowState
 
 public class TagSolverSettings
 {
+    public TagLayoutMode LayoutMode { get; set; }
     public List<TagRowState> Rows { get; } = new List<TagRowState>();
     public bool CreateTags { get; set; } = true;
     public bool AllowDuplicateTags { get; set; }
@@ -92,6 +94,14 @@ public class TagSolverSettings
 
 public class TagSolverViewModel : ViewModelBase
 {
+    public Dictionary<TagLayoutMode, string> LayoutModes { get; } = new Dictionary<TagLayoutMode, string>
+    {
+        [TagLayoutMode.Automatic] = "Автоматический",
+        [TagLayoutMode.Detailed] = "Подробный",
+        [TagLayoutMode.Zoned] = "Зональный"
+    };
+    private TagLayoutMode _layoutMode;
+    public TagLayoutMode LayoutMode { get => _layoutMode; set => SetProperty(ref _layoutMode, value); }
     private static TagSolverSettings _lastSettings = new TagSolverSettings();
 
     public ObservableCollection<TagCategoryRow> Categories { get; } = new ObservableCollection<TagCategoryRow>();
@@ -312,9 +322,13 @@ public class TagSolverViewModel : ViewModelBase
     }
 
     /// <summary>Выбирает тип отметки по умолчанию: предпочитает высотные отметки по имени.</summary>
-    public void SelectDefaultElevationType()
+    public void SelectDefaultElevationType(bool prefer3D = false)
     {
-        SelectedElevationMarkType = ElevationMarkTypes.FirstOrDefault(t =>
+        var current = SelectedElevationMarkType;
+        var explicitType = current == null ? null : ElevationMarkTypes.FirstOrDefault(t => t.Id == current.Id);
+        var threeDimensionalType = prefer3D ? ElevationMarkTypes.FirstOrDefault(t =>
+            new[] { "3D", "3Д", "изометр", "схем", "isometric" }.Any(hint => t.Name.IndexOf(hint, StringComparison.OrdinalIgnoreCase) >= 0)) : null;
+        SelectedElevationMarkType = explicitType ?? threeDimensionalType ?? ElevationMarkTypes.FirstOrDefault(t =>
             t.Name.IndexOf(Loc.Get("Common_FloorsGen"), StringComparison.OrdinalIgnoreCase) >= 0)
             ?? ElevationMarkTypes.FirstOrDefault();
     }
@@ -383,6 +397,7 @@ public class TagSolverViewModel : ViewModelBase
     {
         var settings = new TagSolverSettings
         {
+            LayoutMode = LayoutMode,
             CreateTags = CreateTags,
             AllowDuplicateTags = AllowDuplicateTags,
             SolveCollisions = SolveCollisions,
@@ -412,6 +427,7 @@ public class TagSolverViewModel : ViewModelBase
     {
         if (settings == null)
             return;
+        LayoutMode = settings.LayoutMode;
         CreateTags = settings.CreateTags;
         AllowDuplicateTags = settings.AllowDuplicateTags;
         SolveCollisions = settings.SolveCollisions;

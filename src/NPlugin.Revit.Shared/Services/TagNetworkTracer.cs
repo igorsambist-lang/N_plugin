@@ -49,8 +49,8 @@ public static class TagNetworkTracer
         {
             try
             {
-                var startDuct = group.Elements.Where(e => e.IsDuctAppropriate()).Cast<Duct>().FirstOrDefault();
-                if (startDuct == null)
+                var startDucts = group.Elements.Where(e => e.IsDuctAppropriate()).Cast<Duct>().GroupBy(duct => duct.MEPSystem?.Id).Select(items => items.First()).ToList();
+                if (startDucts.Count == 0)
                 {
                     Log.Error($"TagSolver: воздуховоды «{group.Name}»: нет подходящих воздуховодов ({group.Elements.Count} элементов)");
                     continue;
@@ -63,7 +63,7 @@ public static class TagNetworkTracer
                 }
                 // Не объединяем сегменты через фитинги: маркировка ведётся
                 // отдельно для каждого прямого пролёта на выбранном виде.
-                var chains = TraceDuctNetwork(startDuct, group.DuctProfile, view);
+                var chains = startDucts.SelectMany(duct => TraceDuctNetwork(duct, group.DuctProfile, view)).ToList();
                 Log.Info($"TagSolver: воздуховоды «{group.Name}»: {group.Elements.Count} элементов, {chains.Count} прогонов");
                 plans.Add(new DuctPlan
                 {
@@ -521,10 +521,10 @@ public static class TagNetworkTracer
             return pipes;
 
         var uf = new UnionFind(pipes.Count);
-        foreach (var group in FittingGroups(pipes.Cast<Element>()))
+        foreach (var group in FittingGroups(pipes.Cast<Element>(), false))
         {
-            foreach (var sameDiameter in group
-                .GroupBy(k => Math.Round(pipes[k].Diameter, 4).ToString(CultureInfo.InvariantCulture)))
+            foreach (var sameDiameter in group.GroupBy(k => new { Diameter = Math.Round(pipes[k].Diameter, 4),
+                Type = pipes[k].GetTypeId(), System = pipes[k].MEPSystem?.Id, Elevation = Math.Round(PipeAxisZ(pipes[k]) / 0.032) }))
             {
                 var first = sameDiameter.First();
                 foreach (var other in sameDiameter.Skip(1))
@@ -544,8 +544,7 @@ public static class TagNetworkTracer
         var result = new List<Pipe>();
         foreach (var list in components.Values)
         {
-            var representative = list.Select(i => pipes[i]).FirstOrDefault(p => p.GetLengthOfElement() > minLength)
-                ?? list.Select(i => pipes[i]).OrderByDescending(p => p.GetLengthOfElement()).First();
+            var representative = list.Select(i => pipes[i]).OrderByDescending(p => p.GetLengthOfElement()).First();
             result.Add(representative);
         }
         return result;
@@ -627,37 +626,57 @@ public static class TagNetworkTracer
     }
 
     private static bool IsHorizontalPipe(Pipe pipe) =>
-        pipe.Location is LocationCurve lc && lc.Curve is Line line
-            ? Math.Abs(line.Direction.Z) > 0.999
-            : true;
+        pipe.Location is LocationCurve lc && lc.Curve is Line line && Math.Abs(line.Direction.Z) <= 0.01;
 
     private static bool IsHorizontal(DuctSegment segment) =>
-        Math.Abs(((Line)segment.CenterLine).Direction.Z) > 0.999;
+        segment.CenterLine is Line line && Math.Abs(line.Direction.Z) <= 0.01;
 
     private static double PipeAxisZ(Pipe pipe) =>
         ((LocationCurve)pipe.Location).Curve.GetEndPoint(0).Z;
 
+    public static List<MEPCurve> PickLevelRuns(List<MEPCurve> curves, Func<MEPCurve, double> level, double tolerance)
+    {
+        var uf = new UnionFind(curves.Count);
+        foreach (var group in FittingGroups(curves.Cast<Element>()))
+            for (var i = 0; i < group.Count; i++)
+                for (var j = i + 1; j < group.Count; j++)
+                {
+                    var a = group[i]; var b = group[j];
+                    if (SameSystem(curves[a].MEPSystem?.Id, curves[b].MEPSystem?.Id) && Math.Abs(level(curves[a]) - level(curves[b])) <= tolerance)
+                        uf.Union(a, b);
+                }
+        return Enumerable.Range(0, curves.Count).GroupBy(uf.Find)
+            .Select(group => group.Select(i => curves[i]).OrderByDescending(curve => curve.GetLengthOfElement()).First()).ToList();
+    }
+
     /// <summary>Группы индексов элементов, подключённых к общим фитингам.</summary>
-    private static List<List<int>> FittingGroups(IEnumerable<Element> elements)
+    private static List<List<int>> FittingGroups(IEnumerable<Element> elements, bool includeBranches = true)
     {
         var list = elements.ToList();
         var fittingElements = new Dictionary<ElementId, List<int>>();
+        var indices = list.Select((element, index) => new { element.Id, index }).ToDictionary(item => item.Id, item => item.index);
+        var direct = new List<List<int>>();
         for (var i = 0; i < list.Count; i++)
         {
             foreach (var connector in list[i].GetConnectors())
             {
                 foreach (Connector referenced in connector.AllRefs)
                 {
-                    if (referenced.Owner is FamilyInstance fitting)
+                    if (referenced.Owner.Id != list[i].Id && indices.TryGetValue(referenced.Owner.Id, out var index))
+                        direct.Add(new List<int> { i, index });
+                    if (referenced.Owner is FamilyInstance fitting && fitting.Category != null &&
+                        (Ids.GetValue(fitting.Category.Id) == (long)(int)BuiltInCategory.OST_PipeFitting ||
+                         Ids.GetValue(fitting.Category.Id) == (long)(int)BuiltInCategory.OST_DuctFitting) &&
+                        (includeBranches || fitting.GetConnectors().Count() == 2))
                     {
                         if (!fittingElements.TryGetValue(fitting.Id, out var group))
                             fittingElements[fitting.Id] = group = new List<int>();
-                        group.Add(i);
+                        if (!group.Contains(i)) group.Add(i);
                     }
                 }
             }
         }
-        return fittingElements.Values.ToList();
+        return fittingElements.Values.Concat(direct).ToList();
     }
 
     /// <summary>Система непересекающихся множеств для объединения прогонов.</summary>

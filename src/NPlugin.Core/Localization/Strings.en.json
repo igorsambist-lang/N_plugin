@@ -916,6 +916,7 @@
   "Tag_ElevationMarksPrefix": "Spot elevations: ",
   "Tag_EmptyCategoriesHint": "Category list is empty — refresh the list.",
   "Tag_ErrorTagging": "Tagging error: ",
+  "Tag_RemainingOverlaps": "\nRemaining annotation overlaps: {0}. For dense areas, reduce annotation count or use a larger view scale.",
   "Tag_FailedMarksFullSuffix": "tag errors: {0}; spot elevations: {1}; tags moved: {2}.",
   "Tag_FailedMarksSuffix": "tag errors: {0}; spot elevations: {1}; ",
   "Tag_GroupsSummary": "Groups: {0}. Elements selected: {1}.",

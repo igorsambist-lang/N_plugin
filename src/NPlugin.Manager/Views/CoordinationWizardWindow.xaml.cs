@@ -90,45 +90,76 @@ public partial class CoordinationWizardWindow : NPluginWindow
             ? VM.Task.Rows.Where(side => !VM.Task.ExcludedMatrixRowIds.Contains(side.RowId)).OrderBy(side => side.Order).ToArray() : Array.Empty<ClashSide>();
 
         var labels = _matrixSides.Select(MatrixSideLabel).ToArray();
-        MatrixGrid.Columns.Add(new DataGridTextColumn { Header = "A / B", Binding = new Binding("[0]"), Width = 220 });
+        var labelStyle = new Style(typeof(TextBlock));
+        labelStyle.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        labelStyle.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
+        labelStyle.Setters.Add(new Setter(TextBlock.MaxHeightProperty, 34.0));
+        labelStyle.Setters.Add(new Setter(TextBlock.ToolTipProperty, new Binding("Label")));
+        MatrixGrid.Columns.Add(new DataGridTextColumn { Header = "A / B", Binding = new Binding("Label"), Width = 130, ElementStyle = labelStyle });
         for (var column = 0; column < labels.Length; column++)
-            MatrixGrid.Columns.Add(new DataGridTextColumn
+        {
+            var header = new TextBlock
             {
-                Header = new TextBlock { Text = labels[column], TextWrapping = TextWrapping.Wrap, ToolTip = labels[column] },
-                Binding = new Binding($"[{column + 1}]"),
-                Width = 174,
-                ElementStyle = MatrixCellStyle(),
-                CellStyle = MatrixCellColor(column + 1),
+                Text = labels[column], ToolTip = labels[column], Width = 105, MaxHeight = 34,
+                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                LayoutTransform = new System.Windows.Media.RotateTransform(-90)
+            };
+            var content = new FrameworkElementFactory(typeof(ContentControl));
+            content.SetBinding(ContentControl.ContentProperty, new Binding($"Cells[{column}]"));
+            content.SetValue(ContentControl.ContentTemplateProperty, FindResource("MatrixCompactCell"));
+            content.SetValue(UIElement.IsHitTestVisibleProperty, false);
+            content.SetValue(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch);
+            var style = new Style(typeof(DataGridCell));
+            style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding($"Cells[{column}].Details")));
+            style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(1)));
+            MatrixGrid.Columns.Add(new DataGridTemplateColumn
+            {
+                Header = header, Width = 64,
+                CellTemplate = new DataTemplate { VisualTree = content },
+                CellStyle = style
             });
+        }
 
         var tests = VM.Task.Tests.ToLookup(test => test.RuleKey, StringComparer.Ordinal);
         var sequence = 0;
-        MatrixGrid.ItemsSource = _matrixSides.Select((side, row) => new[] { labels[row] }
-            .Concat(_matrixSides.Select((other, column) =>
+        MatrixGrid.ItemsSource = _matrixSides.Select((side, row) => new MatrixDisplayRow
+        {
+            Label = labels[row],
+            Cells = _matrixSides.Select((other, column) =>
             {
-                if (column < row) return "↗";
-                var rules = ClashMatrixGenerator.RulesForCell(VM.Task, side.RowId, other.RowId)
-                    .Where(rule => rule.IsEnabled)
-                    .Select(rule =>
+                if (column < row) return EmptyMatrixCell("↗", "Зеркальная ячейка");
+                var badges = new System.Collections.Generic.List<MatrixBadge>();
+                var details = new System.Collections.Generic.List<string>();
+                foreach (var rule in ClashMatrixGenerator.RulesForCell(VM.Task, side.RowId, other.RowId).Where(rule => rule.IsEnabled))
+                {
+                    var key = ClashMatrixGenerator.RuleKey(side.RowId, other.RowId, rule.RuleId);
+                    var excluded = VM.Task.ExcludedRuleKeys.Contains(key);
+                    var frozen = tests[key].Any(test => test.State == ClashPlanState.Frozen);
+                    var name = tests[key].FirstOrDefault()?.DisplayName;
+                    if (!excluded)
                     {
-                        var key = ClashMatrixGenerator.RuleKey(side.RowId, other.RowId, rule.RuleId);
-                        var state = VM.Task.ExcludedRuleKeys.Contains(key) ? " · исключено" :
-                            tests[key].Any(test => test.State == ClashPlanState.Frozen) ? " · заморожено" : "";
-                        var name = tests[key].FirstOrDefault()?.DisplayName;
-                        if (!VM.Task.ExcludedRuleKeys.Contains(key))
-                        {
-                            sequence++;
-                            if (string.IsNullOrWhiteSpace(name))
-                                name = ClashMatrixGenerator.BuildName(side, other, rule.Kind, VM.Task.NameSettings, sequence);
-                        }
-                        var prefix = rule.Kind == ClashKind.Hard ? "H" : rule.Kind == ClashKind.Duplicates ? "D" :
-                            rule.Kind == ClashKind.Clearance ? "C" : "HC";
-                        return $"{prefix} · {rule.Tolerance.ToMillimeters():0.####} мм{state}" +
-                            (string.IsNullOrWhiteSpace(name) ? "" : " · " + name);
-                    }).ToList();
-                return rules.Count == 0 ? "—" : string.Join(Environment.NewLine, rules);
-            })).ToArray()).ToArray();
-
+                        sequence++;
+                        if (string.IsNullOrWhiteSpace(name))
+                            name = ClashMatrixGenerator.BuildName(side, other, rule.Kind, VM.Task.NameSettings, sequence);
+                    }
+                    var prefix = rule.Kind == ClashKind.Hard ? "H" : rule.Kind == ClashKind.Duplicates ? "D" :
+                        rule.Kind == ClashKind.Clearance ? "C" : "HC";
+                    var resource = rule.Kind == ClashKind.Hard ? "MatrixHardBrush" : rule.Kind == ClashKind.Duplicates ? "MatrixDuplicatesBrush" :
+                        rule.Kind == ClashKind.Clearance ? "MatrixClearanceBrush" : "MatrixConservativeBrush";
+                    var tolerance = rule.Tolerance.ToMillimeters().ToString("0.####");
+                    badges.Add(new MatrixBadge
+                    {
+                        Text = $"{prefix} {tolerance}" + (excluded ? " ×" : frozen ? " ❄" : ""),
+                        Color = (System.Windows.Media.Brush)FindResource(resource),
+                        Opacity = excluded ? 0.45 : 1.0
+                    });
+                    details.Add($"{prefix} · {tolerance} мм" + (excluded ? " · исключено" : frozen ? " · заморожено" : "") +
+                        (string.IsNullOrWhiteSpace(name) ? "" : " · " + name));
+                }
+                return badges.Count == 0 ? EmptyMatrixCell("—", "Проверки не выбраны") :
+                    new MatrixDisplayCell { Badges = badges.ToArray(), Details = string.Join(Environment.NewLine, details) };
+            }).ToArray()
+        }).ToArray();
         if (oldRow >= 0 && oldRow < _matrixSides.Length && oldColumn > 0 && oldColumn < MatrixGrid.Columns.Count)
             MatrixGrid.CurrentCell = new DataGridCellInfo(MatrixGrid.Items[oldRow], MatrixGrid.Columns[oldColumn]);
         UpdateMatrixRuleEditor();
@@ -151,37 +182,30 @@ public partial class CoordinationWizardWindow : NPluginWindow
         MatrixZoomLabel.Text = $"{_matrixZoom:P0}";
     }
 
-    private static Style MatrixCellStyle()
+    private sealed class MatrixDisplayRow
     {
-        var style = new Style(typeof(TextBlock));
-        style.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
-        return style;
+        public string Label { get; set; }
+        public MatrixDisplayCell[] Cells { get; set; }
     }
 
-    private static Style MatrixCellColor(int column)
+    private sealed class MatrixDisplayCell
     {
-        var style = new Style(typeof(DataGridCell));
-        style.Setters.Add(new Setter(UIElement.SnapsToDevicePixelsProperty, true));
-        var binding = new Binding($"[{column}]") { Converter = new MatrixPatternConverter() };
-        style.Setters.Add(new Setter(Control.BackgroundProperty, binding));
-        return style;
+        public MatrixBadge[] Badges { get; set; }
+        public string Details { get; set; }
     }
 
-    private sealed class MatrixPatternConverter : IValueConverter
+    private sealed class MatrixBadge
     {
-        public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture)
-        {
-            var lines = (value as string ?? "").Split('\n');
-            var types = string.Join("+", lines.Select(line => line.Split('·')[0].Trim()).Distinct().OrderBy(kind => kind));
-            var color = types == "H" ? "#FFE8F1FB" : types == "D+H" ? "#FFECE8F8" :
-                types.Contains("C") ? "#FFE6F3EE" : types == "↗" ? "#FFF3F5F8" : "#FFFFFFFF";
-            return new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(color));
-        }
-
-        public object ConvertBack(object value, Type type, object parameter, System.Globalization.CultureInfo culture)
-            => Binding.DoNothing;
+        public string Text { get; set; }
+        public System.Windows.Media.Brush Color { get; set; }
+        public double Opacity { get; set; } = 1;
     }
 
+    private static MatrixDisplayCell EmptyMatrixCell(string symbol, string details) => new MatrixDisplayCell
+    {
+        Details = details,
+        Badges = new[] { new MatrixBadge { Text = symbol, Color = System.Windows.Media.Brushes.Transparent, Opacity = 0.45 } }
+    };
     private static string MatrixSideLabel(ClashSide side)
     {
         if (side.IsSectionMerge) return side.DisplayName + $" ({side.MergedModelIds.Count})";

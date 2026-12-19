@@ -916,6 +916,7 @@
   "Tag_ElevationMarksPrefix": "Cotas de punto: ",
   "Tag_EmptyCategoriesHint": "La lista de categorías está vacía: actualice la lista.",
   "Tag_ErrorTagging": "Error de etiquetado: ",
+  "Tag_RemainingOverlaps": "\nSolapamientos restantes: {0}. En zonas densas, reduzca las anotaciones o utilice una escala mayor.",
   "Tag_FailedMarksFullSuffix": "errores de etiquetado: {0}; cotas de punto: {1}; etiquetas movidas: {2}.",
   "Tag_FailedMarksSuffix": "errores de etiquetado: {0}; cotas de punto: {1}; ",
   "Tag_GroupsSummary": "Grupos: {0}. Elementos seleccionados: {1}.",

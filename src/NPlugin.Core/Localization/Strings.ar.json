@@ -916,6 +916,7 @@
   "Tag_ElevationMarksPrefix": "علامات المنسوب: ",
   "Tag_EmptyCategoriesHint": "قائمة الفئات فارغة — حدّث القائمة.",
   "Tag_ErrorTagging": "خطأ في الوسم: ",
+  "Tag_RemainingOverlaps": "\nتداخلات العلامات المتبقية: {0}. في المناطق الكثيفة قلل عدد العلامات أو استخدم مقياس عرض أكبر.",
   "Tag_FailedMarksFullSuffix": "أخطاء الوسم: {0}؛ علامات المنسوب: {1}؛ الوسوم المنقولة: {2}.",
   "Tag_FailedMarksSuffix": "أخطاء الوسم: {0}؛ علامات المنسوب: {1}؛ ",
   "Tag_GroupsSummary": "المجموعات: {0}. العناصر المحددة: {1}.",

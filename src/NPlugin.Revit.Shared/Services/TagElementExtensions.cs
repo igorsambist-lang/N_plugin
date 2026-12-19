@@ -51,6 +51,57 @@ public static class TagElementExtensions
         return (box.Min + box.Max) * 0.5;
     }
 
+    internal static bool TryGetVisibleAxis(View view, Curve curve, out XYZ start, out XYZ end)
+    {
+        start = curve.GetEndPoint(0);
+        end = curve.GetEndPoint(1);
+        if (!(view is View3D view3D) || !view3D.IsSectionBoxActive || !(curve is Line)) return true;
+        var box = view3D.GetSectionBox();
+        var a = box.Transform.Inverse.OfPoint(start);
+        var b = box.Transform.Inverse.OfPoint(end);
+        var lower = 0.0;
+        var upper = 1.0;
+        var begins = new[] { a.X, a.Y, a.Z };
+        var ends = new[] { b.X, b.Y, b.Z };
+        var mins = new[] { box.Min.X, box.Min.Y, box.Min.Z };
+        var maxs = new[] { box.Max.X, box.Max.Y, box.Max.Z };
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var delta = ends[axis] - begins[axis];
+            if (Math.Abs(delta) < 1e-9)
+            {
+                if (begins[axis] < mins[axis] || begins[axis] > maxs[axis]) return false;
+                continue;
+            }
+            var first = (mins[axis] - begins[axis]) / delta;
+            var second = (maxs[axis] - begins[axis]) / delta;
+            lower = Math.Max(lower, Math.Min(first, second));
+            upper = Math.Min(upper, Math.Max(first, second));
+            if (lower > upper) return false;
+        }
+        var direction = end - start;
+        end = start + direction * upper;
+        start += direction * lower;
+        return true;
+    }
+
+    internal static bool IsPointWithinSection(View view, XYZ point)
+    {
+        if (point == null) return false;
+        if (!(view is View3D view3D) || !view3D.IsSectionBoxActive) return true;
+        var box = view3D.GetSectionBox();
+        var local = box.Transform.Inverse.OfPoint(point);
+        return local.X >= box.Min.X && local.X <= box.Max.X && local.Y >= box.Min.Y && local.Y <= box.Max.Y &&
+            local.Z >= box.Min.Z && local.Z <= box.Max.Z;
+    }
+
+    internal static XYZ GetVisibleLocationPoint(this Element element, View view)
+    {
+        if (element.Location is LocationCurve location && location.Curve is Line)
+            return TryGetVisibleAxis(view, location.Curve, out var start, out var end) ? (start + end) * 0.5 : null;
+        var point = element.GetLocationPoint();
+        return IsPointWithinSection(view, point) ? point : null;
+    }
     /// <summary>True, если осевой линия элемента вертикальна (|X| &lt; 0.1 и |Y| &lt; 0.1 по направлению).</summary>
     public static bool IsVertical(this Element element)
     {
