@@ -343,6 +343,10 @@ public static class TagSolverEngine
             }
         }
 
+        if (view.Scale >= 100)
+            moved += CompactLayout(marks, outlines, fixedIds, annotationIndex, systemIndex, view, mode, progress,
+                mode == TagLayoutMode.Detailed && view.Scale == 100 ? 55 : 22);
+
         // контроль: пересечения среди итоговых контуров (марка-марка)
         var finalOutlines = outlines.Values.ToList();
         var overlapPairs = 0;
@@ -578,6 +582,7 @@ public static class TagSolverEngine
         public Func<OutlineUV> GetOutline;
         public Func<XYZ> GetHead;
         public Func<XYZ> GetAnchor;
+        public Func<XYZ, XYZ> GetAnchorForHead;
         public Action<XYZ> MoveBy;
         public bool IsSpot; // высотная отметка: сохраняется измерительная точка
         public int Priority;
@@ -602,6 +607,7 @@ public static class TagSolverEngine
                 GetOutline = () => GetOutlineUV(t),
                 GetHead = () => t.TagHeadPosition,
                 GetAnchor = () => TagAnchor(t, view),
+                GetAnchorForHead = TagAnchorResolver(t, view),
                 Priority = TagPriority(t),
                 MoveBy = offset => t.TagHeadPosition = t.TagHeadPosition + offset,
                 ObstacleExclusions = GetTaggedElementKeys(t),
@@ -640,6 +646,22 @@ public static class TagSolverEngine
         else if (spot.HasLeader)
             spot.LeaderEndPosition = spot.LeaderEndPosition + offset;
         if (!spot.TextPosition.IsAlmostEqualTo(target)) spot.TextPosition = target;
+    }
+    private static Func<XYZ, XYZ> TagAnchorResolver(IndependentTag tag, View view)
+    {
+        try
+        {
+            var reference = tag.GetTaggedReferences().FirstOrDefault();
+            var element = reference == null ? null : tag.Document.GetElement(reference);
+            if (element?.Location is LocationCurve location && TagElementExtensions.TryGetVisibleAxis(view, location.Curve, out var start, out var end))
+            {
+                var axis = new AxisOnView { Start = start, End = end, Plane = view.GetAnnotationPlane() };
+                return head => axis.Project(head).Point;
+            }
+            var anchor = element?.GetVisibleLocationPoint(view) ?? tag.TagHeadPosition;
+            return head => anchor;
+        }
+        catch { return head => head; }
     }
     private static XYZ TagAnchor(IndependentTag tag, View view)
     {
@@ -782,6 +804,85 @@ public static class TagSolverEngine
     /// <summary>
     /// Поиск позиции с минимальным пересечением выносок и независимым зазором текста.
     /// </summary>
+    private static int CompactLayout(List<PlacedMark> marks, Dictionary<ElementId, OutlineUV> outlines,
+        ISet<ElementId> fixedIds, OutlineSpatialIndex annotations, OutlineSpatialIndex systems, View view,
+        TagLayoutMode mode, Action<string> progress, double crossingPenalty)
+    {
+        var plane = view.GetAnnotationPlane();
+        var unit = 1.0.MillimetersToFeet() * view.Scale;
+        var routes = new Dictionary<ElementId, (UV Anchor, UV Head)>();
+        foreach (var mark in marks.Where(item => outlines.ContainsKey(item.Id)))
+        {
+            try { routes[mark.Id] = (mark.GetAnchor().ProjectToPlane(plane), mark.GetHead().ProjectToPlane(plane)); }
+            catch { }
+        }
+        var moved = 0;
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var changed = 0;
+            var sequence = marks.Where(item => routes.ContainsKey(item.Id) && (fixedIds == null || !fixedIds.Contains(item.Id)))
+                .OrderByDescending(item => routes[item.Id].Anchor.DistanceTo(routes[item.Id].Head)).ToList();
+            foreach (var mark in sequence)
+            {
+                var key = Ids.GetValue(mark.Id);
+                var outline = outlines[mark.Id];
+                var current = routes[mark.Id];
+                try
+                {
+                    progress?.Invoke(Loc.Get("Tag_CheckTagPrefix") + key);
+                    annotations.Remove(key);
+                    var head3 = mark.GetHead();
+                    var others = routes.Where(pair => pair.Key != mark.Id).Select(pair => pair.Value).ToList();
+                    double Score(UV anchor, UV head, OutlineUV box)
+                    {
+                        var crossings = others.Count(other => SegmentsConflict(anchor, head, other.Anchor, other.Head, 0.4 * unit));
+                        var throughText = others.Count(other => SegmentHitsBox(other.Anchor, other.Head, box));
+                        return anchor.DistanceTo(head) / unit + crossingPenalty * crossings + 45 * throughText +
+                            (annotations.IntersectsSegment(anchor, head) ? 45 : 0) + (systems.Intersects(box, mark.ObstacleExclusions) ? 12 : 0);
+                    }
+                    var bestScore = Score(current.Anchor, current.Head, outline);
+                    var bestTarget = current.Head;
+                    var bestBox = outline;
+                    var bestAnchor = current.Anchor;
+                    var step = (mode == TagLayoutMode.Zoned ? 3.0 : 2.0) * unit;
+                    var limit = Math.Min(100 * unit, Math.Max(18 * unit, current.Anchor.DistanceTo(current.Head)));
+                    for (var ring = 1; ring * step <= limit; ring++)
+                    {
+                        var directions = Math.Min(48, Math.Max(16, ring * 3));
+                        for (var index = 0; index < directions; index++)
+                        {
+                            var angle = index * Math.PI * 2 / directions;
+                            var target = new UV(current.Anchor.U + ring * step * Math.Cos(angle), current.Anchor.V + ring * step * Math.Sin(angle));
+                            if (mode == TagLayoutMode.Zoned) target = new UV(Math.Round(target.U / step) * step, Math.Round(target.V / step) * step);
+                            var delta = target - current.Head;
+                            var box = new OutlineUV(outline.Min + delta, outline.Max + delta);
+                            var padded = new OutlineUV(box.Min - new UV(unit * 0.6, unit * 0.6), box.Max + new UV(unit * 0.6, unit * 0.6));
+                            if (annotations.Intersects(padded)) continue;
+                            var anchor = mark.GetAnchorForHead == null ? current.Anchor :
+                                mark.GetAnchorForHead(head3 + plane.XVec * delta.U + plane.YVec * delta.V).ProjectToPlane(plane);
+                            var score = Score(anchor, target, box);
+                            if (score + 0.01 >= bestScore) continue;
+                            bestScore = score;
+                            bestTarget = target;
+                            bestBox = box;
+                            bestAnchor = anchor;
+                        }
+                    }
+                    var move = bestTarget - current.Head;
+                    if (move.GetLength() > 0.1 * unit && PlaceAt(mark, bestBox, move.U, move.V, outlines, view))
+                    {
+                        routes[mark.Id] = (bestAnchor, mark.GetHead().ProjectToPlane(plane));
+                        changed++;
+                    }
+                }
+                catch (Exception ex) { Log.Warn($"TagSolver: уточнение позиции {mark.Id}: {ex.Message}"); }
+                finally { annotations.Add(key, outlines[mark.Id]); }
+            }
+            moved += changed;
+            if (changed == 0) break;
+        }
+        return moved;
+    }
     private static bool SearchPosition(PlacedMark mark, OutlineUV outline, OutlineSpatialIndex annotations,
         OutlineSpatialIndex systems, Dictionary<ElementId, OutlineUV> outlines, View view, TagLayoutMode mode,
         List<(UV Start, UV End)> leaders, bool allowSystemCrossing = false, double overflowRadius = 60)
