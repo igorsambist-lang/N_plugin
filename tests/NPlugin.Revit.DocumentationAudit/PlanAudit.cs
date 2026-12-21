@@ -128,6 +128,55 @@ public sealed class PlanAudit : IExternalApplication
             catch (Exception ex) { errors++; Log($"TOPOLOGY ERROR {fitting.Id.Value} {ex.Message}"); }
         }
         Log($"TOPOLOGY RESULT curves={curves.Count} planned={owners.Count} runs={runs} bends={bends} branches={branches} straight={straight} offsets={offsets} errors={errors}");
+        TestVerticalTransitions(curves, owners);
+    }
+
+    private static void TestVerticalTransitions(List<MEPCurve> curves, Dictionary<ElementId, ElementId> owners)
+    {
+        var fittingCategories = new[] { BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_ConduitFitting };
+        bool Vertical(MEPCurve curve) => curve.Location is LocationCurve location && location.Curve is Line line && new XYZ(line.Direction.X, line.Direction.Y, 0).GetLength() * line.Length * 304.8 <= 1;
+        List<Connector> Ports(Element element) => (element is MEPCurve mep ? mep.ConnectorManager?.Connectors : (element as FamilyInstance)?.MEPModel?.ConnectorManager?.Connectors)?.Cast<Connector>().Where(c => c.ConnectorType == ConnectorType.End).ToList() ?? new List<Connector>();
+        var unique = new HashSet<string>();
+        int transitions = 0, aligned = 0, shifted = 0, bends = 0, boundary = 0, errors = 0;
+        var verticals = curves.Where(Vertical).ToList();
+        foreach (var curve in verticals.Where(c => owners.ContainsKey(c.Id))) Log($"VERTICAL INVALID represented={curve.Id.Value}");
+        foreach (var vertical in verticals)
+        {
+            var visited = new HashSet<ElementId>();
+            var queue = new Queue<Element>(); queue.Enqueue(vertical);
+            var ends = new List<MEPCurve>();
+            while (queue.Count > 0)
+            {
+                var element = queue.Dequeue();
+                if (!visited.Add(element.Id)) continue;
+                if (element is MEPCurve horizontal && !Vertical(horizontal)) { if (owners.ContainsKey(horizontal.Id)) ends.Add(horizontal); continue; }
+                if (!(element is MEPCurve) && !fittingCategories.Contains((BuiltInCategory)(element.Category?.Id.Value ?? 0))) continue;
+                var ports = Ports(element);
+                if (ports.Count != 2) continue;
+                foreach (var port in ports.Where(c => c.IsConnected))
+                    foreach (Connector connected in port.AllRefs)
+                        if (connected.Owner.Id != element.Id && connected.ConnectorType == ConnectorType.End && port.IsConnectedTo(connected)) queue.Enqueue(connected.Owner);
+            }
+            if (ends.Count != 2) continue;
+            var key = string.Join("/", ends.Select(c => c.Id.Value).OrderBy(id => id));
+            if (!unique.Add(key)) continue;
+            var a = (Line)((LocationCurve)ends[0].Location).Curve;
+            var b = (Line)((LocationCurve)ends[1].Location).Curve;
+            var da = new XYZ(a.Direction.X, a.Direction.Y, 0).Normalize();
+            var db = new XYZ(b.Direction.X, b.Direction.Y, 0).Normalize();
+            var same = owners[ends[0].Id] == owners[ends[1].Id];
+            var distance = Math.Abs((b.GetEndPoint(0) - a.GetEndPoint(0)).DotProduct(XYZ.BasisZ.CrossProduct(da))) * 304.8;
+            bool expectedSame = false;
+            string kind;
+            if (Math.Abs(da.DotProduct(db)) < Math.Cos(Math.PI / 180)) { bends++; kind = "bend"; }
+            else if (distance > 1.00001) { shifted++; kind = "shifted"; }
+            else if (ends[0].Category.Id != ends[1].Category.Id || ends[0].MEPSystem != null && ends[1].MEPSystem != null && ends[0].MEPSystem.Id != ends[1].MEPSystem.Id) { boundary++; kind = "system-boundary"; }
+            else { aligned++; expectedSame = true; kind = "aligned"; }
+            var pass = expectedSame == same;
+            transitions++; if (!pass) errors++;
+            Log($"VERTICAL {kind} vertical={vertical.Id.Value} ends={key} offsetMm={distance:F3} merged={same} pass={pass}");
+        }
+        Log($"VERTICAL RESULT curves={verticals.Count} transitions={transitions} aligned={aligned} shifted={shifted} bends={bends} boundaries={boundary} representedVerticals={verticals.Count(c => owners.ContainsKey(c.Id))} errors={errors}");
     }
     private static void TestDimensions(ViewPlan view)
     {
@@ -156,6 +205,20 @@ public sealed class PlanAudit : IExternalApplication
         var linkedNative = new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().Count(dimension => dimension.References.Cast<Reference>().Any(reference => reference.LinkedElementId != ElementId.InvalidElementId));
         Log($"DIM RESULT initial={initial} preview={preview.Potential} afterPreview={afterPreview} created={result.Created} afterCreate={afterCreate} repeated={repeated.Created} duplicate={repeated.Duplicates} excluded={result.Excluded} linkedNative={linkedNative}");
         foreach (var issue in result.Issues.Take(40)) Log("DIM ISSUE " + issue);
+        LogPlacement(view, "optimized");
+        ViewPlan control;
+        using (var tx = new Transaction(doc, "Audit placement without model obstacle scoring"))
+        {
+            tx.Start();
+            control = (ViewPlan)doc.GetElement(view.Duplicate(ViewDuplicateOption.Duplicate));
+            control.Name = "NPlugin placement control";
+            tx.Commit();
+        }
+        settings.AvoidModelText = false;
+        SmartDimensionEngine.Run(control, settings, linkSources, false);
+        LogPlacement(control, "control");
+        ExportPlanImage(doc, control, "placement-control");
+        settings.AvoidModelText = true;
         if (result.Created == 0)
         {
             CreateHostFixture(view);
@@ -186,6 +249,7 @@ public sealed class PlanAudit : IExternalApplication
         var third = SmartDimensionEngine.Run(parallelView, settings, linkSources, false);
         Log($"DIM PARALLEL STABILITY first={firstNative.Count} second={parallelNative.Count} thirdCreated={third.Created} final={NativeParallel().Count}");
         Log($"DIM PARALLEL preview={parallelPreview.Potential} created={parallelResult.Created} visible={parallelNative.Count} chains={parallelNative.Count(d => d.References.Size > 2)} repeated={parallelRepeat.Created} excluded={parallelResult.Excluded}");
+        LogPlacement(parallelView, "parallel");
         foreach (var dimension in parallelNative.Where(d => d.References.Size > 2)) Log($"DIM PARALLEL NATIVE {dimension.Id.Value} refs={dimension.References.Size} segments={dimension.Segments.Size} values={string.Join(",", dimension.Segments.Cast<DimensionSegment>().Select(s => s.Value))}");
         foreach (var issue in parallelResult.Issues) Log("DIM PARALLEL ISSUE " + issue);
         ExportPlanImage(doc, parallelView, "parallel-100");
@@ -211,8 +275,120 @@ public sealed class PlanAudit : IExternalApplication
         foreach (var dimension in new FilteredElementCollector(doc, gridView.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
             Log($"DIM GRID NATIVE {dimension.Id.Value} refs={dimension.References.Size} segments={dimension.Segments.Size} values={string.Join(",", dimension.Segments.Cast<DimensionSegment>().Select(s => s.Value))} value={dimension.Value}");
         foreach (var issue in grids.Issues) Log("DIM GRID ISSUE " + issue);
+        TestBatchAndRefresh(view, parallelView, gridView, linkSources);
         foreach (var dimension in new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
             Log($"DIM NATIVE {dimension.Id.Value} value={dimension.Value} refs={dimension.References.Size} linked={dimension.References.Cast<Reference>().Count(reference => reference.LinkedElementId != ElementId.InvalidElementId)}");
+    }
+
+    private static void LogPlacement(ViewPlan view, string label)
+    {
+        var type = typeof(SmartDimensionEngine).Assembly.GetType("NPlugin.Services.Documentation.Dimensions.DimensionPlacement", true)!;
+        var placement = Activator.CreateInstance(type, view, true)!;
+        var crossing = type.GetMethod("ModelCrossingScore")!;
+        var dimensions = new FilteredElementCollector(view.Document, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().Where(d => d is not SpotDimension).ToList();
+        var scores = new List<double>();
+        foreach (var dimension in dimensions)
+        {
+            if (dimension.Curve is not Line line) continue;
+            var segments = dimension.Segments.Cast<DimensionSegment>().ToList();
+            if (segments.Count == 0) Add(dimension.Origin, dimension.Value ?? 0);
+            else foreach (var segment in segments) Add(segment.Origin, segment.Value ?? 0);
+            void Add(XYZ origin, double value)
+            {
+                if (value <= view.Document.Application.ShortCurveTolerance) return;
+                var geometry = Line.CreateBound(origin - line.Direction * (value / 2), origin + line.Direction * (value / 2));
+                scores.Add((double)crossing.Invoke(placement, new object[] { geometry })!);
+            }
+        }
+        Log($"PLACEMENT {label} dimensions={dimensions.Count} segments={scores.Count} crossingSegments={scores.Count(s => s > 0)} crossingScore={scores.Sum()} scorePerSegment={(scores.Count == 0 ? 0 : scores.Average()):F3}");
+    }
+
+    private static void TestBatchAndRefresh(ViewPlan source, ViewPlan parallelView, ViewPlan gridView, List<DimensionSource> sources)
+    {
+        var doc = source.Document;
+        var settings = SmartDimensionSettings.CreateDefault();
+        settings.SearchRadiusMm = 10000;
+        settings.IncludeGridDimensions = true;
+        var ownership = typeof(SmartDimensionEngine).Assembly.GetType("NPlugin.Services.Documentation.Dimensions.DimensionOwnership", true)!.GetMethod("IsOwned")!;
+        bool Owned(Dimension d) => (bool)ownership.Invoke(null, new object[] { d })!;
+        List<Dimension> Native(ViewPlan view) => new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().Where(d => d is not SpotDimension).ToList();
+        var views = new List<ViewPlan>();
+        using (var tx = new Transaction(doc, "Audit separate batch views"))
+        {
+            tx.Start();
+            foreach (var scale in new[] { 50, 200, 100 })
+            {
+                var view = (ViewPlan)doc.GetElement(source.Duplicate(ViewDuplicateOption.Duplicate));
+                view.Name = $"NPlugin batch audit {scale}";
+                view.Scale = scale;
+                views.Add(view);
+            }
+            tx.Commit();
+        }
+        void Complete(ViewPlan view, SmartDimensionReport report)
+        {
+            Log($"BATCH {settings.Mode} view={view.Name} created={report.Created} potential={report.Potential} excluded={report.Excluded}");
+            if (settings.Mode == DimensionRunMode.UpdateOwned || settings.Mode == DimensionRunMode.RecreateOwned)
+                foreach (var issue in report.Issues) Log($"BATCH {settings.Mode} ISSUE {issue}");
+        }
+        void Failure(ViewPlan view, string message) => Log($"BATCH FAILED view={view.Name} {message}");
+        var batch = views.Take(2).ToList();
+        var preview = SmartDimensionService.RunBatch(batch, settings, sources, true, () => false, Complete, Failure);
+        Log($"BATCH PREVIEW done={preview} actual={string.Join(",", batch.Select(v => Native(v).Count))}");
+        var executed = SmartDimensionService.RunBatch(batch, settings, sources, false, () => false, Complete, Failure);
+        Log($"BATCH CREATE done={executed} actual={string.Join(",", batch.Select(v => Native(v).Count))}");
+        foreach (var view in batch) ExportPlanImage(doc, view, "batch-" + view.Scale);
+        var cancelled = false;
+        var partialBeforeCancel = 0;
+        var cancelDone = SmartDimensionService.RunBatch(new[] { views.Last() }, settings, sources, false, () => cancelled, Complete, Failure, progressCount: (current, maximum) => { if (current >= 12) { partialBeforeCancel = Native(views.Last()).Count; cancelled = true; } });
+        Log($"BATCH CANCEL requested={cancelled} done={cancelDone} partialBeforeCancel={partialBeforeCancel} actual={Native(views.Last()).Count}");
+        // Prepare an unowned linear dimension from an existing native reference pair.
+        ElementId manual = ElementId.InvalidElementId;
+        var existingGrid = Native(gridView).FirstOrDefault(d => d.References.Size == 2);
+        if (existingGrid != null && existingGrid.Curve is Line gridLine && existingGrid.Value is double distance)
+        {
+            using var tx = new Transaction(doc, "Manual native audit dimension");
+            tx.Start();
+            try
+            {
+                var refs = new ReferenceArray(); foreach (Reference reference in existingGrid.References) refs.Append(reference);
+                var point = existingGrid.Origin - XYZ.BasisZ.CrossProduct(gridLine.Direction) * 2;
+                var dimension = doc.Create.NewDimension(gridView, Line.CreateBound(point - gridLine.Direction * (distance / 2), point + gridLine.Direction * (distance / 2)), refs);
+                manual = dimension.Id;
+                if (tx.Commit() != TransactionStatus.Committed) manual = ElementId.InvalidElementId;
+            }
+            catch (Exception ex) { tx.RollBack(); Log("BATCH MANUAL ERROR " + ex.Message); }
+        }
+        string Signature(Dimension dimension) => string.Join("|", dimension.References.Cast<Reference>().Select(reference => reference.ConvertToStableRepresentation(doc)).OrderBy(value => value, StringComparer.Ordinal));
+        var refresh = new[] { parallelView, gridView };
+        // One existing mounting dimension and one chain emulate the earlier metadata format.
+        var legacySchema = Autodesk.Revit.DB.ExtensibleStorage.Schema.Lookup(new Guid("416319e4-d562-4256-be40-610c1b6d07e6"));
+        var legacy = Native(parallelView).Where(Owned).GroupBy(d => d.References.Size > 2).Select(group => group.First()).ToList();
+        if (legacySchema != null && legacy.Count > 0)
+        {
+            using var tx = new Transaction(doc, "Audit earlier dimension reference metadata");
+            tx.Start();
+            foreach (var dimension in legacy)
+            {
+                var entity = dimension.GetEntity(legacySchema);
+                entity.Set(legacySchema.GetField("References"), string.Join("|", dimension.References.Cast<Reference>().Select(r => r.ConvertToStableRepresentation(doc))));
+                dimension.SetEntity(entity);
+            }
+            tx.Commit();
+        }
+        Log($"BATCH LEGACY count={legacy.Count}");
+        var before = refresh.SelectMany(Native).Where(Owned).ToDictionary(d => d.Id, Signature);
+        var beforeChains = refresh.SelectMany(Native).Count(d => Owned(d) && d.References.Size > 2);
+        settings.Mode = DimensionRunMode.UpdateOwned;
+        var updated = SmartDimensionService.RunBatch(refresh, settings, sources, false, () => false, Complete, Failure);
+        var afterUpdate = refresh.SelectMany(Native).Where(Owned).ToDictionary(d => d.Id, Signature);
+        Log($"BATCH UPDATE done={updated} before={before.Count} after={afterUpdate.Count} retained={afterUpdate.Count(pair => before.TryGetValue(pair.Key, out var signature) && signature == pair.Value)} chains={beforeChains} manualPreserved={manual != ElementId.InvalidElementId && doc.GetElement(manual) != null}");
+        settings.Mode = DimensionRunMode.RecreateOwned;
+        var recreated = SmartDimensionService.RunBatch(refresh, settings, sources, false, () => false, Complete, Failure);
+        var afterRecreate = refresh.SelectMany(Native).Where(Owned).ToDictionary(d => d.Id, Signature);
+        Log($"BATCH RECREATE done={recreated} before={afterUpdate.Count} after={afterRecreate.Count} newIds={afterRecreate.Keys.Count(id => !afterUpdate.ContainsKey(id))} sameReferences={afterRecreate.Values.OrderBy(x => x).SequenceEqual(afterUpdate.Values.OrderBy(x => x))} chains={refresh.SelectMany(Native).Count(d => Owned(d) && d.References.Size > 2)} manualPreserved={manual != ElementId.InvalidElementId && doc.GetElement(manual) != null}");
+        ExportPlanImage(doc, parallelView, "recreated-parallel");
+        ExportPlanImage(doc, gridView, "recreated-grids");
     }
 
     private static void TestEquipment(ViewPlan source)
