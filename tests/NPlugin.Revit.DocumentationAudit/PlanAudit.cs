@@ -36,13 +36,36 @@ public sealed class PlanAudit : IExternalApplication
             Log("MODEL " + doc.Title + " plans=" + plans.Count);
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_EQUIPMENT_ONLY") == "1";
             var parallelOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_PARALLEL_ONLY") == "1";
-            var auditPlans = equipmentOnly || parallelOnly ? plans.Where(v => v.Name == "План антресоли на отметке 3.000(2)").DefaultIfEmpty(plans.First()).ToList() : plans;
+            var denseOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DENSE_ONLY") == "1";
+            var realLinks = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_REAL_LINKS");
+            var auditPlans = equipmentOnly || parallelOnly || denseOnly || !string.IsNullOrWhiteSpace(realLinks) ? plans.Where(v => v.Name == "План антресоли на отметке 3.000(2)").DefaultIfEmpty(plans.First()).ToList() : plans;
             var candidates = auditPlans.Select(v => new { View = v, Count = new FilteredElementCollector(doc, v.Id).OfClass(typeof(MEPCurve)).WhereElementIsNotElementType().GetElementCount() }).Where(x => x.Count > 8).OrderByDescending(x => x.Count).ToList();
             Log(string.Join(" | ", candidates.Take(15).Select(c => c.View.Name + "=" + c.Count)));
             var source = candidates.FirstOrDefault(x => x.View.Name.Contains("План антресоли"))?.View ?? candidates.FirstOrDefault(x => x.View.ViewType != ViewType.CeilingPlan)?.View ?? candidates.FirstOrDefault()?.View ?? throw new InvalidOperationException("No MEP plan found");
             var curves = new FilteredElementCollector(doc, source.Id).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().Where(e => e is Pipe || e is Duct).Where(e => e.Location is LocationCurve).Select(e => ((LocationCurve)e.Location).Curve.Evaluate(0.5, true)).ToList();
             var center = curves.Take(300).Select(p => new { Point = p, Count = curves.Count(q => Math.Abs(p.X - q.X) < 10 && Math.Abs(p.Y - q.Y) < 10) }).Where(x => x.Count >= 12).OrderBy(x => Math.Abs(x.Count - 30)).FirstOrDefault()?.Point ?? curves.First();
             var dimensionOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DIMENSIONS_ONLY") == "1";
+            if (denseOnly)
+            {
+                var fixture = TestDenseLayout(doc, source, center);
+                if (!string.IsNullOrWhiteSpace(realLinks))
+                {
+                    if (fixture != ElementId.InvalidElementId)
+                    {
+                        using var tx = new Transaction(doc, "Remove synthetic density reference before real coordination test");
+                        tx.Start(); doc.Delete(fixture); tx.Commit();
+                    }
+                    TestRealLinks(doc, source, center, realLinks);
+                }
+                Log("DONE");
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(realLinks))
+            {
+                TestRealLinks(doc, source, center, realLinks);
+                Log("DONE");
+                return;
+            }
             if (dimensionOnly && !equipmentOnly && !parallelOnly) TestTopology(source);
             foreach (var scale in dimensionOnly ? new[] { 100 } : new[] { 50, 100, 200 })
             {
@@ -54,6 +77,136 @@ public sealed class PlanAudit : IExternalApplication
         }
         catch (Exception ex) { Log("FATAL " + ex); }
         finally { if (doc != null) doc.Close(false); File.WriteAllText(Path.Combine(Output, "finished.txt"), "finished"); }
+    }
+
+    private static void TestRealLinks(Document doc, ViewPlan source, XYZ center, string directory)
+    {
+        var sources = new List<DimensionSource>();
+        foreach (var pair in new[] { ("Donskaya_PD_AR", DimensionSourceKind.Architecture), ("Donskaya_PD_ST", DimensionSourceKind.Structure) })
+        {
+            try
+            {
+                var path = Path.Combine(directory, pair.Item1 + ".rvt");
+                if (!File.Exists(path)) throw new FileNotFoundException("Reference copy missing", path);
+                var existing = new FilteredElementCollector(doc).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().FirstOrDefault(link => link.Name.Contains(pair.Item1, StringComparison.OrdinalIgnoreCase));
+                RevitLinkInstance instance = null;
+                var modelPath = ModelPathUtils.ConvertUserVisiblePathToModelPath(path);
+                if (existing != null)
+                {
+                    instance = existing;
+                    if (existing.GetLinkDocument() == null)
+                    {
+                        try { ((RevitLinkType)doc.GetElement(existing.GetTypeId())).LoadFrom(modelPath, new WorksetConfiguration(WorksetConfigurationOption.OpenAllWorksets)); }
+                        catch (Exception ex) { Log("REAL LINK reload failed " + ex.Message); instance = null; }
+                    }
+                }
+                if (instance == null || instance.GetLinkDocument() == null)
+                {
+                    using var tx = new Transaction(doc, "Load real local coordination model");
+                    tx.Start();
+                    var link = RevitLinkType.Create(doc, modelPath, new RevitLinkOptions(false));
+                    instance = RevitLinkInstance.Create(doc, link.ElementId);
+                    tx.Commit();
+                }
+                var linked = instance.GetLinkDocument();
+                if (linked == null) throw new InvalidOperationException("Link unavailable: " + pair.Item1);
+                var walls = new FilteredElementCollector(linked).OfClass(typeof(Wall)).GetElementCount();
+                var grids = new FilteredElementCollector(linked).OfClass(typeof(Grid)).GetElementCount();
+                var columns = new FilteredElementCollector(linked).WherePasses(new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns })).WhereElementIsNotElementType().GetElementCount();
+                Log($"REAL LINK {pair.Item1} id={instance.Id.Value} reused={existing != null} origin={instance.GetTotalTransform().Origin} walls={walls} columns={columns} grids={grids}");
+                sources.Add(new DimensionSource { Link = instance, Kind = pair.Item2, Priority = pair.Item2 == DimensionSourceKind.Architecture ? 10 : 20 });
+            }
+            catch (Exception ex) { Log($"REAL LINK FAILED {pair.Item1} {ex.Message}"); }
+        }
+        ViewPlan view;
+        using (var tx = new Transaction(doc, "Real coordination plan audit"))
+        {
+            tx.Start();
+            view = (ViewPlan)doc.GetElement(source.Duplicate(ViewDuplicateOption.Duplicate));
+            view.Name = "NPlugin real coordination links";
+            view.ViewTemplateId = ElementId.InvalidElementId;
+            view.Scale = 100;
+            var crop = view.CropBox;
+            var local = crop.Transform.Inverse.OfPoint(center);
+            crop.Min = new XYZ(local.X - 25, local.Y - 25, crop.Min.Z);
+            crop.Max = new XYZ(local.X + 25, local.Y + 25, crop.Max.Z);
+            view.CropBox = crop;
+            view.CropBoxActive = true;
+            var hidden = sources.Where(item => item.Link.IsHidden(view)).Select(item => item.Link.Id).ToList();
+            if (hidden.Count > 0) view.UnhideElements(hidden);
+            tx.Commit();
+        }
+        var visible = new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).ToElementIds();
+        var selected = sources.Where(item => visible.Contains(item.Link.Id)).ToList();
+        Log($"REAL LINK visible={selected.Count}/{sources.Count}");
+        if (selected.Count == 0) return;
+        var settings = SmartDimensionSettings.CreateDefault();
+        settings.IncludeGridDimensions = true;
+        settings.SearchRadiusMm = 10000;
+        var result = SmartDimensionEngine.Run(view, settings, selected, false);
+        var repeat = SmartDimensionEngine.Run(view, settings, selected, false);
+        var native = new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().ToList();
+        Log($"REAL RESULT created={result.Created} visible={native.Count} repeat={repeat.Created} excluded={result.Excluded}");
+        foreach (var item in selected)
+            Log($"REAL NATIVE {item.Kind} dimensions={native.Count(d => d.References.Cast<Reference>().Any(r => r.ElementId == item.Link.Id && r.LinkedElementId != ElementId.InvalidElementId))}");
+        foreach (var issue in result.Issues.Take(40)) Log("REAL ISSUE " + issue);
+        LogPlacement(view, "real-links");
+        Log(DimensionLayoutAudit.Measure(view, "real-links"));
+        ExportPlanImage(doc, view, "real-links-100");
+    }
+
+    private static ElementId TestDenseLayout(Document doc, ViewPlan source, XYZ center)
+    {
+        var views = new List<(ViewPlan View, bool Chain)>();
+        using (var tx = new Transaction(doc, "Dense layout comparison"))
+        {
+            tx.Start();
+            foreach (var scale in Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DENSE_200_ONLY") == "1" ? new[] { 200 } : new[] { 100, 200 })
+            foreach (var chain in new[] { false, true })
+            {
+                var view = (ViewPlan)doc.GetElement(source.Duplicate(ViewDuplicateOption.Duplicate));
+                view.Name = $"NPlugin density {scale} {(chain ? "chain" : "independent")}";
+                view.ViewTemplateId = ElementId.InvalidElementId;
+                view.Scale = scale;
+                var crop = view.CropBox;
+                var local = crop.Transform.Inverse.OfPoint(center);
+                crop.Min = new XYZ(local.X - 12, local.Y - 12, crop.Min.Z);
+                crop.Max = new XYZ(local.X + 12, local.Y + 12, crop.Max.Z);
+                view.CropBox = crop;
+                view.CropBoxActive = true;
+                view.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.Set(1);
+                views.Add((view, chain));
+            }
+            tx.Commit();
+        }
+        var referenceView = views[0].View;
+        var fixtureId = ElementId.InvalidElementId;
+        var links = new FilteredElementCollector(doc, referenceView.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().Where(link => link.GetLinkDocument() != null).ToList();
+        if (links.Count == 0)
+        {
+            var fixture = CreateFixtureLink(referenceView);
+            if (fixture != null) { links.Add(fixture); fixtureId = fixture.Id; }
+        }
+        var sources = links.Select(link => new DimensionSource { Link = link, Kind = DimensionSourceKind.Architecture, Priority = 0 }).ToList();
+        foreach (var scenario in views)
+        {
+            var settings = SmartDimensionSettings.CreateDefault();
+            settings.SearchRadiusMm = 10000;
+            settings.StrictDenseText = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_STRICT_DENSE") == "1";
+            foreach (var rule in settings.Categories.Where(r => r.Category == DimensionTargetKind.Duct || r.Category == DimensionTargetKind.Pipe)) rule.CombineParallel = scenario.Chain;
+            var view = scenario.View;
+            int Count() => new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).GetElementCount();
+            var report = SmartDimensionEngine.Run(view, settings, sources, false);
+            var initial = Count();
+            var repeat = SmartDimensionEngine.Run(view, settings, sources, false);
+            var label = $"{view.Scale}-{(scenario.Chain ? "chain" : "independent")}";
+            Log($"DENSE {label} created={report.Created} initial={initial} repeat={repeat.Created} actual={Count()} excluded={report.Excluded}");
+            LogPlacement(view, label);
+            Log(DimensionLayoutAudit.Measure(view, label));
+            foreach (var issue in report.Issues) Log($"DENSE ISSUE {label} {issue}");
+            ExportPlanImage(doc, view, "density-" + label);
+        }
+        return fixtureId;
     }
 
     private static void ExportPlanImage(Document doc, ViewPlan view, string name)
