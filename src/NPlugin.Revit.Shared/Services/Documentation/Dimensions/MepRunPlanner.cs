@@ -18,14 +18,14 @@ internal static class MepRunPlanner
 {
     public static List<MepRun> Build(ViewPlan view, IEnumerable<MEPCurve> elements, SmartDimensionSettings settings, DimensionAnchor anchor)
     {
-        var visible = elements.Where(element => Axis(element, out _, out _) && VisibleLength(view, element) > 1e-6).ToDictionary(element => element.Id);
+        var linear = Math.Max(1e-6, settings.LinearToleranceMm / 304.8);
+        var visible = elements.Where(element => Axis(element, out _, out _, linear) && VisibleLength(view, element) > linear).ToDictionary(element => element.Id);
         var parent = visible.Keys.ToDictionary(id => id, id => id);
         var membersByRoot = visible.ToDictionary(item => item.Key, item => new List<MEPCurve> { item.Value });
         var cosine = Math.Cos(settings.AngularToleranceDegrees * Math.PI / 180);
-        var linear = settings.LinearToleranceMm / 304.8;
         foreach (var element in visible.Values.OrderBy(element => Ids.GetValue(element.Id)))
         {
-            foreach (var connected in Neighbors(element, visible))
+            foreach (var connected in Neighbors(element, visible, linear).OrderBy(item => Ids.GetValue(item.Id)))
             {
                 if (!SameRun(element, connected, cosine, linear, anchor)) continue;
                 var a = Find(element.Id);
@@ -57,21 +57,24 @@ internal static class MepRunPlanner
         return new XYZ(end.X - start.X, end.Y - start.Y, 0).GetLength();
     }
 
-    private static bool Axis(MEPCurve element, out XYZ point, out XYZ direction)
+    private static bool Axis(MEPCurve element, out XYZ point, out XYZ direction, double minProjection)
     {
         point = XYZ.Zero; direction = XYZ.Zero;
         if (!(element.Location is LocationCurve location) || !(location.Curve is Line line)) return false;
         point = line.GetEndPoint(0);
         var delta = line.GetEndPoint(1) - point;
         direction = new XYZ(delta.X, delta.Y, 0);
-        if (direction.GetLength() < 1e-6) return false;
+        if (direction.GetLength() <= minProjection) return false;
         direction = direction.Normalize();
         return true;
     }
 
+    public static bool IsVerticalProjection(MEPCurve element, double linearToleranceFeet) => element.Location is LocationCurve location && location.Curve is Line line &&
+        new XYZ(line.Direction.X, line.Direction.Y, 0).GetLength() * line.Length <= Math.Max(1e-6, linearToleranceFeet);
+
     private static bool SameRun(MEPCurve a, MEPCurve b, double cosine, double linear, DimensionAnchor anchor)
     {
-        if (a.Category.Id != b.Category.Id || !Axis(a, out var pa, out var da) || !Axis(b, out var pb, out var db)) return false;
+        if (a.Category.Id != b.Category.Id || !Axis(a, out var pa, out var da, Math.Max(1e-6, linear)) || !Axis(b, out var pb, out var db, Math.Max(1e-6, linear))) return false;
         if (a.MEPSystem != null && b.MEPSystem != null && a.MEPSystem.Id != b.MEPSystem.Id) return false;
         if (Math.Abs(da.DotProduct(db)) < cosine || Math.Abs((pb - pa).DotProduct(XYZ.BasisZ.CrossProduct(da))) > linear ||
             Math.Abs((pa - pb).DotProduct(XYZ.BasisZ.CrossProduct(db))) > linear) return false;
@@ -87,7 +90,7 @@ internal static class MepRunPlanner
         catch { return false; }
     }
 
-    private static IEnumerable<MEPCurve> Neighbors(MEPCurve start, Dictionary<ElementId, MEPCurve> visible)
+    private static IEnumerable<MEPCurve> Neighbors(MEPCurve start, Dictionary<ElementId, MEPCurve> visible, double linear)
     {
         var visited = new HashSet<ElementId> { start.Id };
         var queue = new Queue<Element>();
@@ -98,7 +101,7 @@ internal static class MepRunPlanner
             if (!visited.Add(current.Id)) continue;
             if (visible.TryGetValue(current.Id, out var result)) { yield return result; continue; }
             // Traverse two-port fittings and vertical members; branches are separate logical runs.
-            var through = current is MEPCurve vertical && !Axis(vertical, out _, out _) || IsFitting(current);
+            var through = current is MEPCurve vertical && IsVerticalProjection(vertical, linear) || IsFitting(current);
             if (!through) continue;
             var neighbors = PhysicalNeighbors(current).ToList();
             // A tee with an open branch is still a branch, not a two-port fitting.

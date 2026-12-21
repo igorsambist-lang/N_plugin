@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Threading;
 using Autodesk.Revit.DB;
@@ -71,26 +72,46 @@ public sealed class SmartDimensionService
             var views = _vm.ActiveView ? new[] { doc.ActiveView } : _vm.Views.Where(v => v.IsSelected).Select(v => doc.GetElement(Ids.Of(v.Id)) as View).Where(v => v != null).ToArray();
             if (views.Length == 0 || views.Any(v => !Supported(v))) { _vm.Status = Loc.Get("Tag_OnlyPlans"); return; }
             if (analysis) _vm.Results.Add(Loc.Get("PlanTag_AnalysisOnly"));
-            var done = 0;
-            foreach (var view in views.Cast<ViewPlan>())
+            var done = RunBatch(views.Cast<ViewPlan>(), _vm.Settings, sources, analysis, () => _vm.CancelRequested, (view, report) =>
             {
-                if (_vm.CancelRequested) break;
-                try
-                {
-                    var visibleLinks = new System.Collections.Generic.HashSet<ElementId>(new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).ToElementIds());
-                    var selectedSources = sources.Where(s => s.Link == null || s.Link.GetLinkDocument() != null && visibleLinks.Contains(s.Link.Id)).ToList();
-                    if (selectedSources.Count == 0) { _vm.Results.Add(view.Name + ": " + Loc.Get("Dimension_SelectSource")); done++; continue; }
-                    var report = SmartDimensionEngine.Run(view, _vm.Settings, selectedSources, analysis, () => _vm.CancelRequested, text => { _vm.Status = text; Pump(); }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
+                if (analysis || _vm.Settings.Mode == DimensionRunMode.AddMissing || _vm.Settings.Mode == DimensionRunMode.SkipDimensioned)
                     _vm.Results.Add(view.Name + " — " + Loc.Format("Dimension_Report", report.Elements, report.Runs, report.Potential, report.Created, report.Duplicates, report.Excluded));
-                    foreach (var issue in report.Issues) _vm.Results.Add(issue);
-                }
-                catch (Exception ex) { _vm.Results.Add(view.Name + ": " + ex.Message); Log.Error("SmartDimension: " + ex); }
-                done++;
-            }
+                else
+                    _vm.Results.Add(view.Name + " — " + Loc.Get("DimensionMode_" + _vm.Settings.Mode) + ": " + report.Created + "/" + report.Elements);
+                foreach (var issue in report.Issues) _vm.Results.Add(issue);
+            }, (view, error) => _vm.Results.Add(view.Name + ": " + error), text => { _vm.Status = text; Pump(); }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
             _vm.Status = Loc.Format("Dimension_Completed", done, views.Length);
             _vm.ActiveTab = 6;
         }
         finally { _vm.Busy = false; }
+    }
+
+    public static int RunBatch(IEnumerable<ViewPlan> views, SmartDimensionSettings settings, IReadOnlyList<DimensionSource> sources, bool analysis, Func<bool> shouldCancel, Action<ViewPlan, SmartDimensionReport> completed, Action<ViewPlan, string> failed, Action<string> progress = null, Action<int, int> progressCount = null)
+    {
+        var done = 0;
+        foreach (var view in views)
+        {
+            if (shouldCancel?.Invoke() == true) break;
+            try
+            {
+                var doc = view.Document;
+                var visibleLinks = new HashSet<ElementId>(new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).ToElementIds());
+                var selectedSources = sources.Where(source => source.Link == null || source.Link.GetLinkDocument() != null && visibleLinks.Contains(source.Link.Id)).ToList();
+                if (selectedSources.Count == 0) { failed?.Invoke(view, Loc.Get("Dimension_SelectSource")); continue; }
+                using (var batch = new TransactionGroup(doc, "N Plugin Smart Dimension — " + view.Name))
+                {
+                    batch.Start();
+                    var report = SmartDimensionEngine.Run(view, settings, selectedSources, analysis, shouldCancel, progress, progressCount);
+                    if (analysis || shouldCancel?.Invoke() == true) batch.RollBack();
+                    else if (batch.Assimilate() != TransactionStatus.Committed) { failed?.Invoke(view, Loc.Get("PlanTag_TransactionFailed")); continue; }
+                    if (shouldCancel?.Invoke() == true) break;
+                    completed?.Invoke(view, report);
+                    done++;
+                }
+            }
+            catch (Exception ex) { failed?.Invoke(view, ex.Message); Log.Error("SmartDimension: " + ex); }
+        }
+        return done;
     }
 
     private static void Pump()

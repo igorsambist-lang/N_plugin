@@ -108,6 +108,16 @@ internal static class NativeDimensionReferences
         catch (Exception ex) { NPlugin.Core.Log.Warn("SmartDimension linked reference: " + ex.Message); }
         return linked;
     }
+
+    public static Reference RecreateReference(Document document, Reference reference)
+    {
+        if (reference.LinkedElementId != ElementId.InvalidElementId && document.GetElement(reference.ElementId) is RevitLinkInstance link)
+        {
+            try { return LinkDimensionReference(reference.CreateReferenceInLink(), link); }
+            catch (Exception ex) { NPlugin.Core.Log.Warn("SmartDimension recreate linked reference: " + ex.Message); }
+        }
+        return Reference.ParseFromStableRepresentation(document, reference.ConvertToStableRepresentation(document));
+    }
     public static IEnumerable<NativeDimensionReference> Sides(Element element, DimensionSource source, DimensionSupport support)
     {
         var options = new Options { ComputeReferences = true, IncludeNonVisibleObjects = false, DetailLevel = ViewDetailLevel.Fine };
