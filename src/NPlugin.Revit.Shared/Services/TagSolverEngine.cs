@@ -264,6 +264,8 @@ public static class TagSolverEngine
             {
                 progress?.Invoke(Loc.Get("Tag_TagContours"));
                 outlines[mark.Id] = fixedText.TryGetValue(mark.Id, out var textOutline) ? textOutline : mark.GetOutline();
+                if (acceptsPosition != null && doc.GetElement(mark.Id) is IndependentTag planTag)
+                    outlines[mark.Id] = ConservativePlanOutline(planTag, view, outlines[mark.Id]);
                 if (fixedIds != null && fixedIds.Contains(mark.Id))
                     annotationIndex.Add(Ids.GetValue(mark.Id), outlines[mark.Id]);
             }
@@ -293,6 +295,7 @@ public static class TagSolverEngine
         var paperUnit = 1.0.MillimetersToFeet() * Math.Max(1, view.Scale);
         var occupiedPaperArea = outlines.Values.Sum(box => (box.Max.U - box.Min.U) * (box.Max.V - box.Min.V)) / (paperUnit * paperUnit);
         var overflowRadius = Math.Min(180, Math.Max(60, 20 + 2.5 * Math.Sqrt(occupiedPaperArea / Math.PI)));
+        if (acceptsPosition != null) overflowRadius = Math.Min(40, overflowRadius);
         foreach (var mark in marks.Where(item => fixedIds != null && fixedIds.Contains(item.Id)))
             try { leaderLines.Add((mark.GetAnchor().ProjectToPlane(plane), mark.GetHead().ProjectToPlane(plane))); } catch { }
         foreach (var mark in marks.OrderBy(item => item.Priority).ThenBy(item => Ids.GetValue(item.Id)))
@@ -359,13 +362,13 @@ public static class TagSolverEngine
                 mode == TagLayoutMode.Detailed && view.Scale == 100 ? 55 : 22);
 
         // контроль: пересечения среди итоговых контуров (марка-марка)
-        var finalOutlines = outlines.Where(pair => rejected == null || !rejected.Contains(pair.Key)).Select(pair => pair.Value).ToList();
+        var finalOutlines = outlines.Where(pair => rejected == null || !rejected.Contains(pair.Key)).ToList();
         var overlapPairs = 0;
         for (var i = 0; i < finalOutlines.Count; i++)
         {
             for (var j = i + 1; j < finalOutlines.Count; j++)
             {
-                if (finalOutlines[i].Intersects(finalOutlines[j]))
+                if ((acceptsPosition == null || fixedIds == null || !fixedIds.Contains(finalOutlines[i].Key) || !fixedIds.Contains(finalOutlines[j].Key)) && finalOutlines[i].Value.Intersects(finalOutlines[j].Value))
                     overlapPairs++;
             }
         }
@@ -380,6 +383,16 @@ public static class TagSolverEngine
     /// половины ширины марки. Работает на 3D-видах и планах.
     /// Возвращает число обработанных марок.
     /// </summary>
+    private static OutlineUV ConservativePlanOutline(IndependentTag tag, View view, OutlineUV measured)
+    {
+        var unit = Math.Max(1, view.Scale) / 304.8;
+        var head = tag.TagHeadPosition.ProjectToPlane(view.GetAnnotationPlane());
+        var lines = (tag.TagText ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        var width = Math.Max(5, lines.DefaultIfEmpty(string.Empty).Max(line => line.Length) * 1.5) * unit;
+        var height = Math.Max(6, lines.Length * 3.5 + 2) * unit;
+        return new OutlineUV(new UV(Math.Min(measured.Min.U, head.U - width / 2), Math.Min(measured.Min.V, head.V - height / 2)),
+            new UV(Math.Max(measured.Max.U, head.U + width / 2), Math.Max(measured.Max.V, head.V + height / 2)));
+    }
     private static Dictionary<ElementId, OutlineUV> MeasureFixedPlanTags(Document doc, View view, List<PlacedMark> marks, ISet<ElementId> fixedIds)
     {
         var result = new Dictionary<ElementId, OutlineUV>();
@@ -406,7 +419,7 @@ public static class TagSolverEngine
         }
         return result;
     }
-    public static int EnableLeaderLines(Document doc, View view, Action<string> progress, ISet<ElementId> fixedIds = null)
+    public static int EnableLeaderLines(Document doc, View view, Action<string> progress, ISet<ElementId> fixedIds = null, bool preserveHeadPosition = false)
     {
         var tags = new FilteredElementCollector(doc, view.Id)
             .OfClass(typeof(IndependentTag))
@@ -534,10 +547,12 @@ public static class TagSolverEngine
         {
             try
             {
+                var previousHead = plan.Tag.TagHeadPosition;
                 plan.Tag.HasLeader = true;
                 plan.Tag.LeaderEndCondition = LeaderEndCondition.Free;
                 plan.Tag.SetLeaderEnd(plan.Reference, plan.Chosen.Anchor);
                 plan.Tag.SetLeaderElbow(plan.Reference, plan.Chosen.Elbow);
+                if (preserveHeadPosition && !plan.Tag.TagHeadPosition.IsAlmostEqualTo(previousHead)) plan.Tag.TagHeadPosition = previousHead;
                 processed++;
                 progress?.Invoke(Loc.Get("Tag_LeadersProcessed") + processed + Loc.Get("Common_Of") + tags.Count);
             }

@@ -114,7 +114,7 @@ public static class PlanTaggingEngine
                     try { anchor = tag.GetLeaderEnd(tag.GetTaggedReferences().First()); }
                     catch { }
                 }
-                
+
                 var replacement = target.PlaceTagType(view, group.ResolveSymbol(group.SelectedTagTypeId), anchor, hadLeader);
                 if (replacement == null) throw new InvalidOperationException(Loc.Get("PlanTag_TransactionFailed"));
                 replacement.TagHeadPosition = head;
@@ -129,7 +129,20 @@ public static class PlanTaggingEngine
         }
         doc.Regenerate();
         var newTags = Tags(view).Where(tag => !before.Contains(tag.Id) && tag.OwnerViewId == view.Id).ToList();
-        foreach (var tag in newTags) MarkOwned(tag);
+        foreach (var tag in newTags.ToList())
+        {
+            var text = tag.TagText;
+            if (string.IsNullOrWhiteSpace(text) || text.Contains("?"))
+            {
+                result.Issues.Add($"{view.Name}: {string.Join(",", LocalTargets(tag).Select(Ids.GetValue))} — {Loc.Get("PlanTag_InvalidText")}");
+                replacements.Remove(tag.Id);
+                newTags.Remove(tag);
+                doc.Delete(tag.Id);
+                result.Failed++;
+                continue;
+            }
+            MarkOwned(tag);
+        }
         fixedIds.ExceptWith(updates.Keys);
         if (newTags.Count == 0 && updates.Count == 0) return result;
         var ignored = new HashSet<ElementId>(replacements.Values);
@@ -164,7 +177,7 @@ public static class PlanTaggingEngine
             result.Issues.Add($"{view.Name}: {Ids.GetValue(id)} — {Loc.Get("PlanTag_NoPlacement")}");
         }
         doc.Regenerate();
-        if (solveCollisions) TagSolverEngine.EnableLeaderLines(doc, view, progress, fixedIds);
+        if (solveCollisions) TagSolverEngine.EnableLeaderLines(doc, view, progress, fixedIds, preserveHeadPosition: true);
         foreach (var issue in result.Issues) Log.Warn(issue);
         return result;
     }

@@ -102,24 +102,24 @@ public class TagSolverSettings
 
 public class TagSolverViewModel : ViewModelBase
 {
-    public Dictionary<TagLayoutMode, string> LayoutModes { get; } = new Dictionary<TagLayoutMode, string>
+    public List<LocalizedChoice<TagLayoutMode>> LayoutModes { get; } = new List<LocalizedChoice<TagLayoutMode>>
     {
-        [TagLayoutMode.Automatic] = "Автоматический",
-        [TagLayoutMode.Detailed] = "Подробный",
-        [TagLayoutMode.Zoned] = "Зональный"
+        new LocalizedChoice<TagLayoutMode>(TagLayoutMode.Automatic, Loc.Get("TagLayout_Automatic")),
+        new LocalizedChoice<TagLayoutMode>(TagLayoutMode.Detailed, Loc.Get("TagLayout_Detailed")),
+        new LocalizedChoice<TagLayoutMode>(TagLayoutMode.Zoned, Loc.Get("TagLayout_Zoned"))
     };
     private TagLayoutMode _layoutMode;
     public TagLayoutMode LayoutMode { get => _layoutMode; set => SetProperty(ref _layoutMode, value); }
     private static TagSolverSettings _lastSettings = new TagSolverSettings();
     private static TagSolverSettings _lastPlanSettings = new TagSolverSettings();
     public bool PlanOnly { get; }
-    public Dictionary<PlanTaggingMode, string> PlanModes { get; } = new Dictionary<PlanTaggingMode, string>
+    public List<LocalizedChoice<PlanTaggingMode>> PlanModes { get; } = new List<LocalizedChoice<PlanTaggingMode>>
     {
-        [PlanTaggingMode.AddMissing] = Loc.Get("PlanTag_AddMissing"),
-        [PlanTaggingMode.SkipTaggedViews] = Loc.Get("PlanTag_SkipViews"),
-        [PlanTaggingMode.UpdateOwned] = Loc.Get("PlanTag_Update"),
-        [PlanTaggingMode.RecreateOwned] = Loc.Get("PlanTag_Recreate"),
-        [PlanTaggingMode.Analyze] = Loc.Get("PlanTag_Analyze")
+        new LocalizedChoice<PlanTaggingMode>(PlanTaggingMode.AddMissing, Loc.Get("PlanTag_AddMissing")),
+        new LocalizedChoice<PlanTaggingMode>(PlanTaggingMode.SkipTaggedViews, Loc.Get("PlanTag_SkipViews")),
+        new LocalizedChoice<PlanTaggingMode>(PlanTaggingMode.UpdateOwned, Loc.Get("PlanTag_Update")),
+        new LocalizedChoice<PlanTaggingMode>(PlanTaggingMode.RecreateOwned, Loc.Get("PlanTag_Recreate")),
+        new LocalizedChoice<PlanTaggingMode>(PlanTaggingMode.Analyze, Loc.Get("PlanTag_Analyze"))
     };
     private PlanTaggingMode _planMode;
     public PlanTaggingMode PlanMode { get => _planMode; set => SetProperty(ref _planMode, value); }
