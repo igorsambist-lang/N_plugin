@@ -64,7 +64,7 @@ public static class PlanTaggingEngine
     }
 
     public static PlanTaggingResult Apply(ViewPlan view, List<TagGroup> groups, PipeTaggingOptions options,
-        PlanTaggingMode mode, bool createTags, bool solveCollisions, bool allowCrowded, Action<string> progress = null)
+        PlanTaggingMode mode, bool createTags, bool solveCollisions, bool allowCrowded, Action<string> progress = null, Func<bool> shouldCancel = null)
     {
         if (view.IsTemplate || (view.ViewType != ViewType.FloorPlan && view.ViewType != ViewType.CeilingPlan && view.ViewType != ViewType.EngineeringPlan))
             throw new ArgumentException("Unsupported plan type", nameof(view));
@@ -123,7 +123,7 @@ public static class PlanTaggingEngine
         }
         else if (createTags)
         {
-            var placement = TagSolverEngine.TagAllElements(view, groups, options, solveCollisions, false, progress);
+            var placement = TagSolverEngine.TagAllElements(view, groups, options, solveCollisions, false, progress, shouldCancel);
             result.AlreadyTagged = placement.AlreadyTagged;
             result.Failed = placement.Failed;
         }
@@ -148,7 +148,7 @@ public static class PlanTaggingEngine
         var ignored = new HashSet<ElementId>(replacements.Values);
         var rejected = new HashSet<ElementId>();
         result.Moved = TagSolverEngine.SolveTagOverlaps(doc, view, progress, options.LayoutMode, fixedIds,
-            pairs => result.OverlapPairs = pairs, crop.AcceptsAnnotation, rejected, allowCrowded, solveCollisions, ignored);
+            pairs => result.OverlapPairs = pairs, crop.AcceptsAnnotation, rejected, allowCrowded, solveCollisions, ignored, shouldCancel);
         foreach (var tag in newTags)
         {
             if (rejected.Contains(tag.Id))
@@ -177,7 +177,8 @@ public static class PlanTaggingEngine
             result.Issues.Add($"{view.Name}: {Ids.GetValue(id)} — {Loc.Get("PlanTag_NoPlacement")}");
         }
         doc.Regenerate();
-        if (solveCollisions) TagSolverEngine.EnableLeaderLines(doc, view, progress, fixedIds, preserveHeadPosition: true);
+        if (solveCollisions) TagSolverEngine.EnableLeaderLines(doc, view, progress, fixedIds, preserveHeadPosition: true, shouldCancel: shouldCancel);
+        if (shouldCancel?.Invoke() == true) throw new OperationCanceledException();
         foreach (var issue in result.Issues) Log.Warn(issue);
         return result;
     }

@@ -63,6 +63,10 @@ public sealed class TagPlacementResult
 /// </summary>
 public static class TagSolverEngine
 {
+    private static void CheckCancellation(Func<bool> shouldCancel)
+    {
+        if (shouldCancel?.Invoke() == true) throw new OperationCanceledException();
+    }
     private static readonly List<BuiltInCategory> ObstacleCategories = new List<BuiltInCategory>
     {
         BuiltInCategory.OST_PipeCurves,
@@ -84,7 +88,7 @@ public static class TagSolverEngine
     /// Фаза 1: создание марок. Возвращает число созданных марок.
     /// </summary>
     public static TagPlacementResult TagAllElements(View view, List<TagGroup> selected, PipeTaggingOptions pipeOptions,
-        bool withLeaders, bool allowDuplicates, Action<string> progress)
+        bool withLeaders, bool allowDuplicates, Action<string> progress, Func<bool> shouldCancel = null)
     {
         var result = new TagPlacementResult();
         var doc = view.Document;
@@ -100,6 +104,7 @@ public static class TagSolverEngine
                 : plan.Chains;
             foreach (var chain in chains)
             {
+                CheckCancellation(shouldCancel);
                 try
                 {
                     var segmentIds = chain.Segments.Select(s => s.Element.Id).Distinct().ToList();
@@ -136,6 +141,7 @@ public static class TagSolverEngine
 
         foreach (var group in selected.Where(g => g.Kind != TagGroupKind.Duct))
         {
+            CheckCancellation(shouldCancel);
             progress?.Invoke(Loc.Get("Tag_CreatingMarksPrefix") + group.Name);
             var elements = group.Elements;
             try
@@ -158,6 +164,7 @@ public static class TagSolverEngine
 
                 foreach (var element in elements)
                 {
+                    CheckCancellation(shouldCancel);
                     try
                     {
                         if (!allowDuplicates && taggedElementIds.Contains(element.Id))
@@ -188,6 +195,7 @@ public static class TagSolverEngine
                     }
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 result.Failed++;
@@ -240,7 +248,7 @@ public static class TagSolverEngine
     /// только если свободного места нет. Возвращает число перемещённых элементов.
     /// </summary>
     public static int SolveTagOverlaps(Document doc, View view, Action<string> progress, TagLayoutMode mode = TagLayoutMode.Automatic,
-        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null, Func<OutlineUV, bool> acceptsPosition = null, ISet<ElementId> rejected = null, bool allowCrowded = true, bool moveMarks = true, ISet<ElementId> ignoredIds = null)
+        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null, Func<OutlineUV, bool> acceptsPosition = null, ISet<ElementId> rejected = null, bool allowCrowded = true, bool moveMarks = true, ISet<ElementId> ignoredIds = null, Func<bool> shouldCancel = null)
     {
         var marks = CollectMarks(doc, view).Where(mark => ignoredIds == null || !ignoredIds.Contains(mark.Id)).ToList();
         var fixedAnnotations = CollectFixedAnnotationOutlines(doc, view, acceptsPosition != null);
@@ -300,6 +308,7 @@ public static class TagSolverEngine
             try { leaderLines.Add((mark.GetAnchor().ProjectToPlane(plane), mark.GetHead().ProjectToPlane(plane))); } catch { }
         foreach (var mark in marks.OrderBy(item => item.Priority).ThenBy(item => Ids.GetValue(item.Id)))
         {
+            CheckCancellation(shouldCancel);
             try
             {
                 progress?.Invoke(Loc.Get("Tag_CheckTagPrefix") + Ids.GetValue(mark.Id));
@@ -419,7 +428,7 @@ public static class TagSolverEngine
         }
         return result;
     }
-    public static int EnableLeaderLines(Document doc, View view, Action<string> progress, ISet<ElementId> fixedIds = null, bool preserveHeadPosition = false)
+    public static int EnableLeaderLines(Document doc, View view, Action<string> progress, ISet<ElementId> fixedIds = null, bool preserveHeadPosition = false, Func<bool> shouldCancel = null)
     {
         var tags = new FilteredElementCollector(doc, view.Id)
             .OfClass(typeof(IndependentTag))
@@ -475,6 +484,7 @@ public static class TagSolverEngine
         var mutable = new List<LeaderPlan>();
         foreach (var tag in tags.OrderBy(TagPriority).ThenBy(t => Ids.GetValue(t.Id)))
         {
+            CheckCancellation(shouldCancel);
             if (fixedIds != null && fixedIds.Contains(tag.Id)) continue;
             try
             {
@@ -522,6 +532,7 @@ public static class TagSolverEngine
         var chosenRoutes = new List<(UV Start, UV End)>(routes);
         foreach (var plan in mutable)
         {
+            CheckCancellation(shouldCancel);
             plan.Chosen = plan.Options.OrderBy(option => Cost(option, chosenRoutes)).First();
             chosenRoutes.AddRange(plan.Chosen.Path);
         }
@@ -545,6 +556,7 @@ public static class TagSolverEngine
         var processed = 0;
         foreach (var plan in mutable)
         {
+            CheckCancellation(shouldCancel);
             try
             {
                 var previousHead = plan.Tag.TagHeadPosition;

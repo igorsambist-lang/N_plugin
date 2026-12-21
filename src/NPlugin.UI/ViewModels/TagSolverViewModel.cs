@@ -20,7 +20,9 @@ public class TagTypeItem
     public long Id { get; set; }
     public string Name { get; set; }
 
-    public override string ToString() => Name;
+    public string FamilyName { get; set; }
+    public string DisplayName => string.IsNullOrWhiteSpace(FamilyName) ? Name : FamilyName + " — " + Name;
+    public override string ToString() => DisplayName;
 }
 
 /// <summary>Группа элементов в дереве маркировки.</summary>
@@ -78,6 +80,7 @@ public class TagRowState
     public bool IsSelected { get; set; }
     public long TagTypeId { get; set; }
     public string TagTypeName { get; set; }
+    public string TagFamilyName { get; set; }
 }
 
 public class TagSolverSettings
@@ -113,6 +116,7 @@ public class TagSolverViewModel : ViewModelBase
     private static TagSolverSettings _lastSettings = new TagSolverSettings();
     private static TagSolverSettings _lastPlanSettings = new TagSolverSettings();
     public bool PlanOnly { get; }
+    public bool CancellationRequested { get; private set; }
     public List<LocalizedChoice<PlanTaggingMode>> PlanModes { get; } = new List<LocalizedChoice<PlanTaggingMode>>
     {
         new LocalizedChoice<PlanTaggingMode>(PlanTaggingMode.AddMissing, Loc.Get("PlanTag_AddMissing")),
@@ -416,9 +420,9 @@ public class TagSolverViewModel : ViewModelBase
         LoadCommand = new RelayCommand(_ => LoadRequested?.Invoke(), _ => !Busy);
         SelectAllCommand = new RelayCommand(_ => SetAll(true));
         SelectNoneCommand = new RelayCommand(_ => SetAll(false));
-        OkCommand = new RelayCommand(_ => SolveRequested?.Invoke(CaptureSettings()),
+        OkCommand = new RelayCommand(_ => { CancellationRequested = false; SolveRequested?.Invoke(CaptureSettings()); },
             _ => !Busy && Categories.Any());
-        CancelCommand = new RelayCommand(_ => CloseRequested?.Invoke());
+        CancelCommand = new RelayCommand(_ => { if (PlanOnly && Busy) { CancellationRequested = true; Status = Loc.Get("PlanTag_Stopping"); } else CloseRequested?.Invoke(); });
     }
 
     public void RequestLoad() => LoadRequested?.Invoke();
@@ -489,6 +493,7 @@ public class TagSolverViewModel : ViewModelBase
                 IsSelected = row.IsSelected,
                 TagTypeId = row.SelectedTagType?.Id ?? 0,
                 TagTypeName = row.SelectedTagType?.Name,
+                TagFamilyName = row.SelectedTagType?.FamilyName,
             });
         }
         return settings;
@@ -523,7 +528,7 @@ public class TagSolverViewModel : ViewModelBase
                 continue;
             row.IsSelected = state.IsSelected;
             if (!string.IsNullOrWhiteSpace(state.TagTypeName))
-                row.SelectedTagType = row.TagTypes.FirstOrDefault(t => t.Name == state.TagTypeName) ?? row.SelectedTagType;
+                row.SelectedTagType = row.TagTypes.FirstOrDefault(t => t.Name == state.TagTypeName && (string.IsNullOrWhiteSpace(state.TagFamilyName) || t.FamilyName == state.TagFamilyName)) ?? row.SelectedTagType;
             else if (state.TagTypeId != 0)
                 row.SelectedTagType = row.TagTypes.FirstOrDefault(t => t.Id == state.TagTypeId) ?? row.SelectedTagType;
         }

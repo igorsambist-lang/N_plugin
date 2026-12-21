@@ -14,5 +14,6 @@ public partial class TagSolverWindow : NPluginWindow
         DataContext = vm;
         vm.CloseRequested += Close;
         Loaded += (s, e) => vm.RequestLoad();
+        Closing += (s, e) => { if (vm.PlanOnly && vm.Busy) { vm.CancelCommand.Execute(null); e.Cancel = true; } };
     }
 }

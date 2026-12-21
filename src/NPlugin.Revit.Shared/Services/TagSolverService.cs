@@ -211,6 +211,7 @@ public class TagSolverService
         {
             foreach (var pair in _leavesByView)
             {
+                if (_vm.PlanOnly && _vm.CancellationRequested) break;
                 var view = doc.GetElement(Ids.Of(pair.Key)) as View;
                 if (view == null || !SupportsView(view))
                 {
@@ -239,7 +240,7 @@ public class TagSolverService
                         if (_vm.PlanOnly)
                         {
                             var planResult = PlanTaggingEngine.Apply((ViewPlan)view, selected, pipeOptions,
-                                settings.PlanMode, settings.CreateTags, settings.SolveCollisions, settings.AllowCrowded, _vm.TagStep);
+                                settings.PlanMode, settings.CreateTags, settings.SolveCollisions, settings.AllowCrowded, _vm.TagStep, () => _vm.CancellationRequested);
                             var options = tx.GetFailureHandlingOptions();
                             options.SetFailuresPreprocessor(new TagLayoutFailures(new HashSet<ElementId>()));
                             options.SetClearAfterRollback(true);
@@ -324,6 +325,12 @@ public class TagSolverService
                         elevationCreated += viewElevationCreated;
                         moved += viewMoved;
                         overlapPairs += viewOverlapPairs;
+                    }
+                    catch (OperationCanceledException) when (_vm.PlanOnly)
+                    {
+                        if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack();
+                        planReport.Add(view.Name + ": " + Loc.Get("PlanTag_Stopping"));
+                        break;
                     }
                     catch (Exception ex)
                     {
@@ -561,7 +568,7 @@ public class TagSolverService
             IsPipeOptions = group.Kind == TagGroupKind.Pipe,
         };
         foreach (var symbol in group.TagSymbols)
-            row.TagTypes.Add(new TagTypeItem { Id = Ids.GetValue(symbol.Id), Name = symbol.Name });
+            row.TagTypes.Add(new TagTypeItem { Id = Ids.GetValue(symbol.Id), Name = symbol.Name, FamilyName = symbol.FamilyName });
         row.SelectedTagType = row.TagTypes.FirstOrDefault();
         row.IsSelected = group.DefaultSelected;
         foreach (var child in group.Children)

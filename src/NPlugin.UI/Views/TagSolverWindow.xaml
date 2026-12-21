@@ -71,7 +71,7 @@
                                         <TextBlock Text="{Binding Count}" VerticalAlignment="Center" Margin="6,0"
                                                    Style="{StaticResource NPluginMutedText}" Grid.Column="2" />
                                         <ComboBox ItemsSource="{Binding TagTypes}" SelectedItem="{Binding SelectedTagType}"
-                                                  DisplayMemberPath="Name" VerticalAlignment="Center" Grid.Column="3" MinHeight="26" />
+                                                  DisplayMemberPath="DisplayName" VerticalAlignment="Center" Grid.Column="3" MinHeight="26" />
                                     </Grid>
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
