@@ -150,6 +150,20 @@ public static class PrintExportEngine
         return dims.HasValue ? string.Format("{0}×{1}", (int)dims.Value.W, (int)dims.Value.H) : "";
     }
 
+    public static string DetectSheetSize(IEnumerable<FamilyInstance> titleblocks)
+    {
+        var dimensions = titleblocks.Select(ReadTitleblockSize).Where(size => size.HasValue)
+            .Select(size => size.Value).OrderByDescending(size => size.W * size.H).FirstOrDefault();
+        return dimensions.W > 0 && dimensions.H > 0 ? $"{dimensions.W:0}×{dimensions.H:0}" : "";
+    }
+
+    private static (double W, double H)? ReadTitleblockSize(FamilyInstance tb)
+    {
+        var width = tb.get_Parameter(BuiltInParameter.SHEET_WIDTH) ?? tb.Symbol?.get_Parameter(BuiltInParameter.SHEET_WIDTH);
+        var height = tb.get_Parameter(BuiltInParameter.SHEET_HEIGHT) ?? tb.Symbol?.get_Parameter(BuiltInParameter.SHEET_HEIGHT);
+        return width != null && height != null && width.AsDouble() > 0 && height.AsDouble() > 0
+            ? (Math.Round(width.AsDouble() * MmPerFoot), Math.Round(height.AsDouble() * MmPerFoot)) : ((double W, double H)?)null;
+    }
     private static (double W, double H)? DetectSheetSizeMm(Document doc, ViewSheet sheet)
     {
         try
@@ -161,12 +175,7 @@ public static class PrintExportEngine
             if (tb == null)
                 return null;
 
-            var w = tb.Symbol.get_Parameter(BuiltInParameter.SHEET_WIDTH);
-            var h = tb.Symbol.get_Parameter(BuiltInParameter.SHEET_HEIGHT);
-            if (w == null || h == null)
-                return null;
-
-            return (Math.Round(w.AsDouble() * MmPerFoot), Math.Round(h.AsDouble() * MmPerFoot));
+            return ReadTitleblockSize(tb);
         }
         catch
         {
@@ -264,8 +273,9 @@ public static class PrintExportEngine
                 var pdf = BuildPdfOptions(s, null);
                 pdf.Combine = true;
                 pdf.FileName = Path.GetFileName(targetPath);
-                doc.Export(Path.GetDirectoryName(targetPath),
-                    views.Cast<View>().Select(v => v.Id).ToList(), pdf);
+                if (!doc.Export(Path.GetDirectoryName(targetPath),
+                    views.Cast<View>().OrderBy(v => (v as ViewSheet)?.SheetNumber ?? v.Name, StringComparer.OrdinalIgnoreCase).Select(v => v.Id).ToList(), pdf))
+                    throw new InvalidOperationException(Loc.Get("Error_PdfNotCreated"));
                 return targetPath + ".pdf";
             case "DWF":
                 ExportDwfCombined(doc, views, targetPath);
@@ -310,14 +320,16 @@ public static class PrintExportEngine
     private static void ExportPdfSingle(Document doc, ViewSheet sheet, BatchPrintSettings s, string targetPath)
     {
         var options = BuildPdfOptions(s, null);
+        options.Combine = true;
+        options.FileName = Path.GetFileName(targetPath);
 
-        // При Combine=false Revit именует файл по имени вида, а не по шаблону.
-        // Выгружаем во временную подпапку и переименовываем единственный созданный файл.
+        // Export to an isolated folder so an unsuccessful export cannot replace an existing report.
         var tmp = Path.Combine(Path.GetDirectoryName(targetPath), ".npl_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
         try
         {
-            doc.Export(tmp, new List<ElementId> { sheet.Id }, options);
+            if (!doc.Export(tmp, new List<ElementId> { sheet.Id }, options))
+                throw new InvalidOperationException(Loc.Get("Error_PdfNotCreated"));
             var produced = Directory.GetFiles(tmp, "*.pdf").FirstOrDefault();
             if (produced == null)
                 throw new InvalidOperationException(Loc.Get("Error_PdfNotCreated"));

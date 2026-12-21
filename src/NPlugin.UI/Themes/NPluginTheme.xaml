@@ -796,53 +796,21 @@
         </Setter>
     </Style>
 
-    <Style TargetType="ListView" BasedOn="{StaticResource {x:Type ListBox}}">
+    <Style TargetType="ListView">
+        <Setter Property="Background" Value="{StaticResource NPluginCardBgBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource NPluginSeparatorBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{StaticResource NPluginTextBrush}" />
         <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ListView">
-                    <Border Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="10"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <ScrollViewer CanContentScroll="True" Focusable="False">
-                            <ItemsPresenter />
-                        </ScrollViewer>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
     </Style>
 
-    <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+    <Style TargetType="ListViewItem">
         <Setter Property="Padding" Value="6,4" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ListViewItem">
-                    <Border x:Name="Bd" CornerRadius="7" Padding="{TemplateBinding Padding}" Background="Transparent">
-                        <ContentPresenter />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#0F0A84FF" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#1C0A84FF" />
-                            <Setter Property="Foreground" Value="{StaticResource NPluginAccentBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="Foreground" Value="{StaticResource NPluginTextBrush}" />
     </Style>
-
     <Style TargetType="GridViewColumnHeader">
         <Setter Property="Background" Value="{StaticResource NPluginHeaderBgBrush}" />
         <Setter Property="Foreground" Value="{StaticResource NPluginTextSecondaryBrush}" />

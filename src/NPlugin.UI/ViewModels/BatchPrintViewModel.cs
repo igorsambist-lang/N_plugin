@@ -435,7 +435,7 @@ public class BatchPrintViewModel : ViewModelBase
 
     private bool CanStart()
     {
-        if (Busy || string.IsNullOrWhiteSpace(OutputDir))
+        if (Busy || !Sheets.Any(sheet => sheet.Checked) || string.IsNullOrWhiteSpace(OutputDir))
             return false;
         if (PrintEnabled && !string.IsNullOrWhiteSpace(PrinterName))
             return true;
@@ -519,9 +519,13 @@ public class BatchPrintViewModel : ViewModelBase
 
     public void SetSheets(IEnumerable<SheetRow> sheets)
     {
+        var previous = Sheets.ToDictionary(sheet => sheet.Id, sheet => sheet.Checked);
         Sheets.Clear();
         foreach (var sheet in sheets)
+        {
+            if (previous.TryGetValue(sheet.Id, out var selected)) sheet.Checked = selected;
             Sheets.Add(sheet);
+        }
         Status = Loc.Format("Print_SheetsCountHint", Sheets.Count);
     }
 

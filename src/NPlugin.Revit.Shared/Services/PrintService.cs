@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Threading;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using NPlugin.Core;
@@ -22,6 +24,7 @@ public class PrintService
     private static readonly string[] CombineFormats = { "PDF", "DWF" };
 
     private readonly RevitActionRunner _runner;
+    private Document _loadedDocument;
 
     public PrintService(RevitActionRunner runner)
     {
@@ -31,12 +34,20 @@ public class PrintService
     public void Attach(BatchPrintViewModel vm)
     {
         vm.RefreshRequested += () => _runner.Run(ui => Load(ui, vm));
-        vm.StartRequested += settings => _runner.Run(ui => Start(ui, settings, vm));
+        vm.StartRequested += settings => _runner.Run(ui =>
+        {
+            if (ui.ActiveUIDocument?.Document?.Equals(_loadedDocument) != true) { vm.Status = Loc.Get("Common_RefreshList"); return; }
+            Start(ui, settings, vm);
+        });
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.PrinterName)) LoadPaperSizesAsync(vm);
+        };
     }
 
     // ---------- Загрузка ----------
 
-    private static void Load(UIApplication ui, BatchPrintViewModel vm)
+    private void Load(UIApplication ui, BatchPrintViewModel vm)
     {
         var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
@@ -45,27 +56,15 @@ public class PrintService
             return;
         }
 
-        LoadEnvironment(doc, vm);
+        if (!doc.Equals(_loadedDocument)) vm.Sheets.Clear();
+        _loadedDocument = doc;
         LoadSheets(doc, vm);
+        LoadEnvironment(doc, vm);
     }
 
     private static void LoadEnvironment(Document doc, BatchPrintViewModel vm)
     {
-        try
-        {
-            vm.Printers.Clear();
-            foreach (string printer in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
-                vm.Printers.Add(printer);
-
-            if (vm.Printers.Count > 0 && string.IsNullOrWhiteSpace(vm.PrinterName))
-                vm.PrinterName = vm.Printers[0];
-
-            FillPrintPaperSizes(vm);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("PrintService: не удалось получить список принтеров: " + ex.Message);
-        }
+        LoadPrintersAsync(vm);
 
         try
         {
@@ -95,10 +94,12 @@ public class PrintService
 
         try
         {
+            var selectedSet = vm.SelectedSheetSet;
             vm.SheetSets.Clear();
             var sets = new FilteredElementCollector(doc).OfClass(typeof(ViewSheetSet)).Cast<ViewSheetSet>();
             foreach (var set in sets.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
                 vm.SheetSets.Add(set.Name);
+            if (vm.SheetSets.Contains(selectedSet)) vm.SelectedSheetSet = selectedSet;
         }
         catch (Exception ex)
         {
@@ -108,36 +109,48 @@ public class PrintService
         vm.EnvironmentLoaded = true;
     }
 
-    private static void FillPrintPaperSizes(BatchPrintViewModel vm)
+    private static async void LoadPrintersAsync(BatchPrintViewModel vm)
     {
+        var dispatcher = Dispatcher.CurrentDispatcher;
         try
         {
-            vm.PrintPaperSizes.Clear();
-            vm.PrintPaperSizes.Add("auto");
-
-            var name = !string.IsNullOrWhiteSpace(vm.PrinterName)
-                ? vm.PrinterName
-                : new System.Drawing.Printing.PrinterSettings().PrinterName;
-
-            var ps = new System.Drawing.Printing.PrinterSettings { PrinterName = name };
-            if (!ps.IsValid)
-                return;
-
-            foreach (System.Drawing.Printing.PaperSize p in ps.PaperSizes)
+            var printers = await Task.Run(() => System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>().ToArray()).ConfigureAwait(false);
+            await dispatcher.InvokeAsync(() =>
             {
-                if (!string.IsNullOrEmpty(p.PaperName))
-                    vm.PrintPaperSizes.Add(p.PaperName);
-            }
-
-            if (vm.PrintPaperSize == null || !vm.PrintPaperSizes.Contains(vm.PrintPaperSize))
-                vm.PrintPaperSize = "auto";
+                var selected = vm.PrinterName;
+                vm.Printers.Clear();
+                foreach (var printer in printers) vm.Printers.Add(printer);
+                vm.PrinterName = printers.Contains(selected) ? selected : printers.FirstOrDefault();
+                LoadPaperSizesAsync(vm);
+            });
         }
-        catch (Exception ex)
-        {
-            Log.Error("PrintService: не удалось получить форматы бумаги принтера: " + ex.Message);
-        }
+        catch (Exception ex) { Log.Error("PrintService: " + ex.Message); }
     }
 
+    private static async void LoadPaperSizesAsync(BatchPrintViewModel vm)
+    {
+        var selectedPrinter = vm.PrinterName;
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        try
+        {
+            var names = await Task.Run(() =>
+            {
+                if (string.IsNullOrWhiteSpace(selectedPrinter)) return Array.Empty<string>();
+                var settings = new System.Drawing.Printing.PrinterSettings { PrinterName = selectedPrinter };
+                return settings.IsValid ? settings.PaperSizes.Cast<System.Drawing.Printing.PaperSize>().Select(p => p.PaperName).Where(name => !string.IsNullOrEmpty(name)).Distinct().ToArray() : Array.Empty<string>();
+            }).ConfigureAwait(false);
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (vm.PrinterName != selectedPrinter) return;
+                var paper = vm.PrintPaperSize;
+                vm.PrintPaperSizes.Clear();
+                vm.PrintPaperSizes.Add("auto");
+                foreach (var name in names) vm.PrintPaperSizes.Add(name);
+                vm.PrintPaperSize = vm.PrintPaperSizes.Contains(paper) ? paper : "auto";
+            });
+        }
+        catch (Exception ex) { Log.Error("PrintService: " + ex.Message); }
+    }
     private static void FillSetups<TSettings>(Document doc, ICollection<string> target) where TSettings : Element
     {
         try
@@ -158,9 +171,13 @@ public class PrintService
         var sheets = new FilteredElementCollector(doc)
             .OfClass(typeof(ViewSheet))
             .Cast<ViewSheet>()
+            .Where(s => !s.IsPlaceholder && s.CanBePrinted)
             .OrderBy(s => s.SheetNumber, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var titleblocks = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks)
+            .OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>().GroupBy(tb => tb.OwnerViewId)
+            .ToDictionary(group => group.Key, group => group.ToList());
         var rows = new List<SheetRow>();
         var paramValues = new List<KeyValuePair<string, string>>();
         var paramNames = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -174,7 +191,7 @@ public class PrintService
                 Number = sheet.SheetNumber,
                 Name = sheet.Name,
                 Revision = PrintExportEngine.GetCurrentRevision(doc, sheet)?.RevisionNumber ?? "",
-                Size = PrintExportEngine.DetectSheetSize(doc, sheet)
+                Size = titleblocks.TryGetValue(sheet.Id, out var blocks) ? PrintExportEngine.DetectSheetSize(blocks) : ""
             });
 
             foreach (Parameter p in sheet.Parameters)
@@ -194,11 +211,11 @@ public class PrintService
             var sets = new FilteredElementCollector(doc).OfClass(typeof(ViewSheetSet)).Cast<ViewSheetSet>();
             foreach (var set in sets)
             {
-                foreach (ElementId viewId in set.Views)
+                foreach (View view in set.Views)
                 {
-                    if (viewId != null)
+                    if (view is ViewSheet sheet && !sheet.IsPlaceholder && sheet.CanBePrinted)
                         paramValues.Add(new KeyValuePair<string, string>(
-                            "$set$" + set.Name + "|" + Ids.GetValue(viewId), ""));
+                            "$set$" + set.Name + "|" + Ids.GetValue(sheet.Id), ""));
                 }
             }
         }
@@ -208,9 +225,11 @@ public class PrintService
         }
 
         vm.SetParamValues(paramValues);
+        var filterParameter = vm.FilterParameter;
         vm.SheetParameters.Clear();
         foreach (var name in paramNames)
             vm.SheetParameters.Add(name);
+        if (vm.SheetParameters.Contains(filterParameter)) vm.FilterParameter = filterParameter;
 
         vm.SetSheets(rows);
     }
