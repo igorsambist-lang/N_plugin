@@ -928,6 +928,7 @@
   "Dimension_Type": "Тип размера",
   "Dimension_Filter": "Фильтр системы/имени",
   "Dimension_Insulation": "Изоляция",
+  "Dimension_EquipmentPlanDirections": "Размеры по направлениям плана (без галочки — по локальным направлениям семейства)",
   "Dimension_EquipmentDirections": "Количество направлений",
   "Dimension_Directions": "Направления",
   "Dimension_GridChains": "Межосевые размерные цепочки",

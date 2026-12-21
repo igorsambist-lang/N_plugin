@@ -70,7 +70,7 @@
                 <ContentControl Content="{Binding MepRules}" ContentTemplate="{StaticResource CategoryRules}"/>
             </TabItem>
             <TabItem Header="{infra:Tr Dimension_TabEquipment}">
-                <ContentControl Content="{Binding EquipmentRules}" ContentTemplate="{StaticResource CategoryRules}"/>
+                <DockPanel><CheckBox DockPanel.Dock="Top" Content="{infra:Tr Dimension_EquipmentPlanDirections}" IsChecked="{Binding Settings.EquipmentUsePlanDirections}" Margin="10,10,10,0"/><ContentControl Content="{Binding EquipmentRules}" ContentTemplate="{StaticResource CategoryRules}"/></DockPanel>
             </TabItem>
             <TabItem Header="{infra:Tr Dimension_TabGrids}">
                 <StackPanel Margin="12"><CheckBox Content="{infra:Tr Dimension_GridChains}" IsChecked="{Binding Settings.IncludeGridDimensions}"/><CheckBox Content="{infra:Tr Dimension_GridOverall}" IsChecked="{Binding Settings.GridOverallDimension}" Margin="0,10,0,0"/></StackPanel>

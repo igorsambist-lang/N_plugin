@@ -928,6 +928,7 @@
   "Dimension_Type": "Dimension type",
   "Dimension_Filter": "System/name filter",
   "Dimension_Insulation": "Insulation",
+  "Dimension_EquipmentPlanDirections": "Acotar según los ejes de la vista (sin marcar: ejes locales de la familia)",
   "Dimension_EquipmentDirections": "Number of directions",
   "Dimension_Directions": "Directions",
   "Dimension_GridChains": "Grid dimension chains",

@@ -41,6 +41,7 @@ public sealed class SmartDimensionSettings
     public double LinearToleranceMm { get; set; } = 1;
     public WallAnchor WallAnchor { get; set; } = WallAnchor.NearFace;
     public bool ColumnCenter { get; set; }
+    public bool EquipmentUsePlanDirections { get; set; }
     public bool IncludeGridDimensions { get; set; }
     public bool GridOverallDimension { get; set; } = true;
     public List<DimensionCategoryRule> Categories { get; set; } = new List<DimensionCategoryRule>();

@@ -191,8 +191,10 @@ internal static class NativeDimensionReferences
         }
         if (!(element is FamilyInstance instance) || !(instance.Location is LocationPoint locationPoint)) yield break;
         var transform = instance.GetTransform();
-        foreach (var pair in new[] { (FamilyInstanceReferenceType.CenterLeftRight, transform.BasisX), (FamilyInstanceReferenceType.CenterFrontBack, transform.BasisY) })
+        foreach (var pair in new[] { (FamilyInstanceReferenceType.CenterLeftRight, transform.BasisX), (FamilyInstanceReferenceType.CenterFrontBack, transform.BasisY), (FamilyInstanceReferenceType.CenterElevation, transform.BasisZ) })
         {
+            // Face-hosted or rotated families can expose their second plan reference on local Z.
+            if (Math.Abs(pair.Item2.Z) > 0.01) continue;
             var normal = Horizontal(pair.Item2);
             if (normal.GetLength() < 1e-7) continue;
             normal = normal.Normalize();

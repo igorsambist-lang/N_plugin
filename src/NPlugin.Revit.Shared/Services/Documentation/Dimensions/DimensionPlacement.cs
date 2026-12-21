@@ -136,14 +136,16 @@ internal sealed class DimensionPlacement
         var points = new[] { center - tangent * halfWidth - normal * halfHeight, center + tangent * halfWidth - normal * halfHeight, center + tangent * halfWidth + normal * halfHeight, center - tangent * halfWidth + normal * halfHeight }.Select(point => point.ProjectToPlane(_plane)).ToList();
         return new OutlineUV(new UV(points.Min(point => point.U), points.Min(point => point.V)), new UV(points.Max(point => point.U), points.Max(point => point.V)));
     }
-    public Line Find(XYZ point, XYZ normal, XYZ target, XYZ support, double paperOffset)
+    public Line Find(XYZ point, XYZ normal, XYZ target, XYZ support, double paperOffset, double minAlong = double.NegativeInfinity, double maxAlong = double.PositiveInfinity)
     {
         var along = XYZ.BasisZ.CrossProduct(normal).Normalize();
         var z = _view.GenLevel?.ProjectElevation ?? point.Z;
-        for (var index = 0; index < 12; index++)
+        for (var index = 0; index < 13; index++)
         {
-            var step = (index / 2 + 1) * paperOffset * (index % 2 == 0 ? 1 : -1) * _unit;
+            var step = index == 12 ? 0 : (index / 2 + 1) * paperOffset * (index % 2 == 0 ? 1 : -1) * _unit;
             var origin = new XYZ(point.X, point.Y, z) + along * step;
+            var position = origin.DotProduct(along);
+            if (position < minAlong - 1e-7 || position > maxAlong + 1e-7) continue;
             var a = origin + normal * ((target - origin).DotProduct(normal));
             var b = origin + normal * ((support - origin).DotProduct(normal));
             if (a.DistanceTo(b) <= _view.Document.Application.ShortCurveTolerance) continue;

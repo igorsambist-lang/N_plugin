@@ -928,6 +928,7 @@
   "Dimension_Type": "Dimension type",
   "Dimension_Filter": "System/name filter",
   "Dimension_Insulation": "Insulation",
+  "Dimension_EquipmentPlanDirections": "Coter selon les axes de la vue (décoché : axes locaux de la famille)",
   "Dimension_EquipmentDirections": "Number of directions",
   "Dimension_Directions": "Directions",
   "Dimension_GridChains": "Grid dimension chains",

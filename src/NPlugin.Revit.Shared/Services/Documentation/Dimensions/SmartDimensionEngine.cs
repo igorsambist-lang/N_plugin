@@ -86,6 +86,8 @@ public static class SmartDimensionEngine
                 if (horizontal.GetLength() < 1e-7) { Exclude(report, target.Element, Loc.Get("Dimension_Vertical") ); continue; }
                 refs = refs.Where(reference => Math.Abs(reference.Normal.DotProduct(horizontal.Normalize())) <= Math.Sin(settings.AngularToleranceDegrees * Math.PI / 180)).ToList();
             }
+            else if (settings.EquipmentUsePlanDirections)
+                refs = refs.Where(reference => Math.Abs(reference.Normal.DotProduct(view.RightDirection)) >= angle || Math.Abs(reference.Normal.DotProduct(view.UpDirection)) >= angle).ToList();
             if (rule.Anchor == DimensionAnchor.PositiveEdge || rule.Anchor == DimensionAnchor.NegativeEdge)
             {
                 var positive = rule.Anchor == DimensionAnchor.PositiveEdge;
@@ -98,6 +100,23 @@ public static class SmartDimensionEngine
                 }).ToList();
             }
             var chosenNormals = new List<XYZ>();
+            if (!(target.Element is MEPCurve) && settings.Mode == DimensionRunMode.AddMissing)
+            {
+                foreach (var dimension in existingDimensions)
+                {
+                    try
+                    {
+                        if (!(dimension.Curve is Line dimensionAxis) || !dimension.References.Cast<Reference>().Any(reference => reference.LinkedElementId == ElementId.InvalidElementId && reference.ElementId == target.Element.Id) ||
+                            !dimension.References.Cast<Reference>().Any(reference => IsMountingSupport(document, reference))) continue;
+                        var normal = dimensionAxis.Direction;
+                        if (!refs.Any(reference => Math.Abs(reference.Normal.DotProduct(normal)) >= angle) || chosenNormals.Any(existingNormal => Math.Abs(existingNormal.DotProduct(normal)) > Math.Sin(settings.AngularToleranceDegrees * Math.PI / 180))) continue;
+                        chosenNormals.Add(normal);
+                        report.Duplicates++;
+                    }
+                    catch { }
+                }
+                if (chosenNormals.Count >= rule.Directions) continue;
+            }
             var candidates = refs.SelectMany(reference => supportReferences.Where(support => support.LinkId != null || support.ElementId != target.Element.Id)
                 .Where(support => rule.Support == DimensionSupport.Any || support.Support == rule.Support)
                 .Where(support => reference.IsParallel(support, angle) && support.Covers(point, settings.LinearToleranceMm / 304.8))
@@ -110,7 +129,8 @@ public static class SmartDimensionEngine
                 .SelectMany(group => group.OrderBy(candidate => rule.Anchor == DimensionAnchor.FarEdge || settings.WallAnchor == WallAnchor.FarFace ? -candidate.Distance : candidate.Distance));
             foreach (var candidate in ordered)
             {
-                if (chosenNormals.Any(normal => Math.Abs(normal.DotProduct(candidate.Target.Normal)) >= angle)) continue;
+                // Two independent mounting directions must be perpendicular within the configured angular tolerance.
+                if (chosenNormals.Any(normal => Math.Abs(normal.DotProduct(candidate.Target.Normal)) > Math.Sin(settings.AngularToleranceDegrees * Math.PI / 180))) continue;
                 var key = Pair(document, candidate.Target.Reference, candidate.Support.Reference);
                 if (key == null) continue;
                 var replacing = existing.TryGetValue(key, out var existingId) && (settings.Mode == DimensionRunMode.RecreateOwned || settings.Mode == DimensionRunMode.UpdateOwned) && document.GetElement(existingId) is Dimension owned && owned.OwnerViewId == view.Id && !owned.Pinned && owned.GroupId == ElementId.InvalidElementId && owned.References.Size == 2 && DimensionOwnership.IsOwned(owned);
@@ -183,22 +203,33 @@ public static class SmartDimensionEngine
             var candidates = group.OrderBy(item => item.Distance).ToList();
             var normal = candidates[0].Support.Normal;
             var direction = XYZ.BasisZ.CrossProduct(normal);
-            var unique = new List<PendingParallel>();
-            foreach (var candidate in candidates)
-                if (unique.Count == 0 || candidate.Distance - unique.Last().Distance > settings.LinearToleranceMm / 304.8) unique.Add(candidate);
-            var minAlong = unique.Max(item => item.Target.Normal.DotProduct(normal) >= 0 ? item.Target.MinAlong : -item.Target.MaxAlong);
-            var maxAlong = unique.Min(item => item.Target.Normal.DotProduct(normal) >= 0 ? item.Target.MaxAlong : -item.Target.MinAlong);
-            var composed = false;
-            if (unique.Count > 1 && minAlong <= maxAlong)
+            double MinAlong(PendingParallel item) => Math.Max(item.Support.MinAlong, item.Target.Normal.DotProduct(normal) >= 0 ? item.Target.MinAlong : -item.Target.MaxAlong);
+            double MaxAlong(PendingParallel item) => Math.Min(item.Support.MaxAlong, item.Target.Normal.DotProduct(normal) >= 0 ? item.Target.MaxAlong : -item.Target.MinAlong);
+            double minGap = Math.Max(settings.LinearToleranceMm, settings.EnableMinimumDistance ? candidates[0].Rule.MinimumDistanceMm ?? settings.MinimumDistanceMm : 0) / 304.8;
+            var remaining = new List<PendingParallel>(candidates);
+            while (remaining.Count > 1)
             {
+                // Sweep interval starts to find the largest compatible subset. An unrelated short run must not block an otherwise valid chain.
+                var unique = remaining.Select(MinAlong).Distinct().Select(position =>
+                {
+                    var compatible = new List<PendingParallel>();
+                    foreach (var candidate in remaining.Where(item => MinAlong(item) <= position && MaxAlong(item) >= position))
+                        if (compatible.Count == 0 || candidate.Distance - compatible.Last().Distance >= minGap && candidate.Distance - compatible.Last().Distance > 1e-7) compatible.Add(candidate);
+                    return compatible;
+                }).OrderByDescending(items => items.Count).ThenByDescending(items => items.Count == 0 ? 0 : items.Min(MaxAlong) - items.Max(MinAlong)).First();
+                if (unique.Count < 2) break;
+                var minAlong = unique.Max(MinAlong);
+                var maxAlong = unique.Min(MaxAlong);
                 var far = unique.Last();
                 var p = far.Anchor + direction * ((minAlong + maxAlong) / 2 - far.Anchor.DotProduct(direction));
-                var line = placement.Find(p, normal, far.Target.Point, far.Support.Point, settings.PaperOffsetMm);
+                var line = placement.Find(p, normal, far.Target.Point, far.Support.Point, settings.PaperOffsetMm, minAlong, maxAlong);
+                var composed = false;
                 if (line != null)
                 {
                     var refs = new[] { far.Support.Reference }.Concat(unique.Select(item => item.Target.Reference)).ToArray();
+                    var expectedSegments = unique.Select((item, index) => index == 0 ? item.Distance : item.Distance - unique[index - 1].Distance).ToArray();
                     composed = Create(view, line, refs, far.Distance, far.Rule.DimensionTypeName, analysis, out var reason,
-                        settings, runId, far.Rule.Anchor, far.Support.Support, placement: placement);
+                        settings, runId, far.Rule.Anchor, far.Support.Support, placement: placement, expectedSegments: expectedSegments);
                     if (composed)
                     {
                         placement.Reserve(line);
@@ -206,8 +237,10 @@ public static class SmartDimensionEngine
                     }
                     else report.Issues.Add(reason);
                 }
+                if (!composed) break;
+                foreach (var item in unique) remaining.Remove(item);
             }
-            foreach (var item in composed ? candidates.Except(unique) : candidates)
+            foreach (var item in remaining)
             {
                 var line = placement.Find(item.Anchor, item.Target.Normal, item.Target.Point, item.Support.Point, settings.PaperOffsetMm);
                 if (line == null) { report.Excluded++; report.Issues.Add($"{Ids.GetValue(item.Target.ElementId)}: {Loc.Get("Dimension_NoClearance")}"); continue; }
@@ -273,7 +306,8 @@ public static class SmartDimensionEngine
                         .FirstOrDefault(candidate => placement.Accepts(candidate));
                     if (line == null) { report.Issues.Add(Loc.Get("Dimension_NoClearance")); return; }
                 }
-                if (!Create(view, line, refs, expected, null, analysis, out var reason, settings, runId, DimensionAnchor.Center, DimensionSupport.Grid, replacing ? oldId : null, placement)) { report.Issues.Add("Grid: " + reason); return; }
+                var expectedSegments = items.Skip(1).Select((item, index) => Math.Abs((item.Point - items[index].Point).DotProduct(normal))).ToArray();
+                if (!Create(view, line, refs, expected, null, analysis, out var reason, settings, runId, DimensionAnchor.Center, DimensionSupport.Grid, replacing ? oldId : null, placement, expectedSegments: expectedSegments.Length > 1 ? expectedSegments : null)) { report.Issues.Add("Grid: " + reason); return; }
                 signatures[signature] = ElementId.InvalidElementId;
                 placement.Reserve(line);
                 if (!analysis) report.Created++;
@@ -307,6 +341,7 @@ public static class SmartDimensionEngine
         {
             case BuiltInCategory.OST_MechanicalEquipment:
             case BuiltInCategory.OST_ElectricalEquipment:
+            case BuiltInCategory.OST_PlumbingFixtures:
             case BuiltInCategory.OST_LightingFixtures: return DimensionTargetKind.Equipment;
             case BuiltInCategory.OST_DuctTerminal: return DimensionTargetKind.Terminal;
             case BuiltInCategory.OST_PipeAccessory:
@@ -416,7 +451,7 @@ public static class SmartDimensionEngine
         return result;
     }
 
-    private static bool Create(ViewPlan view, Line line, Reference[] references, double expected, string typeName, bool analysis, out string reason, SmartDimensionSettings settings, Guid runId, DimensionAnchor anchor, DimensionSupport support, ElementId replaceId = null, DimensionPlacement placement = null, bool reserveText = true)
+    private static bool Create(ViewPlan view, Line line, Reference[] references, double expected, string typeName, bool analysis, out string reason, SmartDimensionSettings settings, Guid runId, DimensionAnchor anchor, DimensionSupport support, ElementId replaceId = null, DimensionPlacement placement = null, bool reserveText = true, double[] expectedSegments = null)
     {
         var document = view.Document;
         using (var group = new TransactionGroup(document, "N Plugin Smart Dimension"))
@@ -445,9 +480,17 @@ public static class SmartDimensionEngine
                     dimension = type == null ? document.Create.NewDimension(view, line, array) : document.Create.NewDimension(view, line, array, type);
                 }
                 document.Regenerate();
+                if (!(dimension?.Curve is Line actualLine) || Math.Abs(actualLine.Direction.DotProduct(line.Direction)) < 0.9999)
+                    throw new InvalidOperationException(Loc.Get("Dimension_ValueMismatch"));
                 var value = dimension?.Value ?? (dimension != null && dimension.Segments.Size > 0 ? dimension.Segments.Cast<DimensionSegment>().Sum(segment => segment.Value ?? 0) : double.NaN);
                 if (dimension == null || double.IsNaN(value) || Math.Abs(value - expected) > 1.0 / 304.8)
                     throw new InvalidOperationException(Loc.Get("Dimension_ValueMismatch"));
+                if (expectedSegments != null)
+                {
+                    var actualSegments = dimension.Segments.Cast<DimensionSegment>().Select(segment => segment.Value ?? double.NaN).ToArray();
+                    bool Matches(double[] expectedOrder) => actualSegments.Length == expectedOrder.Length && actualSegments.Zip(expectedOrder, (actual, planned) => !double.IsNaN(actual) && Math.Abs(actual - planned) <= 1.0 / 304.8).All(match => match);
+                    if (!Matches(expectedSegments) && !Matches(expectedSegments.Reverse().ToArray())) throw new InvalidOperationException(Loc.Get("Dimension_ValueMismatch"));
+                }
                 var textBounds = new List<OutlineUV>();
                 if (placement != null && !placement.TryArrangeText(dimension, out textBounds)) throw new InvalidOperationException(Loc.Get("Dimension_NoClearance"));
                 DimensionOwnership.Write(dimension, runId, settings, anchor, support);

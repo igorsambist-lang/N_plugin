@@ -18,18 +18,22 @@ internal static class MepRunPlanner
 {
     public static List<MepRun> Build(ViewPlan view, IEnumerable<MEPCurve> elements, SmartDimensionSettings settings, DimensionAnchor anchor)
     {
-        var visible = elements.Where(element => Axis(element, out _, out _)).ToDictionary(element => element.Id);
+        var visible = elements.Where(element => Axis(element, out _, out _) && VisibleLength(view, element) > 1e-6).ToDictionary(element => element.Id);
         var parent = visible.Keys.ToDictionary(id => id, id => id);
+        var membersByRoot = visible.ToDictionary(item => item.Key, item => new List<MEPCurve> { item.Value });
         var cosine = Math.Cos(settings.AngularToleranceDegrees * Math.PI / 180);
         var linear = settings.LinearToleranceMm / 304.8;
-        foreach (var element in visible.Values)
+        foreach (var element in visible.Values.OrderBy(element => Ids.GetValue(element.Id)))
         {
             foreach (var connected in Neighbors(element, visible))
             {
                 if (!SameRun(element, connected, cosine, linear, anchor)) continue;
                 var a = Find(element.Id);
                 var b = Find(connected.Id);
-                if (a != b) parent[b] = a;
+                if (a == b || !membersByRoot[a].All(left => membersByRoot[b].All(right => SameRun(left, right, cosine, linear, anchor)))) continue;
+                parent[b] = a;
+                membersByRoot[a].AddRange(membersByRoot[b]);
+                membersByRoot.Remove(b);
             }
         }
         return visible.Values.GroupBy(element => Find(element.Id)).Select(group =>
@@ -69,7 +73,8 @@ internal static class MepRunPlanner
     {
         if (a.Category.Id != b.Category.Id || !Axis(a, out var pa, out var da) || !Axis(b, out var pb, out var db)) return false;
         if (a.MEPSystem != null && b.MEPSystem != null && a.MEPSystem.Id != b.MEPSystem.Id) return false;
-        if (Math.Abs(da.DotProduct(db)) < cosine || Math.Abs((pb - pa).DotProduct(XYZ.BasisZ.CrossProduct(da))) > linear) return false;
+        if (Math.Abs(da.DotProduct(db)) < cosine || Math.Abs((pb - pa).DotProduct(XYZ.BasisZ.CrossProduct(da))) > linear ||
+            Math.Abs((pa - pb).DotProduct(XYZ.BasisZ.CrossProduct(db))) > linear) return false;
         if (anchor == DimensionAnchor.Center) return true;
         var ca = a.GetConnectors().FirstOrDefault(c => c.ConnectorType == ConnectorType.End);
         var cb = b.GetConnectors().FirstOrDefault(c => c.ConnectorType == ConnectorType.End);
@@ -96,7 +101,8 @@ internal static class MepRunPlanner
             var through = current is MEPCurve vertical && !Axis(vertical, out _, out _) || IsFitting(current);
             if (!through) continue;
             var neighbors = PhysicalNeighbors(current).ToList();
-            if (neighbors.Count != 2) continue;
+            // A tee with an open branch is still a branch, not a two-port fitting.
+            if (neighbors.Count != 2 || current.GetConnectors().Count(c => c.ConnectorType == ConnectorType.End) != 2) continue;
             foreach (var element in neighbors) if (!visited.Contains(element.Id)) queue.Enqueue(element);
         }
     }
