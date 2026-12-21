@@ -37,6 +37,7 @@ public sealed class SmartDimensionSettings
     public double SearchRadiusMm { get; set; } = 5000;
     public double PaperOffsetMm { get; set; } = 5;
     public bool AvoidModelText { get; set; } = true;
+    public bool StrictDenseText { get; set; }
     public double AngularToleranceDegrees { get; set; } = 1;
     public double LinearToleranceMm { get; set; } = 1;
     public WallAnchor WallAnchor { get; set; } = WallAnchor.NearFace;

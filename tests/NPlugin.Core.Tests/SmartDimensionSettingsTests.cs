@@ -40,12 +40,15 @@ public sealed class SmartDimensionSettingsTests
     {
         var settings = SmartDimensionSettings.CreateDefault();
         settings.WallAnchor = WallAnchor.FarFace;
+        Assert.False(settings.StrictDenseText);
+        settings.StrictDenseText = true;
         var rule = settings.Categories.First();
         rule.Anchor = DimensionAnchor.NearEdge;
         rule.MinimumDistanceMm = 65;
         var restored = Json.Deserialize<SmartDimensionSettings>(Json.Serialize(settings));
         restored.Validate();
         Assert.Equal(WallAnchor.FarFace, restored.WallAnchor);
+        Assert.True(restored.StrictDenseText);
         Assert.Equal(DimensionAnchor.NearEdge, restored.Categories[0].Anchor);
         Assert.Equal(65, restored.Categories[0].MinimumDistanceMm);
         Assert.False(restored.Categories.Single(category => category.Category == DimensionTargetKind.Fitting).Enabled);

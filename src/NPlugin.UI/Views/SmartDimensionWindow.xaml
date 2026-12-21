@@ -78,6 +78,7 @@
             <TabItem Header="{infra:Tr Dimension_TabPlacement}">
                 <StackPanel Margin="12" Width="310" HorizontalAlignment="Left">
                     <CheckBox Content="{infra:Tr Dimension_AvoidModelText}" IsChecked="{Binding Settings.AvoidModelText}" Margin="0,0,0,8"/><CheckBox Content="{infra:Tr Dimension_UseMinimum}" IsChecked="{Binding Settings.EnableMinimumDistance}" Margin="0,0,0,8"/>
+                    <CheckBox IsChecked="{Binding Settings.StrictDenseText}" Margin="0,0,0,8"><TextBlock Text="{infra:Tr Dimension_StrictDenseText}" TextWrapping="Wrap"/></CheckBox>
                     <TextBlock Text="{infra:Tr Dimension_Minimum}"/><TextBox Text="{Binding Settings.MinimumDistanceMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
                     <TextBlock Text="{infra:Tr Dimension_Radius}"/><TextBox Text="{Binding Settings.SearchRadiusMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
                     <TextBlock Text="{infra:Tr Dimension_PaperOffset}"/><TextBox Text="{Binding Settings.PaperOffsetMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>

@@ -933,6 +933,7 @@
   "Dimension_Directions": "Направления",
   "Dimension_GridChains": "Межосевые размерные цепочки",
   "Dimension_GridOverall": "Общие габаритные размеры",
+  "Dimension_StrictDenseText": "Строгий контроль текста в масштабе 1:150 и мельче (возможен пропуск размеров)",
   "Dimension_AvoidModelText": "Не накладывать текст размеров на трассы",
   "Dimension_UseMinimum": "Использовать минимальное расстояние",
   "Dimension_PaperOffset": "Отступ размерной линии на листе, мм",

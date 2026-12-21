@@ -933,6 +933,7 @@
   "Dimension_Directions": "Directions",
   "Dimension_GridChains": "Grid dimension chains",
   "Dimension_GridOverall": "Overall grid dimensions",
+  "Dimension_StrictDenseText": "Dégagement strict du texte à partir du 1:150 (certaines cotes peuvent être omises)",
   "Dimension_AvoidModelText": "Keep dimension text clear of MEP geometry",
   "Dimension_UseMinimum": "Use minimum distance",
   "Dimension_PaperOffset": "Paper offset, mm",

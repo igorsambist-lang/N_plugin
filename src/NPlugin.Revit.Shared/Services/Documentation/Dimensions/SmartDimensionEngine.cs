@@ -40,7 +40,7 @@ public static class SmartDimensionEngine
         var existingTargets = new HashSet<ElementId>(existingDimensions.SelectMany(LocalReferences));
         var angle = Math.Cos(settings.AngularToleranceDegrees * Math.PI / 180);
         var crop = new PlanCropGeometry(view);
-        var placement = new DimensionPlacement(view, settings.AvoidModelText);
+        var placement = new DimensionPlacement(view, settings.AvoidModelText, settings.StrictDenseText);
         if (settings.Mode == DimensionRunMode.UpdateOwned || settings.Mode == DimensionRunMode.RecreateOwned)
             return RefreshOwned(view, settings, existingDimensions, sources, analyzeOnly, shouldCancel, progress, progressCount, report, runId, placement);
         var visible = new FilteredElementCollector(document, view.Id).WhereElementIsNotElementType().ToElements();
@@ -145,13 +145,14 @@ public static class SmartDimensionEngine
                 else
                 {
                     var normal = candidate.Target.Normal;
-                    var lines = placement.FindCandidates(point, normal, candidate.Target.Point, candidate.Support.Point, settings.PaperOffsetMm).Take(6).ToList();
+                    var lines = placement.FindCandidates(point, normal, candidate.Target.Point, candidate.Support.Point, settings.PaperOffsetMm).Take(view.Scale >= 150 ? 16 : 6).ToList();
                     if (lines.Count == 0) { report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {Loc.Get("Dimension_NoClearance")}"); continue; }
                     report.Potential++;
                     if (rule.CombineParallel && target.Element is MEPCurve && settings.Mode == DimensionRunMode.AddMissing)
                     {
                         // Validate the two native references before scheduling a multi-reference chain.
-                        if (!Create(view, lines[0], new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, true, out var validationFailure, settings, runId, rule.Anchor, candidate.Support.Support, placement: placement, reserveText: false))
+                        string validationFailure = null;
+                        if (!lines.Take(view.Scale >= 150 ? lines.Count : 1).Any(line => Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, true, out validationFailure, settings, runId, rule.Anchor, candidate.Support.Support, placement: placement, reserveText: false)))
                         {
                             report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {validationFailure}");
                             continue;
@@ -221,7 +222,7 @@ public static class SmartDimensionEngine
                 var b = midpoint + oldLine.Direction * (total / 2);
                 var typeName = targetRules.Select(rule => rule.DimensionTypeName).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? doc.GetElement(previous.GetTypeId())?.Name;
                 placement.IgnoredDimension = oldId;
-                var alternatives = placement.FindCandidates(midpoint, oldLine.Direction, a, b, settings.PaperOffsetMm).Take(8).ToList();
+                var alternatives = placement.FindCandidates(midpoint, oldLine.Direction, a, b, settings.PaperOffsetMm).Take(view.Scale >= 150 ? 16 : 8).ToList();
                 report.Potential++;
                 string reason = Loc.Get("Dimension_NoClearance");
                 if (alternatives.Any(line => Create(view, line, references, total, typeName, analysis, out reason, settings, runId, anchor, support, oldId, placement, expectedSegments: values.Length > 1 ? values : null)))
@@ -274,31 +275,35 @@ public static class SmartDimensionEngine
                     return compatible;
                 }).OrderByDescending(items => items.Count).ThenByDescending(items => items.Count == 0 ? 0 : items.Min(MaxAlong) - items.Max(MinAlong)).First();
                 if (unique.Count < 2) break;
-                var minAlong = unique.Max(MinAlong);
-                var maxAlong = unique.Min(MaxAlong);
-                var far = unique.Last();
-                var p = far.Anchor + direction * ((minAlong + maxAlong) / 2 - far.Anchor.DotProduct(direction));
-                var lines = placement.FindCandidates(p, normal, far.Target.Point, far.Support.Point, settings.PaperOffsetMm, minAlong, maxAlong).Take(6).ToList();
-                var composed = false;
-                if (lines.Count > 0)
+                var subsets = new List<List<PendingParallel>> { unique };
+                if (view.Scale >= 150 && unique.Count > 2)
+                    subsets.AddRange(unique.Zip(unique.Skip(1), (left, right) => new List<PendingParallel> { left, right }).OrderByDescending(pair => pair[1].Distance - pair[0].Distance).Take(4));
+                List<PendingParallel> composed = null;
+                foreach (var subset in subsets)
                 {
-                    var refs = new[] { far.Support.Reference }.Concat(unique.Select(item => item.Target.Reference)).ToArray();
-                    var expectedSegments = unique.Select((item, index) => index == 0 ? item.Distance : item.Distance - unique[index - 1].Distance).ToArray();
+                    var minAlong = subset.Max(MinAlong);
+                    var maxAlong = subset.Min(MaxAlong);
+                    var far = subset.Last();
+                    var p = far.Anchor + direction * ((minAlong + maxAlong) / 2 - far.Anchor.DotProduct(direction));
+                    var lines = placement.FindCandidates(p, normal, far.Target.Point, far.Support.Point, settings.PaperOffsetMm, minAlong, maxAlong).Take(view.Scale >= 150 ? 16 : 6).ToList();
+                    var refs = new[] { far.Support.Reference }.Concat(subset.Select(item => item.Target.Reference)).ToArray();
+                    var expectedSegments = subset.Select((item, index) => index == 0 ? item.Distance : item.Distance - subset[index - 1].Distance).ToArray();
                     string reason = null;
-                    composed = lines.Any(line => Create(view, line, refs, far.Distance, far.Rule.DimensionTypeName, analysis, out reason,
-                        settings, runId, far.Rule.Anchor, far.Support.Support, placement: placement, expectedSegments: expectedSegments));
-                    if (composed)
+                    if (lines.Any(line => Create(view, line, refs, far.Distance, far.Rule.DimensionTypeName, analysis, out reason,
+                        settings, runId, far.Rule.Anchor, far.Support.Support, placement: placement, expectedSegments: expectedSegments)))
                     {
+                        composed = subset;
                         if (!analysis) report.Created++;
+                        break;
                     }
-                    else report.Issues.Add(reason);
+                    if (reason != null) report.Issues.Add(reason);
                 }
-                if (!composed) break;
-                foreach (var item in unique) remaining.Remove(item);
+                if (composed == null) break;
+                foreach (var item in composed) remaining.Remove(item);
             }
             foreach (var item in remaining)
             {
-                var lines = placement.FindCandidates(item.Anchor, item.Target.Normal, item.Target.Point, item.Support.Point, settings.PaperOffsetMm).Take(6).ToList();
+                var lines = placement.FindCandidates(item.Anchor, item.Target.Normal, item.Target.Point, item.Support.Point, settings.PaperOffsetMm).Take(view.Scale >= 150 ? 16 : 6).ToList();
                 string reason = Loc.Get("Dimension_NoClearance");
                 if (!lines.Any(line => Create(view, line, new[] { item.Target.Reference, item.Support.Reference }, item.Distance, item.Rule.DimensionTypeName, analysis, out reason,
                     settings, runId, item.Rule.Anchor, item.Support.Support, placement: placement))) { report.Excluded++; report.Issues.Add(reason); continue; }
@@ -558,11 +563,20 @@ public static class SmartDimensionEngine
                     bool Matches(double[] expectedOrder) => actualSegments.Length == expectedOrder.Length && actualSegments.Zip(expectedOrder, (actual, planned) => !double.IsNaN(actual) && Math.Abs(actual - planned) <= 1.0 / 304.8).All(match => match);
                     if (!Matches(expectedSegments) && !Matches(expectedSegments.Reverse().ToArray())) throw new InvalidOperationException(Loc.Get("Dimension_ValueMismatch"));
                 }
-                var textBounds = new List<OutlineUV>();
-                if (placement != null && !placement.TryArrangeText(dimension, out textBounds)) throw new InvalidOperationException(Loc.Get("Dimension_NoClearance"));
-                document.Regenerate();
-                var nativeBounds = placement?.DimensionBoxes(dimension);
-                if (placement != null && !placement.AcceptsNative(nativeBounds)) throw new InvalidOperationException(Loc.Get("Dimension_NoClearance"));
+                DimensionFootprint nativeBounds = null;
+                if (placement != null)
+                {
+                    for (var attempt = 0; attempt < (view.Scale >= 150 ? 2 : 1); attempt++)
+                    {
+                        if (!placement.TryArrangeText(dimension, out _)) continue;
+                        document.Regenerate();
+                        var footprint = placement.DimensionBoxes(dimension);
+                        if (!placement.AcceptsNative(footprint)) continue;
+                        nativeBounds = footprint;
+                        break;
+                    }
+                    if (nativeBounds == null) throw new InvalidOperationException(Loc.Get("Dimension_NoClearance"));
+                }
                 DimensionOwnership.Write(dimension, runId, settings, anchor, support, creationReferences);
                 var options = tx.GetFailureHandlingOptions();
                 options.SetFailuresPreprocessor(new DimensionFailures());
