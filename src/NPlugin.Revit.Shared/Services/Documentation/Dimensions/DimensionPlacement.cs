@@ -12,9 +12,10 @@ internal sealed class DimensionPlacement
     private readonly Plane _plane;
     private readonly PlanCropGeometry _crop;
     private readonly List<OutlineUV> _obstacles = new List<OutlineUV>();
+    private readonly List<OutlineUV> _modelObstacles = new List<OutlineUV>();
     private readonly double _unit;
 
-    public DimensionPlacement(ViewPlan view)
+    public DimensionPlacement(ViewPlan view, bool avoidModelText)
     {
         _view = view;
         _plane = view.GetAnnotationPlane();
@@ -22,6 +23,7 @@ internal sealed class DimensionPlacement
         _unit = Math.Max(1, view.Scale) / 304.8;
         foreach (var element in new FilteredElementCollector(view.Document, view.Id).WhereElementIsNotElementType())
         {
+            if (avoidModelText && element is MEPCurve curve) AddModelCurve(curve);
             if (!(element is Dimension || element is IndependentTag || element is TextNote || (element.ViewSpecific && element.Category?.CategoryType == CategoryType.Annotation))) continue;
             try
             {
@@ -64,6 +66,76 @@ internal sealed class DimensionPlacement
         }
     }
 
+    private void AddModelCurve(MEPCurve curve)
+    {
+        try
+        {
+            if (!(curve.Location is LocationCurve location) || !TagElementExtensions.TryGetVisibleAxis(_view, location.Curve, out var start, out var end)) return;
+            var connector = curve.GetConnectors().FirstOrDefault();
+            var radius = connector == null ? _unit : connector.Shape == ConnectorProfileType.Round ? connector.Radius : Math.Max(connector.Width, connector.Height) / 2;
+            var a = start.ProjectToPlane(_plane);
+            var b = end.ProjectToPlane(_plane);
+            var pieces = Math.Max(1, Math.Min(80, (int)Math.Ceiling(a.DistanceTo(b) / Math.Max(0.05, radius * 2))));
+            for (var i = 0; i < pieces; i++)
+            {
+                var left = a + (b - a) * ((double)i / pieces);
+                var right = a + (b - a) * ((double)(i + 1) / pieces);
+                _modelObstacles.Add(new OutlineUV(new UV(Math.Min(left.U, right.U) - radius, Math.Min(left.V, right.V) - radius), new UV(Math.Max(left.U, right.U) + radius, Math.Max(left.V, right.V) + radius)));
+            }
+        }
+        catch { }
+    }
+
+    public bool TryArrangeText(Dimension dimension, out List<OutlineUV> occupied)
+    {
+        occupied = new List<OutlineUV>();
+        var placed = occupied;
+        if (!(dimension.Curve is Line line)) return false;
+        var direction = line.Direction;
+        var across = XYZ.BasisZ.CrossProduct(direction).Normalize();
+        var type = dimension.Document.GetElement(dimension.GetTypeId());
+        var height = type?.get_Parameter(BuiltInParameter.TEXT_SIZE)?.AsDouble() * _view.Scale ?? 2.5 * _unit;
+        if (height <= 0) height = 2.5 * _unit;
+        try
+        {
+            if (dimension.Segments.Size > 0)
+            {
+                foreach (DimensionSegment segment in dimension.Segments)
+                    if (!Arrange(segment.TextPosition, segment.ValueString, segment.IsTextPositionAdjustable(), position => segment.TextPosition = position)) return false;
+                return true;
+            }
+            return Arrange(dimension.TextPosition, dimension.ValueString, dimension.IsTextPositionAdjustable(), position => dimension.TextPosition = position);
+        }
+        catch { return false; }
+
+        bool Arrange(XYZ origin, string value, bool adjustable, Action<XYZ> move)
+        {
+            if (origin == null) return false;
+            var candidates = new List<XYZ> { origin };
+            if (adjustable)
+                foreach (var distance in new[] { 2.0, 4.0, 6.0, 8.0 })
+                    foreach (var axis in new[] { direction, -direction, across, -across }) candidates.Add(origin + axis * (distance * _unit));
+            foreach (var candidate in candidates)
+            {
+                var text = TextBox(candidate, direction, Math.Max(4 * _unit, (value?.Length ?? 4) * height * 0.65) / 2 + _unit, height / 2 + _unit);
+                if (!_crop.AcceptsAnnotation(text) || _obstacles.Any(item => item.Intersects(text)) || _modelObstacles.Any(item => item.Intersects(text)) || placed.Any(item => item.Intersects(text))) continue;
+                if (!candidate.IsAlmostEqualTo(origin)) move(candidate);
+                placed.Add(text);
+                return true;
+            }
+            return false;
+        }
+    }
+
+    public void ReserveText(IEnumerable<OutlineUV> boxes) => _obstacles.AddRange(boxes);
+
+    private OutlineUV TextBox(XYZ center, XYZ direction, double halfWidth, double halfHeight)
+    {
+        var tangent = direction.Normalize();
+        var normal = XYZ.BasisZ.CrossProduct(tangent).Normalize();
+        var points = new[] { center - tangent * halfWidth - normal * halfHeight, center + tangent * halfWidth - normal * halfHeight, center + tangent * halfWidth + normal * halfHeight, center - tangent * halfWidth + normal * halfHeight }.Select(point => point.ProjectToPlane(_plane)).ToList();
+        return new OutlineUV(new UV(points.Min(point => point.U), points.Min(point => point.V)), new UV(points.Max(point => point.U), points.Max(point => point.V)));
+    }
     public Line Find(XYZ point, XYZ normal, XYZ target, XYZ support, double paperOffset)
     {
         var along = XYZ.BasisZ.CrossProduct(normal).Normalize();

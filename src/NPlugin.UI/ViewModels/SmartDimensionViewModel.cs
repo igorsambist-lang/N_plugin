@@ -44,6 +44,10 @@ public sealed class SmartDimensionViewModel : ViewModelBase
     public bool ActiveView { get => _activeView; set => SetProperty(ref _activeView, value); }
     private bool _busy;
     public bool Busy { get => _busy; set => SetProperty(ref _busy, value); }
+    private int _progressMaximum = 1;
+    public int ProgressMaximum { get => _progressMaximum; set => SetProperty(ref _progressMaximum, Math.Max(1, value)); }
+    private int _progressCurrent;
+    public int ProgressCurrent { get => _progressCurrent; set => SetProperty(ref _progressCurrent, value); }
     private string _status;
     public string Status { get => _status; set => SetProperty(ref _status, value); }
     public bool CancelRequested { get; private set; }
@@ -94,6 +98,8 @@ public sealed class SmartDimensionViewModel : ViewModelBase
         CancelRequested = false;
         Busy = true;
         Results.Clear();
+        ProgressCurrent = 0;
+        ProgressMaximum = 1;
         RunRequested?.Invoke(analysis);
     }
 

@@ -27,7 +27,7 @@ public static class SmartDimensionEngine
 {
     private static readonly DimensionSource Host = new DimensionSource { Kind = DimensionSourceKind.Host };
 
-    public static SmartDimensionReport Run(ViewPlan view, SmartDimensionSettings settings, IReadOnlyList<DimensionSource> sources, bool analyzeOnly, Func<bool> shouldCancel = null, Action<string> progress = null)
+    public static SmartDimensionReport Run(ViewPlan view, SmartDimensionSettings settings, IReadOnlyList<DimensionSource> sources, bool analyzeOnly, Func<bool> shouldCancel = null, Action<string> progress = null, Action<int, int> progressCount = null)
     {
         settings.Validate();
         var document = view.Document;
@@ -36,11 +36,11 @@ public static class SmartDimensionEngine
         var existing = ExistingPairs(view);
         var runId = Guid.NewGuid();
         var pending = new List<PendingParallel>();
-        var existingDimensions = new FilteredElementCollector(document, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().Where(d => !(d is SpotDimension)).ToList();
+        var existingDimensions = DimensionsOfView(view).Where(d => !(d is SpotDimension)).ToList();
         var existingTargets = new HashSet<ElementId>(existingDimensions.SelectMany(LocalReferences));
         var angle = Math.Cos(settings.AngularToleranceDegrees * Math.PI / 180);
         var crop = new PlanCropGeometry(view);
-        var placement = new DimensionPlacement(view);
+        var placement = new DimensionPlacement(view, settings.AvoidModelText);
         var visible = new FilteredElementCollector(document, view.Id).WhereElementIsNotElementType().ToElements();
         var rules = settings.Categories.Where(r => r.Enabled).ToDictionary(r => r.Category);
         var targets = visible.Select(e => new { Element = e, Kind = Classify(e) }).Where(x => x.Kind.HasValue && rules.ContainsKey(x.Kind.Value))
@@ -49,9 +49,12 @@ public static class SmartDimensionEngine
         var runs = targets.Where(target => target.Element is MEPCurve).GroupBy(target => target.Kind.Value).SelectMany(group => MepRunPlanner.Build(view, group.Select(item => (MEPCurve)item.Element), settings, rules[group.Key].Anchor)).ToList();
         var runByMember = runs.SelectMany(run => run.Members.Select(member => new { member.Id, Run = run })).ToDictionary(item => item.Id, item => item.Run);
         report.Runs = runs.Count;
+        var processed = 0;
+        progressCount?.Invoke(0, targets.Count);
         foreach (var target in targets)
         {
             if (shouldCancel?.Invoke() == true) break;
+            progressCount?.Invoke(++processed, targets.Count);
             progress?.Invoke(view.Name + ": " + Ids.GetValue(target.Element.Id));
             var rule = rules[target.Kind.Value];
             if (settings.Mode == DimensionRunMode.SkipDimensioned && existingTargets.Contains(target.Element.Id)) { report.Duplicates++; continue; }
@@ -126,7 +129,7 @@ public static class SmartDimensionEngine
                     if (rule.CombineParallel && target.Element is MEPCurve && settings.Mode == DimensionRunMode.AddMissing && !replacing)
                     {
                         // Validate the two native references before scheduling a multi-reference chain.
-                        if (!Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, true, out var validationFailure, settings, runId, rule.Anchor, candidate.Support.Support))
+                        if (!Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, true, out var validationFailure, settings, runId, rule.Anchor, candidate.Support.Support, placement: placement, reserveText: false))
                         {
                             report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {validationFailure}");
                             continue;
@@ -135,7 +138,7 @@ public static class SmartDimensionEngine
                         chosenNormals.Add(candidate.Target.Normal);
                         break;
                     }
-                    if (!Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, analyzeOnly, out var failure, settings, runId, rule.Anchor, candidate.Support.Support, replacing ? existingId : null))
+                    if (!Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, analyzeOnly, out var failure, settings, runId, rule.Anchor, candidate.Support.Support, replacing ? existingId : null, placement))
                     {
                         report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {failure}");
                         continue;
@@ -195,7 +198,7 @@ public static class SmartDimensionEngine
                 {
                     var refs = new[] { far.Support.Reference }.Concat(unique.Select(item => item.Target.Reference)).ToArray();
                     composed = Create(view, line, refs, far.Distance, far.Rule.DimensionTypeName, analysis, out var reason,
-                        settings, runId, far.Rule.Anchor, far.Support.Support);
+                        settings, runId, far.Rule.Anchor, far.Support.Support, placement: placement);
                     if (composed)
                     {
                         placement.Reserve(line);
@@ -209,7 +212,7 @@ public static class SmartDimensionEngine
                 var line = placement.Find(item.Anchor, item.Target.Normal, item.Target.Point, item.Support.Point, settings.PaperOffsetMm);
                 if (line == null) { report.Excluded++; report.Issues.Add($"{Ids.GetValue(item.Target.ElementId)}: {Loc.Get("Dimension_NoClearance")}"); continue; }
                 if (!Create(view, line, new[] { item.Target.Reference, item.Support.Reference }, item.Distance, item.Rule.DimensionTypeName, analysis, out var reason,
-                    settings, runId, item.Rule.Anchor, item.Support.Support)) { report.Excluded++; report.Issues.Add(reason); continue; }
+                    settings, runId, item.Rule.Anchor, item.Support.Support, placement: placement)) { report.Excluded++; report.Issues.Add(reason); continue; }
                 placement.Reserve(line);
                 if (!analysis) report.Created++;
             }
@@ -218,10 +221,11 @@ public static class SmartDimensionEngine
     private static void CreateGridChains(ViewPlan view, SmartDimensionSettings settings, List<NativeDimensionReference> supports, bool analysis, SmartDimensionReport report, Guid runId, DimensionPlacement placement)
     {
         var document = view.Document;
-        var grids = supports.Where(reference => reference.Support == DimensionSupport.Grid).OrderBy(reference => reference.Priority).ToList();
+        var crop = new PlanCropGeometry(view);
+        var grids = supports.Where(reference => reference.Support == DimensionSupport.Grid && GridIntersectsCrop(reference, crop)).OrderBy(reference => reference.Priority).ToList();
         var visited = new HashSet<NativeDimensionReference>();
         var signatures = new Dictionary<string, ElementId>(StringComparer.Ordinal);
-        foreach (var dimension in new FilteredElementCollector(document, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
+        foreach (var dimension in DimensionsOfView(view))
         {
             try { var signature = Signature(dimension.References.Cast<Reference>()); if (!signatures.ContainsKey(signature)) signatures.Add(signature, dimension.Id); }
             catch { }
@@ -262,14 +266,27 @@ public static class SmartDimensionEngine
                 if (expected <= document.Application.ShortCurveTolerance) return;
                 report.Potential++;
                 var line = Line.CreateBound(a, b);
-                if (!replacing && !placement.Accepts(line)) { report.Issues.Add(Loc.Get("Dimension_NoClearance")); return; }
-                if (!Create(view, line, refs, expected, null, analysis, out var reason, settings, runId, DimensionAnchor.Center, DimensionSupport.Grid, replacing ? oldId : null)) { report.Issues.Add("Grid: " + reason); return; }
+                if (!replacing && !placement.Accepts(line))
+                {
+                    line = Enumerable.Range(1, 20).SelectMany(step => new[] { -1.0, 1.0 }.Select(sign =>
+                        Line.CreateBound(a + along * (step * sign * view.Scale / 304.8 * offset), b + along * (step * sign * view.Scale / 304.8 * offset))))
+                        .FirstOrDefault(candidate => placement.Accepts(candidate));
+                    if (line == null) { report.Issues.Add(Loc.Get("Dimension_NoClearance")); return; }
+                }
+                if (!Create(view, line, refs, expected, null, analysis, out var reason, settings, runId, DimensionAnchor.Center, DimensionSupport.Grid, replacing ? oldId : null, placement)) { report.Issues.Add("Grid: " + reason); return; }
                 signatures[signature] = ElementId.InvalidElementId;
                 placement.Reserve(line);
                 if (!analysis) report.Created++;
             }
         }
         string Signature(IEnumerable<Reference> references) => string.Join("|", references.Select(r => r.ConvertToStableRepresentation(document)).OrderBy(x => x, StringComparer.Ordinal));
+    }
+    private static bool GridIntersectsCrop(NativeDimensionReference reference, PlanCropGeometry crop)
+    {
+        var axis = XYZ.BasisZ.CrossProduct(reference.Normal);
+        var start = reference.Point + axis * (reference.MinAlong - reference.Point.DotProduct(axis));
+        var end = reference.Point + axis * (reference.MaxAlong - reference.Point.DotProduct(axis));
+        return crop.ClipAxis(ref start, ref end);
     }
     private static bool MatchesFilter(Element element, DimensionCategoryRule rule)
     {
@@ -372,10 +389,17 @@ public static class SmartDimensionEngine
         try { return dimension.References.Cast<Reference>().Where(reference => reference.LinkedElementId == ElementId.InvalidElementId).Select(reference => reference.ElementId).ToList(); }
         catch { return Array.Empty<ElementId>(); }
     }
+    private static IEnumerable<Dimension> DimensionsOfView(ViewPlan view)
+    {
+        // A dimension belonging to the view can be cropped or hidden; it still provides a persistent duplicate key.
+        var owned = new FilteredElementCollector(view.Document).OfClass(typeof(Dimension)).WherePasses(new ElementOwnerViewFilter(view.Id)).Cast<Dimension>();
+        var visible = new FilteredElementCollector(view.Document, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>();
+        return owned.Concat(visible).GroupBy(dimension => dimension.Id).Select(group => group.First());
+    }
     private static Dictionary<string, ElementId> ExistingPairs(ViewPlan view)
     {
         var result = new Dictionary<string, ElementId>(StringComparer.Ordinal);
-        foreach (var dimension in new FilteredElementCollector(view.Document, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
+        foreach (var dimension in DimensionsOfView(view))
         {
             if (dimension is SpotDimension) continue;
             try
@@ -392,11 +416,13 @@ public static class SmartDimensionEngine
         return result;
     }
 
-    private static bool Create(ViewPlan view, Line line, Reference[] references, double expected, string typeName, bool analysis, out string reason, SmartDimensionSettings settings, Guid runId, DimensionAnchor anchor, DimensionSupport support, ElementId replaceId = null)
+    private static bool Create(ViewPlan view, Line line, Reference[] references, double expected, string typeName, bool analysis, out string reason, SmartDimensionSettings settings, Guid runId, DimensionAnchor anchor, DimensionSupport support, ElementId replaceId = null, DimensionPlacement placement = null, bool reserveText = true)
     {
         var document = view.Document;
+        using (var group = new TransactionGroup(document, "N Plugin Smart Dimension"))
         using (var tx = new Transaction(document, "N Plugin Smart Dimension"))
         {
+            group.Start();
             tx.Start();
             try
             {
@@ -422,18 +448,42 @@ public static class SmartDimensionEngine
                 var value = dimension?.Value ?? (dimension != null && dimension.Segments.Size > 0 ? dimension.Segments.Cast<DimensionSegment>().Sum(segment => segment.Value ?? 0) : double.NaN);
                 if (dimension == null || double.IsNaN(value) || Math.Abs(value - expected) > 1.0 / 304.8)
                     throw new InvalidOperationException(Loc.Get("Dimension_ValueMismatch"));
+                var textBounds = new List<OutlineUV>();
+                if (placement != null && !placement.TryArrangeText(dimension, out textBounds)) throw new InvalidOperationException(Loc.Get("Dimension_NoClearance"));
                 DimensionOwnership.Write(dimension, runId, settings, anchor, support);
                 var options = tx.GetFailureHandlingOptions();
                 options.SetFailuresPreprocessor(new DimensionFailures());
                 options.SetClearAfterRollback(true);
                 tx.SetFailureHandlingOptions(options);
-                var status = analysis ? tx.RollBack() : tx.Commit();
-                reason = status == (analysis ? TransactionStatus.RolledBack : TransactionStatus.Committed) ? null : Loc.Get("PlanTag_TransactionFailed");
+                var newId = dimension.Id;
+                if (analysis)
+                {
+                    var rollback = tx.RollBack();
+                    group.RollBack();
+                    reason = rollback == TransactionStatus.RolledBack ? null : Loc.Get("PlanTag_TransactionFailed");
+                    if (reason == null && reserveText) placement?.ReserveText(textBounds);
+                    return reason == null;
+                }
+                if (tx.Commit() != TransactionStatus.Committed)
+                {
+                    group.RollBack();
+                    reason = Loc.Get("PlanTag_TransactionFailed");
+                    return false;
+                }
+                if (document.GetElement(newId) == null || !new FilteredElementCollector(document, view.Id).OfClass(typeof(Dimension)).ToElementIds().Contains(newId))
+                {
+                    group.RollBack();
+                    reason = Loc.Get("Dimension_NotVisible");
+                    return false;
+                }
+                reason = group.Assimilate() == TransactionStatus.Committed ? null : Loc.Get("PlanTag_TransactionFailed");
+                if (reason == null && reserveText) placement?.ReserveText(textBounds);
                 return reason == null;
             }
             catch (Exception ex)
             {
                 if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack();
+                if (group.GetStatus() == TransactionStatus.Started) group.RollBack();
                 reason = ex.Message;
                 return false;
             }

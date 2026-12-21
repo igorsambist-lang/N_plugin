@@ -80,7 +80,7 @@ public sealed class SmartDimensionService
                     var visibleLinks = new System.Collections.Generic.HashSet<ElementId>(new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).ToElementIds());
                     var selectedSources = sources.Where(s => s.Link == null || s.Link.GetLinkDocument() != null && visibleLinks.Contains(s.Link.Id)).ToList();
                     if (selectedSources.Count == 0) { _vm.Results.Add(view.Name + ": " + Loc.Get("Dimension_SelectSource")); done++; continue; }
-                    var report = SmartDimensionEngine.Run(view, _vm.Settings, selectedSources, analysis, () => _vm.CancelRequested, text => { _vm.Status = text; Pump(); });
+                    var report = SmartDimensionEngine.Run(view, _vm.Settings, selectedSources, analysis, () => _vm.CancelRequested, text => { _vm.Status = text; Pump(); }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
                     _vm.Results.Add(view.Name + " — " + Loc.Format("Dimension_Report", report.Elements, report.Runs, report.Potential, report.Created, report.Duplicates, report.Excluded));
                     foreach (var issue in report.Issues) _vm.Results.Add(issue);
                 }

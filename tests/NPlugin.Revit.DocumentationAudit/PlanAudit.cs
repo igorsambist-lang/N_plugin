@@ -39,9 +39,10 @@ public sealed class PlanAudit : IExternalApplication
             var source = candidates.FirstOrDefault(x => x.View.Name.Contains("План антресоли"))?.View ?? candidates.FirstOrDefault(x => x.View.ViewType != ViewType.CeilingPlan)?.View ?? candidates.FirstOrDefault()?.View ?? throw new InvalidOperationException("No MEP plan found");
             var curves = new FilteredElementCollector(doc, source.Id).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().Where(e => e is Pipe || e is Duct).Where(e => e.Location is LocationCurve).Select(e => ((LocationCurve)e.Location).Curve.Evaluate(0.5, true)).ToList();
             var center = curves.Take(300).Select(p => new { Point = p, Count = curves.Count(q => Math.Abs(p.X - q.X) < 10 && Math.Abs(p.Y - q.Y) < 10) }).Where(x => x.Count >= 12).OrderBy(x => Math.Abs(x.Count - 30)).FirstOrDefault()?.Point ?? curves.First();
-            foreach (var scale in new[] { 50, 100, 200 })
+            var dimensionOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DIMENSIONS_ONLY") == "1";
+            foreach (var scale in dimensionOnly ? new[] { 100 } : new[] { 50, 100, 200 })
             {
-                try { TestView(doc, source, center, scale); }
+                try { TestView(doc, source, center, scale, dimensionOnly); }
                 catch (Exception ex) { Log("FAILED scale=" + scale + " " + ex); }
             }
             Log("DONE");
@@ -92,8 +93,18 @@ public sealed class PlanAudit : IExternalApplication
         }
         settings.IncludeGridDimensions = true;
         foreach (var rule in settings.Categories) rule.Enabled = false;
-        var grids = SmartDimensionEngine.Run(view, settings, linkSources, false);
-        Log($"DIM GRID created={grids.Created} duplicates={grids.Duplicates} excluded={grids.Excluded}");
+        ViewPlan gridView;
+        using (var gridTx = new Transaction(doc, "Audit grids without MEP annotations"))
+        {
+            gridTx.Start();
+            gridView = (ViewPlan)doc.GetElement(view.Duplicate(ViewDuplicateOption.Duplicate));
+            gridView.Name = "NPlugin native grid audit";
+            gridTx.Commit();
+        }
+        var grids = SmartDimensionEngine.Run(gridView, settings, linkSources, false);
+        var gridRepeat = SmartDimensionEngine.Run(gridView, settings, linkSources, false);
+        ExportPlanImage(doc, gridView, "grids-100");
+        Log($"DIM GRID created={grids.Created} repeated={gridRepeat.Created} duplicates={gridRepeat.Duplicates} excluded={grids.Excluded}");
         foreach (var issue in grids.Issues) Log("DIM GRID ISSUE " + issue);
         foreach (var dimension in new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
             Log($"DIM NATIVE {dimension.Id.Value} value={dimension.Value} refs={dimension.References.Size} linked={dimension.References.Cast<Reference>().Count(reference => reference.LinkedElementId != ElementId.InvalidElementId)}");
@@ -162,7 +173,7 @@ public sealed class PlanAudit : IExternalApplication
         Log($"DIM FIXTURE linked native wall/grid source, rotation={Math.Atan2(axis.Y, axis.X)}, host real MEP id={target.Id.Value}");
         return instance;
     }
-    private static void TestView(Document doc, ViewPlan source, XYZ center, int scale)
+    private static void TestView(Document doc, ViewPlan source, XYZ center, int scale, bool dimensionOnly = false)
     {
         ViewPlan view;
         using (var transaction = new Transaction(doc, "Audit plan"))
@@ -181,6 +192,7 @@ public sealed class PlanAudit : IExternalApplication
             view.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.Set(1);
             transaction.Commit();
         }
+        if (dimensionOnly) { TestDimensions(view); ExportPlanImage(doc, view, "dimensions-100"); return; }
         var elements = new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElements();
         var service = new TagSolverService(null, new NPlugin.UI.ViewModels.TagSolverViewModel(true));
         var method = typeof(TagSolverService).GetMethod("BuildGroups", BindingFlags.Instance | BindingFlags.NonPublic)!;
