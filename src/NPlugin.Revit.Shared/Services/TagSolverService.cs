@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using NPlugin.Services.Documentation;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Mechanical;
 using Autodesk.Revit.DB.Plumbing;
@@ -100,6 +102,7 @@ public class TagSolverService
             {
                 Id = Ids.GetValue(v.Id),
                 Name = v.Name,
+                Details = v is ViewPlan plan ? string.Join(" · ", new[] { v.ViewType.ToString(), plan.GenLevel?.Name, v.Discipline.ToString(), (v.LookupParameter("Sub-Discipline") ?? v.LookupParameter("Поддисциплина"))?.AsString(), doc.GetElement(v.ViewTemplateId)?.Name }.Where(text => !string.IsNullOrWhiteSpace(text))) : v.ViewType.ToString(),
                 IsSelected = selectedIds.Count > 0 ? selectedIds.Contains(Ids.GetValue(v.Id)) : Ids.GetValue(v.Id) == Ids.GetValue(doc.ActiveView.Id)
             });
         }
@@ -202,6 +205,7 @@ public class TagSolverService
         var moved = 0;
         var overlapPairs = 0;
         var failedViews = 0;
+        var planReport = new List<string>();
 
         try
         {
@@ -232,6 +236,34 @@ public class TagSolverService
                     tx.Start();
                     try
                     {
+                        if (_vm.PlanOnly)
+                        {
+                            var planResult = PlanTaggingEngine.Apply((ViewPlan)view, selected, pipeOptions,
+                                settings.PlanMode, settings.CreateTags, settings.SolveCollisions, settings.AllowCrowded, _vm.TagStep);
+                            var options = tx.GetFailureHandlingOptions();
+                            options.SetFailuresPreprocessor(new TagLayoutFailures(new HashSet<ElementId>()));
+                            options.SetClearAfterRollback(true);
+                            tx.SetFailureHandlingOptions(options);
+                            var analyzed = settings.PlanMode == PlanTaggingMode.Analyze;
+                            var expected = analyzed ? TransactionStatus.RolledBack : TransactionStatus.Committed;
+                            if ((analyzed ? tx.RollBack() : tx.Commit()) != expected)
+                            {
+                                failedViews++;
+                                planReport.Add(view.Name + ": " + Loc.Get("PlanTag_TransactionFailed"));
+                            }
+                            else
+                            {
+                                created += planResult.Created;
+                                alreadyTagged += planResult.AlreadyTagged;
+                                failedMarks += planResult.Failed;
+                                moved += planResult.Moved;
+                                overlapPairs += planResult.OverlapPairs;
+                                planReport.Add(view.Name + ": " + Loc.Format("Tag_MarksCreatedSummary", planResult.Created, planResult.AlreadyTagged) + Loc.Format("Tag_FailedMarksSuffix", planResult.Failed, 0));
+                                planReport.AddRange(planResult.Issues);
+                            }
+                            _vm.ViewStep();
+                            continue;
+                        }
                         var viewCreated = 0;
                         var viewAlreadyTagged = 0;
                         var viewFailedMarks = 0;
@@ -298,6 +330,7 @@ public class TagSolverService
                         if (tx.GetStatus() == TransactionStatus.Started)
                             tx.RollBack();
                         failedViews++;
+                        if (_vm.PlanOnly) planReport.Add(view.Name + ": " + ex.Message);
                         Log.Error($"TagSolver: вид «{view.Name}» откатан: {ex}");
                     }
                 }
@@ -305,6 +338,18 @@ public class TagSolverService
                 _vm.ViewStep();
             }
 
+            if (_vm.PlanOnly)
+            {
+                var report = Path.Combine(Paths.LogsDir, "PlanTagging-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".txt");
+                Directory.CreateDirectory(Paths.LogsDir);
+                if (settings.PlanMode == PlanTaggingMode.Analyze) planReport.Insert(0, Loc.Get("PlanTag_AnalysisOnly"));
+                File.WriteAllLines(report, planReport);
+                TaskDialog.Show("N Plugin", (settings.PlanMode == PlanTaggingMode.Analyze ? Loc.Get("PlanTag_AnalysisOnly") + Environment.NewLine : string.Empty) +
+                    Loc.Format("Tag_ProcessingDoneSummary", _vm.ViewsDone, failedViews) + Loc.Format("Tag_MarksCreatedSummary", created, alreadyTagged) +
+                    Loc.Format("Tag_FailedMarksFullSuffix", failedMarks, 0, moved) + Environment.NewLine + report);
+                _vm.ShowResult(created, moved, 0, alreadyTagged, failedMarks, failedViews);
+                return;
+            }
             TaskDialog.Show("N Plugin",
                 Loc.Format("Tag_ProcessingDoneSummary", _vm.ViewsDone, failedViews) +
                 Loc.Format("Tag_MarksCreatedSummary", created, alreadyTagged) +

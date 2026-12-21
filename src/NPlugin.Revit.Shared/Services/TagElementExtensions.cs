@@ -55,6 +55,7 @@ public static class TagElementExtensions
     {
         start = curve.GetEndPoint(0);
         end = curve.GetEndPoint(1);
+        if (view is ViewPlan plan && curve is Line) return new Documentation.PlanCropGeometry(plan).ClipAxis(ref start, ref end);
         if (!(view is View3D view3D) || !view3D.IsSectionBoxActive || !(curve is Line)) return true;
         var box = view3D.GetSectionBox();
         var a = box.Transform.Inverse.OfPoint(start);
@@ -88,6 +89,7 @@ public static class TagElementExtensions
     internal static bool IsPointWithinSection(View view, XYZ point)
     {
         if (point == null) return false;
+        if (view is ViewPlan plan) return new Documentation.PlanCropGeometry(plan).AcceptsAnchor(point);
         if (!(view is View3D view3D) || !view3D.IsSectionBoxActive) return true;
         var box = view3D.GetSectionBox();
         var local = box.Transform.Inverse.OfPoint(point);

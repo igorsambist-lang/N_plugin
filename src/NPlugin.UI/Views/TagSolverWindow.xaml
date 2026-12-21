@@ -22,13 +22,21 @@
                     <StackPanel>
                         <RadioButton Content="{infra:Tr TagSolver_ActiveView}" IsChecked="{Binding UseActiveView}" Margin="0,2" />
                         <RadioButton Content="{infra:Tr TagSolver_SelectViews}" IsChecked="{Binding UseActiveView, Converter={StaticResource InverseBool}}" Margin="0,2" />
-                        <ListBox ItemsSource="{Binding AvailableViews}" Height="110" Margin="24,6,0,0"
+                        <StackPanel Visibility="{Binding IsViewsSelectionVisible, Converter={StaticResource BoolToVisibility}}" Margin="24,4,0,0">
+                            <TextBlock Text="{infra:Tr PlanTag_SearchHint}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                            <TextBox Text="{Binding ViewSearch, UpdateSourceTrigger=PropertyChanged}" />
+                            <WrapPanel Margin="0,4,0,0">
+                                <Button Content="{infra:Tr Common_SelectAll}" Command="{Binding SelectVisibleViewsCommand}" Margin="0,0,6,0" />
+                                <Button Content="{infra:Tr Common_SelectNone}" Command="{Binding ClearViewsCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <ListBox ItemsSource="{Binding FilteredViews}" Height="110" Margin="24,6,0,0"
                                  Visibility="{Binding IsViewsSelectionVisible, Converter={StaticResource BoolToVisibility}}">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
                                         <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        <StackPanel Margin="8,0,0,0"><TextBlock Text="{Binding Name}" /><TextBlock Text="{Binding Details}" Style="{StaticResource NPluginMutedText}" /></StackPanel>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -98,6 +106,15 @@
 
                 <GroupBox Header="{infra:Tr TagSolver_RulesGroup}" Margin="0,0,0,10">
                     <StackPanel>
+                        <StackPanel Visibility="{Binding PlanOnly, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,6">
+                            <TextBlock Text="{infra:Tr PlanTag_ProcessingMode}" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding PlanModes}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding PlanMode}" />
+                            <CheckBox Content="{infra:Tr PlanTag_AllowCrowded}" IsChecked="{Binding AllowCrowded}" Margin="0,4,0,4" />
+                            <WrapPanel>
+                                <Button Content="{infra:Tr PlanTag_SavePreset}" Command="{Binding SavePresetCommand}" Margin="0,0,6,0" />
+                                <Button Content="{infra:Tr PlanTag_LoadPreset}" Command="{Binding LoadPresetCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
                         <TextBlock Text="Режим оформления" Margin="0,0,0,4" />
                         <ComboBox ItemsSource="{Binding LayoutModes}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding LayoutMode}" Margin="0,0,0,8" />
                         <CheckBox Content="{infra:Tr TagSolver_CreateTags}" IsChecked="{Binding CreateTags}" Style="{StaticResource NPluginSwitch}" Margin="0,2" />

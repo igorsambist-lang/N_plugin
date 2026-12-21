@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.IO;
+using System.ComponentModel;
+using System.Windows.Data;
+using Microsoft.Win32;
 using NPlugin.UI.Infrastructure;
 using NPlugin.Core;
 
@@ -57,6 +61,7 @@ public class TagViewRow : ViewModelBase
 {
     public long Id { get; set; }
     public string Name { get; set; }
+    public string Details { get; set; }
 
     private bool _isSelected;
     public bool IsSelected
@@ -72,12 +77,15 @@ public class TagRowState
     public string Key { get; set; }
     public bool IsSelected { get; set; }
     public long TagTypeId { get; set; }
+    public string TagTypeName { get; set; }
 }
 
 public class TagSolverSettings
 {
     public TagLayoutMode LayoutMode { get; set; }
-    public List<TagRowState> Rows { get; } = new List<TagRowState>();
+    public PlanTaggingMode PlanMode { get; set; }
+    public bool AllowCrowded { get; set; }
+    public List<TagRowState> Rows { get; set; } = new List<TagRowState>();
     public bool CreateTags { get; set; } = true;
     public bool AllowDuplicateTags { get; set; }
     public bool SolveCollisions { get; set; } = true;
@@ -105,6 +113,55 @@ public class TagSolverViewModel : ViewModelBase
     private static TagSolverSettings _lastSettings = new TagSolverSettings();
     private static TagSolverSettings _lastPlanSettings = new TagSolverSettings();
     public bool PlanOnly { get; }
+    public Dictionary<PlanTaggingMode, string> PlanModes { get; } = new Dictionary<PlanTaggingMode, string>
+    {
+        [PlanTaggingMode.AddMissing] = Loc.Get("PlanTag_AddMissing"),
+        [PlanTaggingMode.SkipTaggedViews] = Loc.Get("PlanTag_SkipViews"),
+        [PlanTaggingMode.UpdateOwned] = Loc.Get("PlanTag_Update"),
+        [PlanTaggingMode.RecreateOwned] = Loc.Get("PlanTag_Recreate"),
+        [PlanTaggingMode.Analyze] = Loc.Get("PlanTag_Analyze")
+    };
+    private PlanTaggingMode _planMode;
+    public PlanTaggingMode PlanMode { get => _planMode; set => SetProperty(ref _planMode, value); }
+    private bool _allowCrowded;
+    public bool AllowCrowded { get => _allowCrowded; set => SetProperty(ref _allowCrowded, value); }
+    public ICollectionView FilteredViews { get; }
+    private string _viewSearch = string.Empty;
+    public string ViewSearch { get => _viewSearch; set { if (SetProperty(ref _viewSearch, value)) FilteredViews.Refresh(); } }
+    public RelayCommand SelectVisibleViewsCommand { get; }
+    public RelayCommand ClearViewsCommand { get; }
+    public RelayCommand SavePresetCommand { get; }
+    public RelayCommand LoadPresetCommand { get; }
+
+    private bool MatchesView(object item)
+    {
+        if (!(item is TagViewRow row)) return false;
+        var tokens = (ViewSearch ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        return tokens.All(token => (row.Name + " " + row.Details).IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
+    }
+
+    private void SavePreset()
+    {
+        var dialog = new SaveFileDialog { Filter = "JSON (*.json)|*.json", DefaultExt = ".json", AddExtension = true };
+        if (dialog.ShowDialog() != true) return;
+        try { File.WriteAllText(dialog.FileName, Json.Serialize(CaptureSettings())); }
+        catch (Exception ex) { ShowError(ex.Message); }
+    }
+
+    private void LoadPreset()
+    {
+        var dialog = new OpenFileDialog { Filter = "JSON (*.json)|*.json" };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var settings = Json.Deserialize<TagSolverSettings>(File.ReadAllText(dialog.FileName));
+            if (settings == null || settings.Rows == null || !Enum.IsDefined(typeof(PlanTaggingMode), settings.PlanMode))
+                throw new InvalidDataException(Loc.Get("PlanTag_InvalidPreset"));
+            ApplySettings(settings);
+            if (PlanOnly) { AllowDuplicateTags = false; PlaceElevationMarks = false; _lastPlanSettings = CaptureSettings(); }
+        }
+        catch (Exception ex) { ShowError(ex.Message); }
+    }
     public bool ShowElevationOptions => !PlanOnly;
     public string WindowTitle => Loc.Get(PlanOnly ? "Ribbon_PlanTagging" : "Ribbon_TagOnView");
 
@@ -350,6 +407,12 @@ public class TagSolverViewModel : ViewModelBase
     public TagSolverViewModel(bool planOnly = false)
     {
         PlanOnly = planOnly;
+        FilteredViews = CollectionViewSource.GetDefaultView(AvailableViews);
+        FilteredViews.Filter = MatchesView;
+        SelectVisibleViewsCommand = new RelayCommand(_ => { foreach (TagViewRow row in FilteredViews) row.IsSelected = true; });
+        ClearViewsCommand = new RelayCommand(_ => { foreach (var row in AvailableViews) row.IsSelected = false; });
+        SavePresetCommand = new RelayCommand(_ => SavePreset(), _ => !Busy);
+        LoadPresetCommand = new RelayCommand(_ => LoadPreset(), _ => !Busy);
         LoadCommand = new RelayCommand(_ => LoadRequested?.Invoke(), _ => !Busy);
         SelectAllCommand = new RelayCommand(_ => SetAll(true));
         SelectNoneCommand = new RelayCommand(_ => SetAll(false));
@@ -403,6 +466,8 @@ public class TagSolverViewModel : ViewModelBase
         var settings = new TagSolverSettings
         {
             LayoutMode = LayoutMode,
+            PlanMode = PlanMode,
+            AllowCrowded = AllowCrowded,
             CreateTags = CreateTags,
             AllowDuplicateTags = !PlanOnly && AllowDuplicateTags,
             SolveCollisions = SolveCollisions,
@@ -423,6 +488,7 @@ public class TagSolverViewModel : ViewModelBase
                 Key = row.Key,
                 IsSelected = row.IsSelected,
                 TagTypeId = row.SelectedTagType?.Id ?? 0,
+                TagTypeName = row.SelectedTagType?.Name,
             });
         }
         return settings;
@@ -433,6 +499,8 @@ public class TagSolverViewModel : ViewModelBase
         if (settings == null)
             return;
         LayoutMode = settings.LayoutMode;
+        PlanMode = settings.PlanMode;
+        AllowCrowded = settings.AllowCrowded;
         CreateTags = settings.CreateTags;
         AllowDuplicateTags = settings.AllowDuplicateTags;
         SolveCollisions = settings.SolveCollisions;
@@ -454,7 +522,9 @@ public class TagSolverViewModel : ViewModelBase
             if (!byKey.TryGetValue(row.Key, out var state))
                 continue;
             row.IsSelected = state.IsSelected;
-            if (state.TagTypeId != 0)
+            if (!string.IsNullOrWhiteSpace(state.TagTypeName))
+                row.SelectedTagType = row.TagTypes.FirstOrDefault(t => t.Name == state.TagTypeName) ?? row.SelectedTagType;
+            else if (state.TagTypeId != 0)
                 row.SelectedTagType = row.TagTypes.FirstOrDefault(t => t.Id == state.TagTypeId) ?? row.SelectedTagType;
         }
     }

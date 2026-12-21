@@ -240,10 +240,10 @@ public static class TagSolverEngine
     /// только если свободного места нет. Возвращает число перемещённых элементов.
     /// </summary>
     public static int SolveTagOverlaps(Document doc, View view, Action<string> progress, TagLayoutMode mode = TagLayoutMode.Automatic,
-        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null)
+        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null, Func<OutlineUV, bool> acceptsPosition = null, ISet<ElementId> rejected = null, bool allowCrowded = true, bool moveMarks = true)
     {
         var marks = CollectMarks(doc, view);
-        var fixedAnnotations = CollectFixedAnnotationOutlines(doc, view);
+        var fixedAnnotations = CollectFixedAnnotationOutlines(doc, view, acceptsPosition != null);
         var annotationIndex = new OutlineSpatialIndex(5.0);
         foreach (var item in fixedAnnotations.Select((outline, i) => new { outline, key = long.MinValue + i }))
             annotationIndex.Add(item.key, item.outline);
@@ -300,7 +300,10 @@ public static class TagSolverEngine
             {
                 progress?.Invoke(Loc.Get("Tag_CheckTagPrefix") + Ids.GetValue(mark.Id));
                 if (!outlines.TryGetValue(mark.Id, out var outline))
+                {
+                    if (fixedIds == null || !fixedIds.Contains(mark.Id)) rejected?.Add(mark.Id);
                     continue;
+                }
                 var anchor = mark.GetAnchor().ProjectToPlane(plane);
                 if (fixedIds != null && fixedIds.Contains(mark.Id))
                     continue;
@@ -308,7 +311,7 @@ public static class TagSolverEngine
                 annotationIndex.Remove(key);
                 var head = mark.GetHead().ProjectToPlane(plane);
                 var padded = new OutlineUV(new UV(outline.Min.U - paperGap, outline.Min.V - paperGap), new UV(outline.Max.U + paperGap, outline.Max.V + paperGap));
-                if (head.DistanceTo(anchor) <= maxDistance && !annotationIndex.Intersects(padded) && !systemIndex.Intersects(padded, mark.ObstacleExclusions)
+                if ((acceptsPosition == null || acceptsPosition(padded)) && head.DistanceTo(anchor) <= maxDistance && !annotationIndex.Intersects(padded) && !systemIndex.Intersects(padded, mark.ObstacleExclusions)
                     && !leaderLines.Any(line => SegmentsCross(anchor, head, line.Start, line.End) || SegmentHitsBox(line.Start, line.End, padded))
                     && !annotationIndex.IntersectsSegment(anchor, head))
                 {
@@ -319,8 +322,8 @@ public static class TagSolverEngine
                 }
 
                 // First use short leaders, then expand the search based on annotation density.
-                if (SearchPosition(mark, outline, annotationIndex, systemIndex, outlines, view, mode, leaderLines) ||
-                    SearchPosition(mark, outline, annotationIndex, systemIndex, outlines, view, mode, leaderLines, true, overflowRadius))
+                if (moveMarks && (SearchPosition(mark, outline, annotationIndex, systemIndex, outlines, view, mode, leaderLines, acceptsPosition: acceptsPosition, allowCrowded: allowCrowded) ||
+                    SearchPosition(mark, outline, annotationIndex, systemIndex, outlines, view, mode, leaderLines, true, overflowRadius, acceptsPosition, allowCrowded)))
                 {
                     moved++;
                     if (systemIndex.Intersects(outlines[mark.Id], mark.ObstacleExclusions))
@@ -331,6 +334,12 @@ public static class TagSolverEngine
                     crossed++;
                     annotationIndex.Add(key, outline);
                     Log.Warn($"TagSolver: не найдено свободное место для {mark.Id}; режим {mode}, масштаб 1:{view.Scale}.");
+                    if (rejected != null && (!allowCrowded || (acceptsPosition != null && !acceptsPosition(padded))))
+                    {
+                        rejected.Add(mark.Id);
+                        annotationIndex.Remove(key);
+                        continue;
+                    }
                 }
                 leaderLines.Add((anchor, mark.GetHead().ProjectToPlane(plane)));
             }
@@ -338,17 +347,18 @@ public static class TagSolverEngine
             {
                 // одна проблемная марка не должна останавливать разрешение наложений
                 Log.Error("TagSolver: ошибка обработки марки " + mark.Id + ": " + ex);
+                if (rejected != null && (fixedIds == null || !fixedIds.Contains(mark.Id))) rejected.Add(mark.Id);
                 if (outlines.TryGetValue(mark.Id, out var restoreOutline))
                     annotationIndex.Add(Ids.GetValue(mark.Id), restoreOutline);
             }
         }
 
-        if (view.Scale >= 100)
+        if (view.Scale >= 100 && acceptsPosition == null && moveMarks)
             moved += CompactLayout(marks, outlines, fixedIds, annotationIndex, systemIndex, view, mode, progress,
                 mode == TagLayoutMode.Detailed && view.Scale == 100 ? 55 : 22);
 
         // контроль: пересечения среди итоговых контуров (марка-марка)
-        var finalOutlines = outlines.Values.ToList();
+        var finalOutlines = outlines.Where(pair => rejected == null || !rejected.Contains(pair.Key)).Select(pair => pair.Value).ToList();
         var overlapPairs = 0;
         for (var i = 0; i < finalOutlines.Count; i++)
         {
@@ -767,17 +777,40 @@ public static class TagSolverEngine
     }
 
     /// <summary>Существующие размерные линии и текст — неподвижные препятствия для марок.</summary>
-    private static List<OutlineUV> CollectFixedAnnotationOutlines(Document doc, View view)
+    private static List<OutlineUV> CollectFixedAnnotationOutlines(Document doc, View view, bool includePlanAnnotations = false)
     {
         var plane = view.GetAnnotationPlane();
         var result = new List<OutlineUV>();
         var annotations = new FilteredElementCollector(doc, view.Id)
             .WhereElementIsNotElementType()
-            .Where(e => e is TextNote || (e is Dimension && !(e is SpotDimension)));
+            .Where(e => e is TextNote || (e is Dimension && !(e is SpotDimension)) || (includePlanAnnotations && !(e is IndependentTag) && !(e is SpotDimension) && (e is Grid || (e.ViewSpecific && e.Category?.CategoryType == CategoryType.Annotation))));
         foreach (var element in annotations)
         {
             try
             {
+                if (includePlanAnnotations && element is Grid grid)
+                {
+                    var gap = 0.4.MillimetersToFeet() * view.Scale;
+                    foreach (var curve in grid.GetCurvesInView(DatumExtentType.ViewSpecific, view))
+                    {
+                        var pointsOnGrid = curve.Tessellate().Select(p => p.ProjectToPlane(plane)).ToList();
+                        for (var i = 1; i < pointsOnGrid.Count; i++)
+                        {
+                            var a = pointsOnGrid[i - 1];
+                            var b = pointsOnGrid[i];
+                            var length = a.DistanceTo(b);
+                            var count = Math.Max(1, Math.Min(150, (int)Math.Ceiling(length / (gap * 8))));
+                            for (var part = 0; part < count; part++)
+                            {
+                                var left = a + (b - a) * ((double)part / count);
+                                var right = a + (b - a) * ((double)(part + 1) / count);
+                                result.Add(new OutlineUV(new UV(Math.Min(left.U, right.U) - gap, Math.Min(left.V, right.V) - gap),
+                                    new UV(Math.Max(left.U, right.U) + gap, Math.Max(left.V, right.V) + gap)));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 var box = element.get_BoundingBox(view);
                 if (box == null)
                     continue;
@@ -885,7 +918,7 @@ public static class TagSolverEngine
     }
     private static bool SearchPosition(PlacedMark mark, OutlineUV outline, OutlineSpatialIndex annotations,
         OutlineSpatialIndex systems, Dictionary<ElementId, OutlineUV> outlines, View view, TagLayoutMode mode,
-        List<(UV Start, UV End)> leaders, bool allowSystemCrossing = false, double overflowRadius = 60)
+        List<(UV Start, UV End)> leaders, bool allowSystemCrossing = false, double overflowRadius = 60, Func<OutlineUV, bool> acceptsPosition = null, bool allowCrowded = true)
     {
         var paperUnit = 1.0.MillimetersToFeet() * Math.Max(1, view.Scale);
         var step = (mode == TagLayoutMode.Zoned ? 2.5 : 1.5) * paperUnit;
@@ -910,12 +943,12 @@ public static class TagSolverEngine
                     new UV(outline.Max.U + du, outline.Max.V + dv));
                 var padded = new OutlineUV(new UV(shifted.Min.U - gap, shifted.Min.V - gap),
                     new UV(shifted.Max.U + gap, shifted.Max.V + gap));
-                if (annotations.Intersects(padded)) continue;
+                if (annotations.Intersects(padded) || (acceptsPosition != null && !acceptsPosition(padded))) continue;
                 var systemCrossing = systems.Intersects(padded, mark.ObstacleExclusions);
                 var leaderCrossings = leaders.Count(line => SegmentsCross(anchor, target, line.Start, line.End));
                 var leaderThroughText = leaders.Count(line => SegmentHitsBox(line.Start, line.End, padded));
                 var textThroughLeader = annotations.IntersectsSegment(anchor, target);
-                if (!allowSystemCrossing && (systemCrossing || leaderCrossings > 0 || leaderThroughText > 0 || textThroughLeader)) continue;
+                if ((!allowSystemCrossing && (systemCrossing || leaderCrossings > 0 || leaderThroughText > 0 || textThroughLeader)) || (!allowCrowded && (systemCrossing || leaderThroughText > 0 || textThroughLeader))) continue;
                 var score = target.DistanceTo(anchor) / paperUnit + (systemCrossing ? 30 : 0) +
                     40 * leaderCrossings + 100 * leaderThroughText + (textThroughLeader ? 100 : 0);
                 if (!best.HasValue || score < best.Value.Score)
