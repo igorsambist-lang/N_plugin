@@ -45,6 +45,12 @@ public sealed class PlanAudit : IExternalApplication
             var source = candidates.FirstOrDefault(x => x.View.Name.Contains("План антресоли"))?.View ?? candidates.FirstOrDefault(x => x.View.ViewType != ViewType.CeilingPlan)?.View ?? candidates.FirstOrDefault()?.View ?? throw new InvalidOperationException("No MEP plan found");
             var curves = new FilteredElementCollector(doc, source.Id).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().Where(e => e is Pipe || e is Duct).Where(e => e.Location is LocationCurve).Select(e => ((LocationCurve)e.Location).Curve.Evaluate(0.5, true)).ToList();
             var center = curves.Take(300).Select(p => new { Point = p, Count = curves.Count(q => Math.Abs(p.X - q.X) < 10 && Math.Abs(p.Y - q.Y) < 10) }).Where(x => x.Count >= 12).OrderBy(x => Math.Abs(x.Count - 30)).FirstOrDefault()?.Point ?? curves.First();
+            if (Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_CORRECTIONS") == "1")
+            {
+                CorrectionAudit.Run(ui, doc, source, center, Output, Log);
+                Log("DONE");
+                return;
+            }
             var dimensionOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DIMENSIONS_ONLY") == "1";
             if (denseOnly)
             {
