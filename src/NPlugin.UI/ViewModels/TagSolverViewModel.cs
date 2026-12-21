@@ -103,6 +103,10 @@ public class TagSolverViewModel : ViewModelBase
     private TagLayoutMode _layoutMode;
     public TagLayoutMode LayoutMode { get => _layoutMode; set => SetProperty(ref _layoutMode, value); }
     private static TagSolverSettings _lastSettings = new TagSolverSettings();
+    private static TagSolverSettings _lastPlanSettings = new TagSolverSettings();
+    public bool PlanOnly { get; }
+    public bool ShowElevationOptions => !PlanOnly;
+    public string WindowTitle => Loc.Get(PlanOnly ? "Ribbon_PlanTagging" : "Ribbon_TagOnView");
 
     public ObservableCollection<TagCategoryRow> Categories { get; } = new ObservableCollection<TagCategoryRow>();
     public ObservableCollection<TagTypeItem> ElevationMarkTypes { get; } = new ObservableCollection<TagTypeItem>();
@@ -343,8 +347,9 @@ public class TagSolverViewModel : ViewModelBase
     public RelayCommand OkCommand { get; }
     public RelayCommand CancelCommand { get; }
 
-    public TagSolverViewModel()
+    public TagSolverViewModel(bool planOnly = false)
     {
+        PlanOnly = planOnly;
         LoadCommand = new RelayCommand(_ => LoadRequested?.Invoke(), _ => !Busy);
         SelectAllCommand = new RelayCommand(_ => SetAll(true));
         SelectNoneCommand = new RelayCommand(_ => SetAll(false));
@@ -363,7 +368,7 @@ public class TagSolverViewModel : ViewModelBase
             Categories.Add(row);
 
         IsPipesAvailable = Categories.Any(r => r.IsPipeOptions);
-        ApplySettings(_lastSettings);
+        ApplySettings(PlanOnly ? _lastPlanSettings : _lastSettings);
         Busy = false;
 
         var total = Categories.Sum(r => r.IsSelected ? r.Count : 0);
@@ -386,7 +391,7 @@ public class TagSolverViewModel : ViewModelBase
     public void ShowResult(int created, int moved, int elevationCreated, int alreadyTagged, int failedMarks, int failedViews)
     {
         Busy = false;
-        _lastSettings = CaptureSettings();
+        if (PlanOnly) _lastPlanSettings = CaptureSettings(); else _lastSettings = CaptureSettings();
         Status = Loc.Format("Tag_CompletedSummary", created, alreadyTagged) +
                  Loc.Format("Tag_FailedMarksSuffix", failedMarks, elevationCreated) +
                  Loc.Format("Tag_MovedRolledBackSuffix", moved, failedViews);
@@ -399,12 +404,12 @@ public class TagSolverViewModel : ViewModelBase
         {
             LayoutMode = LayoutMode,
             CreateTags = CreateTags,
-            AllowDuplicateTags = AllowDuplicateTags,
+            AllowDuplicateTags = !PlanOnly && AllowDuplicateTags,
             SolveCollisions = SolveCollisions,
             TagVerticalPipes = TagVerticalPipes,
             PipeIsSegment = PipeIsSegment,
             MinPipeLengthMm = MinPipeLengthMm,
-            PlaceElevationMarks = PlaceElevationMarks,
+            PlaceElevationMarks = !PlanOnly && PlaceElevationMarks,
             ElevationOnEquipment = ElevationOnEquipment,
             ElevationOnTerminals = ElevationOnTerminals,
             ElevationOnDucts = ElevationOnDucts,

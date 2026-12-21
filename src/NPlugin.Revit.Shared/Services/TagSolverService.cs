@@ -44,6 +44,7 @@ public class TagSolverService
 
     private readonly RevitActionRunner _runner;
     private readonly TagSolverViewModel _vm;
+    private Document _loadedDocument;
     private Dictionary<long, List<TagGroup>> _leavesByView = new Dictionary<long, List<TagGroup>>();
 
     public TagSolverService(RevitActionRunner runner, TagSolverViewModel vm)
@@ -57,6 +58,10 @@ public class TagSolverService
         _vm.LoadRequested += () => _runner.Run(Load);
         _vm.SolveRequested += settings => _runner.Run(ui => Solve(ui, settings));
     }
+
+    private bool SupportsView(View view) => _vm.PlanOnly
+        ? view is ViewPlan && !view.IsTemplate && (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.CeilingPlan || view.ViewType == ViewType.EngineeringPlan)
+        : TagSolverEngine.IsSupportedView(view);
 
     private List<View> ResolveTargetViews(Document doc)
     {
@@ -80,18 +85,22 @@ public class TagSolverService
         }
 
         // Для пакетного режима доступны планы и закреплённые ортогональные 3D-виды.
+        var selectedIds = ReferenceEquals(_loadedDocument, doc)
+            ? new HashSet<long>(_vm.AvailableViews.Where(v => v.IsSelected).Select(v => v.Id))
+            : new HashSet<long>();
+        _leavesByView.Clear();
         _vm.AvailableViews.Clear();
         var candidateViews = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View>()
             .Concat(new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<View>());
         foreach (var v in candidateViews
-                     .Where(v => !v.IsTemplate && TagSolverEngine.IsSupportedView(v))
+                     .Where(v => !v.IsTemplate && SupportsView(v))
                      .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase))
         {
             _vm.AvailableViews.Add(new TagViewRow
             {
                 Id = Ids.GetValue(v.Id),
                 Name = v.Name,
-                IsSelected = Ids.GetValue(v.Id) == Ids.GetValue(doc.ActiveView.Id)
+                IsSelected = selectedIds.Count > 0 ? selectedIds.Contains(Ids.GetValue(v.Id)) : Ids.GetValue(v.Id) == Ids.GetValue(doc.ActiveView.Id)
             });
         }
 
@@ -101,10 +110,10 @@ public class TagSolverService
             _vm.ShowError(Loc.Get("Navis_NoViewsSelected"));
             return;
         }
-        var unsupported = targets.Where(v => !TagSolverEngine.IsSupportedView(v)).Select(v => v.Name).ToList();
+        var unsupported = targets.Where(v => !SupportsView(v)).Select(v => v.Name).ToList();
         if (unsupported.Count > 0)
         {
-            _vm.ShowError(Loc.Get("Tag_OnlyPinned3dAndPlans") + string.Join(", ", unsupported));
+            _vm.ShowError(Loc.Get(_vm.PlanOnly ? "Tag_OnlyPlans" : "Tag_OnlyPinned3dAndPlans") + string.Join(", ", unsupported));
             return;
         }
 
@@ -136,6 +145,7 @@ public class TagSolverService
             }
             _vm.SelectDefaultElevationType(targets.OfType<View3D>().Any());
 
+            _loadedDocument = doc;
             _vm.SetCategories(displayRoots.Select(ToRow));
             _vm.ResetProgress(targets.Count);
             _vm.Status = Loc.Format("Tag_ViewsCount", targets.Count) + _vm.Status;
@@ -160,7 +170,8 @@ public class TagSolverService
             _vm.ShowError(Loc.Get("Status_NoDocument"));
             return;
         }
-        if (_leavesByView.Count == 0)
+        if (!ReferenceEquals(_loadedDocument, doc) || _leavesByView.Count == 0 ||
+            !new HashSet<long>(ResolveTargetViews(doc).Select(v => Ids.GetValue(v.Id))).SetEquals(_leavesByView.Keys))
         {
             _vm.ShowError(Loc.Get("Tag_EmptyCategoriesHint"));
             return;
@@ -197,7 +208,7 @@ public class TagSolverService
             foreach (var pair in _leavesByView)
             {
                 var view = doc.GetElement(Ids.Of(pair.Key)) as View;
-                if (view == null || !TagSolverEngine.IsSupportedView(view))
+                if (view == null || !SupportsView(view))
                 {
                     _vm.ViewStep();
                     continue;
@@ -233,7 +244,7 @@ public class TagSolverService
                         // учитывались при размещении марок.
                         var existing = new HashSet<ElementId>(new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).ToElementIds()
                             .Concat(new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpotDimension)).ToElementIds()));
-                        if (settings.PlaceElevationMarks)
+                        if (!_vm.PlanOnly && settings.PlaceElevationMarks)
                         {
                             var elevationOptions = new ElevationMarkOptions
                             {
@@ -249,7 +260,7 @@ public class TagSolverService
                         if (settings.CreateTags)
                         {
                             var placement = TagSolverEngine.TagAllElements(view, selected, pipeOptions, withLeaders,
-                                settings.AllowDuplicateTags, _vm.TagStep);
+                                !_vm.PlanOnly && settings.AllowDuplicateTags, _vm.TagStep);
                             viewCreated = placement.Created;
                             viewAlreadyTagged = placement.AlreadyTagged;
                             viewFailedMarks = placement.Failed;
@@ -257,7 +268,7 @@ public class TagSolverService
 
                         if (settings.SolveCollisions)
                         {
-                            var fixedIds = settings.CreateTags || settings.PlaceElevationMarks ? existing : null;
+                            var fixedIds = _vm.PlanOnly || settings.CreateTags || settings.PlaceElevationMarks ? existing : null;
                             viewMoved = TagSolverEngine.SolveTagOverlaps(doc, view, _vm.TagStep, settings.LayoutMode, fixedIds, pairs => viewOverlapPairs = pairs);
                             TagSolverEngine.EnableLeaderLines(doc, view, _vm.TagStep, fixedIds);
                         }

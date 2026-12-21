@@ -81,6 +81,8 @@ public static class RibbonBuilder
         var tagging = CreatePanel(app, PluginSection.Model, "Ribbon_PanelTagging");
         AddButton(tagging, "npl_tagview", "Ribbon_TagOnView", "Ribbon_TagOnViewTip",
             "NPlugin.Commands.TagOnViewCommand", "tag");
+        AddButton(tagging, "npl_plantag", "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip",
+            "NPlugin.Commands.PlanTaggingCommand", "model");
 
         var worksets = CreatePanel(app, PluginSection.Model, "Ribbon_PanelWorksets");
         AddButton(worksets, "npl_worksets", "Ribbon_Worksets", "Ribbon_WorksetsTip",
