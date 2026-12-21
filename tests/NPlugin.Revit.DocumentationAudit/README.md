@@ -5,6 +5,8 @@ Build the Revit 2026 Release project first, then build this test project. The au
 - `NPLUGIN_DOCUMENTATION_AUDIT_MODEL` — path to a disposable RVT copy containing real MEP elements.
 - `NPLUGIN_DOCUMENTATION_AUDIT_OUTPUT` — a writable, separate folder for logs, temporary fixture RVT and exported PNGs.
 - NPLUGIN_DOCUMENTATION_AUDIT_DIMENSIONS_ONLY=1 — optional; run only the native dimensioning and grid scenarios.
+- NPLUGIN_DOCUMENTATION_AUDIT_EQUIPMENT_ONLY=1 — optional with dimensions-only; run the separate two-direction equipment scenario.
+- NPLUGIN_DOCUMENTATION_AUDIT_PARALLEL_ONLY=1 — optional with dimensions-only; skip whole-plan topology and equipment checks, perform repeated mounting and chain stability checks.
 
 Register `NPlugin.Revit.DocumentationAudit.PlanAudit` as a temporary application add-in using the compiled audit assembly. Ensure the production NPlugin DLL is not loaded in that test process, otherwise the assembly identity can cause the wrong build to be tested. Restore the ordinary add-in registration after the session. Use the one-time load option if Revit prompts for local unsigned test code.
 

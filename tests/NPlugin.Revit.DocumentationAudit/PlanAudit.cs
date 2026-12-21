@@ -34,17 +34,22 @@ public sealed class PlanAudit : IExternalApplication
             doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
             var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(v => !v.IsTemplate && (v.ViewType == ViewType.FloorPlan || v.ViewType == ViewType.CeilingPlan || v.ViewType == ViewType.EngineeringPlan)).ToList();
             Log("MODEL " + doc.Title + " plans=" + plans.Count);
-            var candidates = plans.Select(v => new { View = v, Count = new FilteredElementCollector(doc, v.Id).OfClass(typeof(MEPCurve)).WhereElementIsNotElementType().GetElementCount() }).Where(x => x.Count > 8).OrderByDescending(x => x.Count).ToList();
+            var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_EQUIPMENT_ONLY") == "1";
+            var parallelOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_PARALLEL_ONLY") == "1";
+            var auditPlans = equipmentOnly || parallelOnly ? plans.Where(v => v.Name == "План антресоли на отметке 3.000(2)").DefaultIfEmpty(plans.First()).ToList() : plans;
+            var candidates = auditPlans.Select(v => new { View = v, Count = new FilteredElementCollector(doc, v.Id).OfClass(typeof(MEPCurve)).WhereElementIsNotElementType().GetElementCount() }).Where(x => x.Count > 8).OrderByDescending(x => x.Count).ToList();
             Log(string.Join(" | ", candidates.Take(15).Select(c => c.View.Name + "=" + c.Count)));
             var source = candidates.FirstOrDefault(x => x.View.Name.Contains("План антресоли"))?.View ?? candidates.FirstOrDefault(x => x.View.ViewType != ViewType.CeilingPlan)?.View ?? candidates.FirstOrDefault()?.View ?? throw new InvalidOperationException("No MEP plan found");
             var curves = new FilteredElementCollector(doc, source.Id).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().Where(e => e is Pipe || e is Duct).Where(e => e.Location is LocationCurve).Select(e => ((LocationCurve)e.Location).Curve.Evaluate(0.5, true)).ToList();
             var center = curves.Take(300).Select(p => new { Point = p, Count = curves.Count(q => Math.Abs(p.X - q.X) < 10 && Math.Abs(p.Y - q.Y) < 10) }).Where(x => x.Count >= 12).OrderBy(x => Math.Abs(x.Count - 30)).FirstOrDefault()?.Point ?? curves.First();
             var dimensionOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DIMENSIONS_ONLY") == "1";
+            if (dimensionOnly && !equipmentOnly && !parallelOnly) TestTopology(source);
             foreach (var scale in dimensionOnly ? new[] { 100 } : new[] { 50, 100, 200 })
             {
-                try { TestView(doc, source, center, scale, dimensionOnly); }
+                try { if (equipmentOnly) TestEquipment(source); else TestView(doc, source, center, scale, dimensionOnly); }
                 catch (Exception ex) { Log("FAILED scale=" + scale + " " + ex); }
             }
+            if (dimensionOnly && !equipmentOnly && !parallelOnly) TestEquipment(source);
             Log("DONE");
         }
         catch (Exception ex) { Log("FATAL " + ex); }
@@ -56,6 +61,73 @@ public sealed class PlanAudit : IExternalApplication
         var image = new ImageExportOptions { ExportRange = ExportRange.SetOfViews, FilePath = Path.Combine(Output, name), FitDirection = FitDirectionType.Horizontal, HLRandWFViewsFileType = ImageFileType.PNG, ShadowViewsFileType = ImageFileType.PNG, PixelSize = 1800, ZoomType = ZoomFitType.FitToPage };
         image.SetViewsAndSheets(new[] { view.Id });
         doc.ExportImage(image);
+    }
+
+    private static void TestTopology(ViewPlan view)
+    {
+        var settings = SmartDimensionSettings.CreateDefault();
+        var planner = typeof(SmartDimensionEngine).Assembly.GetType("NPlugin.Services.Documentation.Dimensions.MepRunPlanner", true)!;
+        var build = planner.GetMethod("Build", BindingFlags.Public | BindingFlags.Static)!;
+        var curves = new FilteredElementCollector(view.Document, view.Id).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().ToList();
+        var owners = new Dictionary<ElementId, ElementId>();
+        int runs = 0;
+        foreach (var group in curves.GroupBy(curve => curve.Category.Id))
+        {
+            var result = (System.Collections.IEnumerable)build.Invoke(null, new object[] { view, group, settings, DimensionAnchor.Center })!;
+            foreach (var run in result)
+            {
+                runs++;
+                var representative = (MEPCurve)run.GetType().GetProperty("Representative")!.GetValue(run)!;
+                foreach (var member in (IEnumerable<MEPCurve>)run.GetType().GetProperty("Members")!.GetValue(run)!) owners.Add(member.Id, representative.Id);
+            }
+        }
+        var fittings = new FilteredElementCollector(view.Document, view.Id).WherePasses(new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_PipeFitting, BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_ConduitFitting })).WhereElementIsNotElementType().OfType<FamilyInstance>();
+        int bends = 0, branches = 0, straight = 0, offsets = 0, errors = 0;
+        foreach (var fitting in fittings)
+        {
+            try
+            {
+                var ports = fitting.MEPModel?.ConnectorManager?.Connectors.Cast<Connector>().Where(c => c.ConnectorType == ConnectorType.End).ToList();
+                if (ports == null) continue;
+                var connections = ports.Where(c => c.IsConnected).SelectMany(c => c.AllRefs.Cast<Connector>().Where(other => other.Owner is MEPCurve && other.ConnectorType == ConnectorType.End && c.IsConnectedTo(other))).Select(c => (MEPCurve)c.Owner).Where(c => owners.ContainsKey(c.Id)).GroupBy(c => c.Id).Select(g => g.First()).ToList();
+                if (connections.Count < 2) continue;
+                bool? passed = null;
+                var type = "";
+                if (ports.Count > 2) { branches++; type = "branch"; passed = connections.Select(c => owners[c.Id]).Distinct().Count() == connections.Count; }
+                else if (connections.Count == 2 && connections.All(c => c.Location is LocationCurve lc && lc.Curve is Line))
+                {
+                    var a = (Line)((LocationCurve)connections[0].Location).Curve;
+                    var b = (Line)((LocationCurve)connections[1].Location).Curve;
+                    var da = new XYZ(a.Direction.X, a.Direction.Y, 0).Normalize();
+                    var db = new XYZ(b.Direction.X, b.Direction.Y, 0).Normalize();
+                    var same = owners[connections[0].Id] == owners[connections[1].Id];
+                    if (Math.Abs(da.DotProduct(db)) < Math.Cos(Math.PI / 180)) { bends++; type = "bend"; passed = !same; }
+                    else if (Math.Abs((b.GetEndPoint(0) - a.GetEndPoint(0)).DotProduct(XYZ.BasisZ.CrossProduct(da))) > 1 / 304.8) { offsets++; type = "offset"; passed = !same; }
+                    else
+                    {
+                        straight++; type = "straight"; passed = same;
+                        if (!same)
+                        {
+                            var compatible = planner.GetMethod("SameRun", BindingFlags.NonPublic | BindingFlags.Static)!;
+                            bool Match(MEPCurve left, MEPCurve right) => (bool)compatible.Invoke(null, new object[] { left, right, Math.Cos(Math.PI / 180), 1 / 304.8, DimensionAnchor.Center })!;
+                            var leftRun = curves.Where(c => owners.TryGetValue(c.Id, out var id) && id == owners[connections[0].Id]).ToList();
+                            var rightRun = curves.Where(c => owners.TryGetValue(c.Id, out var id) && id == owners[connections[1].Id]).ToList();
+                            var incompatible = leftRun.SelectMany(left => rightRun.Where(right => !Match(left, right)).Select(right => $"{left.Id.Value}/{right.Id.Value}")).ToList();
+                            Log($"TOPOLOGY BOUNDARY fitting={fitting.Id.Value} systems={string.Join(",", connections.Select(c => c.MEPSystem?.Id.Value))} pairCompatible={Match(connections[0], connections[1])} incompatible={string.Join(",", incompatible)}");
+                            // The complete runs must be compatible; a nearly straight local junction can be a valid boundary.
+                            if (incompatible.Count > 0) { type = "straight-boundary"; passed = true; }
+                        }
+                    }
+                }
+                if (passed.HasValue)
+                {
+                    if (!passed.Value) errors++;
+                    Log($"TOPOLOGY {type} fitting={fitting.Id.Value} members={string.Join(",", connections.Select(c => c.Id.Value + ":" + owners[c.Id].Value))} pass={passed}");
+                }
+            }
+            catch (Exception ex) { errors++; Log($"TOPOLOGY ERROR {fitting.Id.Value} {ex.Message}"); }
+        }
+        Log($"TOPOLOGY RESULT curves={curves.Count} planned={owners.Count} runs={runs} bends={bends} branches={branches} straight={straight} offsets={offsets} errors={errors}");
     }
     private static void TestDimensions(ViewPlan view)
     {
@@ -91,6 +163,32 @@ public sealed class PlanAudit : IExternalApplication
             Log($"DIM HOST created={hostResult.Created} excluded={hostResult.Excluded}");
             foreach (var issue in hostResult.Issues.Take(20)) Log("DIM HOST ISSUE " + issue);
         }
+        ViewPlan parallelView;
+        using (var parallelTx = new Transaction(doc, "Audit parallel MEP chain"))
+        {
+            parallelTx.Start();
+            parallelView = (ViewPlan)doc.GetElement(view.Duplicate(ViewDuplicateOption.Duplicate));
+            parallelView.Name = "NPlugin parallel MEP audit";
+            parallelTx.Commit();
+        }
+        foreach (var rule in settings.Categories.Where(r => r.Category == DimensionTargetKind.Duct || r.Category == DimensionTargetKind.Pipe)) rule.CombineParallel = true;
+        var parallelPreview = SmartDimensionEngine.Run(parallelView, settings, linkSources, true);
+        var parallelResult = SmartDimensionEngine.Run(parallelView, settings, linkSources, false);
+        List<Dimension> NativeParallel() => new FilteredElementCollector(doc, parallelView.Id).OfClass(typeof(Dimension)).Cast<Dimension>().ToList();
+        var firstNative = NativeParallel();
+        IEnumerable<ElementId> TargetIds(Dimension dimension) => dimension.References.Cast<Reference>().Where(reference => reference.LinkedElementId == ElementId.InvalidElementId && (doc.GetElement(reference.ElementId) is MEPCurve || doc.GetElement(reference.ElementId) is FamilyInstance)).Select(reference => reference.ElementId);
+        var firstTargets = firstNative.SelectMany(TargetIds).ToHashSet();
+        var firstIds = firstNative.Select(dimension => dimension.Id).ToHashSet();
+        var parallelRepeat = SmartDimensionEngine.Run(parallelView, settings, linkSources, false);
+        var parallelNative = NativeParallel();
+        foreach (var added in parallelNative.Where(d => !firstIds.Contains(d.Id)))
+            Log($"DIM PARALLEL REPEAT id={added.Id.Value} targets={string.Join(",", TargetIds(added).Select(id => id.Value))} previouslyDimensioned={string.Join(",", TargetIds(added).Where(firstTargets.Contains).Select(id => id.Value))}");
+        var third = SmartDimensionEngine.Run(parallelView, settings, linkSources, false);
+        Log($"DIM PARALLEL STABILITY first={firstNative.Count} second={parallelNative.Count} thirdCreated={third.Created} final={NativeParallel().Count}");
+        Log($"DIM PARALLEL preview={parallelPreview.Potential} created={parallelResult.Created} visible={parallelNative.Count} chains={parallelNative.Count(d => d.References.Size > 2)} repeated={parallelRepeat.Created} excluded={parallelResult.Excluded}");
+        foreach (var dimension in parallelNative.Where(d => d.References.Size > 2)) Log($"DIM PARALLEL NATIVE {dimension.Id.Value} refs={dimension.References.Size} segments={dimension.Segments.Size} values={string.Join(",", dimension.Segments.Cast<DimensionSegment>().Select(s => s.Value))}");
+        foreach (var issue in parallelResult.Issues) Log("DIM PARALLEL ISSUE " + issue);
+        ExportPlanImage(doc, parallelView, "parallel-100");
         settings.IncludeGridDimensions = true;
         foreach (var rule in settings.Categories) rule.Enabled = false;
         ViewPlan gridView;
@@ -99,15 +197,82 @@ public sealed class PlanAudit : IExternalApplication
             gridTx.Start();
             gridView = (ViewPlan)doc.GetElement(view.Duplicate(ViewDuplicateOption.Duplicate));
             gridView.Name = "NPlugin native grid audit";
+            var gridCrop = gridView.CropBox;
+            var center = (gridCrop.Min + gridCrop.Max) / 2;
+            gridCrop.Min = new XYZ(center.X - 32, center.Y - 32, gridCrop.Min.Z);
+            gridCrop.Max = new XYZ(center.X + 32, center.Y + 32, gridCrop.Max.Z);
+            gridView.CropBox = gridCrop;
             gridTx.Commit();
         }
         var grids = SmartDimensionEngine.Run(gridView, settings, linkSources, false);
         var gridRepeat = SmartDimensionEngine.Run(gridView, settings, linkSources, false);
         ExportPlanImage(doc, gridView, "grids-100");
         Log($"DIM GRID created={grids.Created} repeated={gridRepeat.Created} duplicates={gridRepeat.Duplicates} excluded={grids.Excluded}");
+        foreach (var dimension in new FilteredElementCollector(doc, gridView.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
+            Log($"DIM GRID NATIVE {dimension.Id.Value} refs={dimension.References.Size} segments={dimension.Segments.Size} values={string.Join(",", dimension.Segments.Cast<DimensionSegment>().Select(s => s.Value))} value={dimension.Value}");
         foreach (var issue in grids.Issues) Log("DIM GRID ISSUE " + issue);
         foreach (var dimension in new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>())
             Log($"DIM NATIVE {dimension.Id.Value} value={dimension.Value} refs={dimension.References.Size} linked={dimension.References.Cast<Reference>().Count(reference => reference.LinkedElementId != ElementId.InvalidElementId)}");
+    }
+
+    private static void TestEquipment(ViewPlan source)
+    {
+        var doc = source.Document;
+        var crop = new PlanCropGeometry(source);
+        IEnumerable<XYZ> PlanNormals(FamilyInstance family)
+        {
+            var t = family.GetTransform();
+            return new[] { (FamilyInstanceReferenceType.CenterLeftRight, t.BasisX), (FamilyInstanceReferenceType.CenterFrontBack, t.BasisY), (FamilyInstanceReferenceType.CenterElevation, t.BasisZ) }
+                .Where(pair => Math.Abs(pair.Item2.Z) < 0.01 && (family.GetReferences(pair.Item1)?.Count ?? 0) > 0).Select(pair => pair.Item2);
+        }
+        var families = new FilteredElementCollector(doc, source.Id).WherePasses(new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_MechanicalEquipment, BuiltInCategory.OST_DuctTerminal })).WhereElementIsNotElementType().OfType<FamilyInstance>()
+            .Where(f => f.Location is LocationPoint p && crop.AcceptsAnchor(p.Point)).ToList();
+        var equipment = families.Where(f => PlanNormals(f).Count() >= 2).OrderByDescending(f => f.Category.Id.Value == (long)BuiltInCategory.OST_MechanicalEquipment).FirstOrDefault();
+        Log($"DIM EQUIPMENT candidates={families.Count} twoPlanReferences={families.Count(f => PlanNormals(f).Count() >= 2)}");
+        if (equipment == null) { Log("DIM EQUIPMENT no suitable real family with two native references"); return; }
+        var point = ((LocationPoint)equipment.Location).Point;
+        var transform = equipment.GetTransform();
+        Log($"DIM EQUIPMENT BASIS {equipment.Id.Value} X={transform.BasisX} Y={transform.BasisY} Z={transform.BasisZ} refs={string.Join(",", new[] { FamilyInstanceReferenceType.CenterLeftRight, FamilyInstanceReferenceType.CenterFrontBack, FamilyInstanceReferenceType.CenterElevation }.Select(kind => kind + ":" + (equipment.GetReferences(kind)?.Count ?? 0)))}");
+        var firstNormal = PlanNormals(equipment).First();
+        var direction = new XYZ(firstNormal.X, firstNormal.Y, 0).Normalize();
+        var normal = XYZ.BasisZ.CrossProduct(direction);
+        ViewPlan view;
+        using (var tx = new Transaction(doc, "Equipment native mounting references"))
+        {
+            tx.Start();
+            view = (ViewPlan)doc.GetElement(source.Duplicate(ViewDuplicateOption.Duplicate));
+            view.Name = "NPlugin equipment audit";
+            view.ViewTemplateId = ElementId.InvalidElementId;
+            view.Scale = 100;
+            var z = view.GenLevel.ProjectElevation;
+            var box = view.CropBox;
+            var local = box.Transform.Inverse.OfPoint(point);
+            box.Min = new XYZ(local.X - 15, local.Y - 15, box.Min.Z);
+            box.Max = new XYZ(local.X + 15, local.Y + 15, box.Max.Z);
+            view.CropBox = box;
+            foreach (var axis in new[] { direction, normal })
+            {
+                var p = new XYZ(point.X, point.Y, z) + XYZ.BasisZ.CrossProduct(axis) * 5;
+                Grid.Create(doc, Line.CreateBound(p - axis * 12, p + axis * 12));
+            }
+            tx.Commit();
+        }
+        var settings = SmartDimensionSettings.CreateDefault();
+        settings.SearchRadiusMm = 10000;
+        var category = equipment.Category.Id.Value == (long)BuiltInCategory.OST_DuctTerminal ? DimensionTargetKind.Terminal : DimensionTargetKind.Equipment;
+        foreach (var rule in settings.Categories) { rule.Enabled = rule.Category == category; rule.ElementFilter = equipment.Name; rule.Support = DimensionSupport.Grid; }
+        var host = new[] { new DimensionSource { Kind = DimensionSourceKind.Host } };
+        var result = SmartDimensionEngine.Run(view, settings, host, false);
+        int TargetCount() => new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().Count(d => d.References.Cast<Reference>().Any(r => r.ElementId == equipment.Id));
+        var firstCount = TargetCount();
+        var repeat = SmartDimensionEngine.Run(view, settings, host, false);
+        var native = new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().Where(d => d.References.Cast<Reference>().Any(r => r.ElementId == equipment.Id)).ToList();
+        var axes = native.Select(d => ((Line)d.Curve).Direction).ToList();
+        var orthogonal = axes.Count == 2 && Math.Abs(axes[0].DotProduct(axes[1])) < 0.01;
+        Log($"DIM EQUIPMENT id={equipment.Id.Value} type={equipment.Name} firstTargetNative={firstCount} targetNative={native.Count} orthogonal={orthogonal} created={result.Created} repeated={repeat.Created}");
+        foreach (var dimension in native) Log($"DIM EQUIPMENT NATIVE {dimension.Id.Value} direction={((Line)dimension.Curve).Direction} value={dimension.Value} refs={string.Join("|", dimension.References.Cast<Reference>().Select(r => r.ConvertToStableRepresentation(doc)))}");
+        foreach (var issue in result.Issues) Log("DIM EQUIPMENT ISSUE " + issue);
+        ExportPlanImage(doc, view, "equipment-100");
     }
 
     private static void CreateHostFixture(ViewPlan view)
