@@ -11,6 +11,7 @@ namespace NPlugin.Services;
 
 public class NavisworksViewService
 {
+    private const string DefaultTemplateName = "N Plugin — Navisworks";
     private readonly RevitActionRunner _runner;
 
     public NavisworksViewService(RevitActionRunner runner)
@@ -20,31 +21,85 @@ public class NavisworksViewService
 
     public void Attach(NavisworksViewModel vm)
     {
-        vm.RefreshRequested += () => _runner.Run(ui => LoadViews(ui, vm));
-        vm.CreateRequested += settings => _runner.Run(ui => Create(ui, settings, vm));
+        vm.RefreshRequested += () => _runner.Run(ui => LoadViews(ui.ActiveUIDocument?.Document, vm));
+        vm.CreateRequested += settings => _runner.Run(ui => Create(ui.ActiveUIDocument?.Document, settings, vm));
+        vm.SaveTemplateRequested += settings => _runner.Run(ui => SaveTemplate(ui.ActiveUIDocument?.Document, settings, vm));
+        vm.RefreshCommand.Execute(null);
     }
 
-    private static void LoadViews(UIApplication ui, NavisworksViewModel vm)
+    private static void LoadViews(Document doc, NavisworksViewModel vm)
     {
-        var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
             vm.Status = Loc.Get("Status_NoDocument");
             return;
         }
 
-        var views = new FilteredElementCollector(doc)
-            .OfClass(typeof(View3D))
-            .Cast<View3D>()
-            .Where(v => !v.IsTemplate)
-            .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(v => new ViewItem { Id = Ids.GetValue(v.Id), Name = v.Name });
-        vm.SetViews(views);
+        vm.Busy = true;
+        try
+        {
+            var templates = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+                .Where(view => view.IsTemplate).ToList();
+            var defaultTemplate = templates.FirstOrDefault(view => view.Name == DefaultTemplateName);
+            if (defaultTemplate == null)
+            {
+                using var tx = new Transaction(doc, Loc.Get("Tx_NavisworksView"));
+                tx.Start();
+                var temporary = CreateView(doc, 0);
+                temporary.ViewTemplateId = ElementId.InvalidElementId;
+                temporary.IsSectionBoxActive = false;
+                temporary.DetailLevel = ViewDetailLevel.Fine;
+                temporary.AreModelCategoriesHidden = false;
+                temporary.AreAnalyticalModelCategoriesHidden = true;
+                HideCategories(temporary, true, true);
+                defaultTemplate = (View3D)temporary.CreateViewTemplate();
+                defaultTemplate.Name = ViewUtils.UniqueViewName(ViewUtils.GetViewNames(doc), DefaultTemplateName);
+                doc.Delete(temporary.Id);
+                if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException(Loc.Get("Common_ErrorPrefix") + DefaultTemplateName);
+                templates.Add(defaultTemplate);
+            }
+            vm.SetViews(templates.OrderBy(view => view.Name == DefaultTemplateName ? 0 : 1).ThenBy(view => view.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(view => DescribeTemplate(view)), Ids.GetValue(defaultTemplate.Id));
+        }
+        catch (Exception ex) { vm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message; }
+        finally { vm.Busy = false; }
     }
 
-    private static void Create(UIApplication ui, NavisworksSettings settings, NavisworksViewModel vm)
+    private static ViewItem DescribeTemplate(View3D view)
     {
-        var doc = ui.ActiveUIDocument?.Document;
+        return new ViewItem
+        {
+            Id = Ids.GetValue(view.Id), Name = view.Name,
+            HideAnnotations = view.AreAnnotationCategoriesHidden,
+            HideImports = view.AreImportCategoriesHidden,
+            FineDetail = view.DetailLevel == ViewDetailLevel.Fine
+        };
+    }
+    private static void SaveTemplate(Document doc, NavisworksSettings settings, NavisworksViewModel vm)
+    {
+        if (doc?.GetElement(Ids.Of(settings.SourceViewId)) is not View3D template || !template.IsTemplate)
+        { vm.Status = Loc.Get("Common_RefreshList"); return; }
+        vm.Busy = true;
+        try
+        {
+            using var tx = new Transaction(doc, Loc.Get("Tx_NavisworksView"));
+            tx.Start();
+            ApplyOptions(template, settings);
+            if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException(Loc.Get("Common_ErrorPrefix") + template.Name);
+            vm.Status = Loc.Format("Navis_TemplateSaved", template.Name);
+        }
+        catch (Exception ex) { vm.Status = Loc.Get("Common_ErrorPrefix") + ex.Message; }
+        finally { vm.Busy = false; }
+    }
+
+    private static void ApplyOptions(View3D view, NavisworksSettings settings)
+    {
+        if (settings.FineDetail) view.DetailLevel = ViewDetailLevel.Fine;
+        else if (view.DetailLevel == ViewDetailLevel.Fine) view.DetailLevel = ViewDetailLevel.Medium;
+        HideCategories(view, settings.HideAnnotations, settings.HideImports);
+    }
+    private static void Create(Document doc, NavisworksSettings settings, NavisworksViewModel vm)
+    {
         if (doc == null)
         {
             vm.Status = Loc.Get("Status_NoDocument");
@@ -64,9 +119,7 @@ public class NavisworksViewService
 
                 var view = CreateView(doc, settings.SourceViewId);
                 view.Name = viewName;
-                if (settings.FineDetail)
-                    view.DetailLevel = ViewDetailLevel.Fine;
-                HideCategories(doc, view, settings.HideAnnotations, settings.HideImports);
+                ApplyOptions(view, settings);
 
                 tx.Commit();
                 created = view;
@@ -110,25 +163,18 @@ public class NavisworksViewService
         var familyType = ViewUtils.Get3dViewFamilyType(doc);
         if (familyType == null)
             throw new InvalidOperationException(Loc.Get("Systems3d_No3dViewType"));
-        return View3D.CreateIsometric(doc, familyType.Id);
+        var view = View3D.CreateIsometric(doc, familyType.Id);
+        view.ViewTemplateId = ElementId.InvalidElementId;
+        view.IsSectionBoxActive = false;
+        if (source != null && source.IsTemplate) view.ApplyViewTemplateParameters(source);
+        return view;
     }
 
-    private static void HideCategories(Document doc, View3D view, bool hideAnnotations, bool hideImports)
+    private static void HideCategories(View3D view, bool hideAnnotations, bool hideImports)
     {
-        if (!hideAnnotations && !hideImports)
-            return;
-
-        var importCategory = doc.Settings.Categories.get_Item(BuiltInCategory.OST_ImportObjectStyles);
-        foreach (Category category in doc.Settings.Categories)
-        {
-            if (hideImports && importCategory != null && category.Id == importCategory.Id)
-                view.SetCategoryHidden(category.Id, true);
-            else if (hideAnnotations && category.CategoryType == CategoryType.Annotation)
-                view.SetCategoryHidden(category.Id, true);
-        }
-
-        var cameras = doc.Settings.Categories.get_Item(BuiltInCategory.OST_Cameras);
-        if (cameras != null)
-            view.SetCategoryHidden(cameras.Id, true);
+        view.AreAnnotationCategoriesHidden = hideAnnotations;
+        view.AreImportCategoriesHidden = hideImports;
+        var cameras = Ids.Of((long)BuiltInCategory.OST_Cameras);
+        if (view.CanCategoryBeHidden(cameras)) view.SetCategoryHidden(cameras, true);
     }
 }

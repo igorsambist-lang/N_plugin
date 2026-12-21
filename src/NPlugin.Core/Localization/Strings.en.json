@@ -1460,5 +1460,7 @@
   "Account_ApiUrlHint": "Defaults to {0}. For a staging or self-hosted server, enter an HTTPS URL (HTTP is allowed only for localhost). Applies to new sign-ins.",
   "Account_ApiUrlInvalid": "Invalid server URL. Enter an HTTPS URL (for example, https://nbim.pro) or http://localhost for development.",
   "Account_ApiUrlSaved": "Server URL saved to manager settings.",
-  "Account_ApiUrlReset": "Reset to default"
+  "Account_ApiUrlReset": "Reset to default",
+    "Navis_SaveTemplate": "Save template",
+    "Navis_TemplateSaved": "Template saved: {0}"
 }

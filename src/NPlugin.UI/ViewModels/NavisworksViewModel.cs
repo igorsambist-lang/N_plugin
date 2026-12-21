@@ -10,6 +10,9 @@ public class ViewItem
 {
     public long Id { get; set; }
     public string Name { get; set; }
+    public bool? HideAnnotations { get; set; }
+    public bool? HideImports { get; set; }
+    public bool? FineDetail { get; set; }
     public override string ToString() => Name;
 }
 
@@ -32,7 +35,13 @@ public class NavisworksViewModel : ViewModelBase
     public ViewItem SelectedView
     {
         get => _selectedView;
-        set => SetProperty(ref _selectedView, value);
+        set
+        {
+            if (!SetProperty(ref _selectedView, value) || value == null) return;
+            if (value.HideAnnotations.HasValue) HideAnnotations = value.HideAnnotations.Value;
+            if (value.HideImports.HasValue) HideImports = value.HideImports.Value;
+            if (value.FineDetail.HasValue) FineDetail = value.FineDetail.Value;
+        }
     }
 
     private string _newName = "Navisworks";
@@ -93,13 +102,16 @@ public class NavisworksViewModel : ViewModelBase
 
     public event Action RefreshRequested;
     public event Action<NavisworksSettings> CreateRequested;
+    public event Action<NavisworksSettings> SaveTemplateRequested;
 
     public RelayCommand RefreshCommand { get; }
     public RelayCommand CreateCommand { get; }
+    public RelayCommand SaveTemplateCommand { get; }
 
     public NavisworksViewModel()
     {
         RefreshCommand = new RelayCommand(_ => RefreshRequested?.Invoke(), _ => !Busy);
+        SaveTemplateCommand = new RelayCommand(_ => SaveTemplateRequested?.Invoke(CaptureSettings()), _ => !Busy && SelectedView != null);
         CreateCommand = new RelayCommand(_ => CreateRequested?.Invoke(CaptureSettings()),
             _ => !Busy && SelectedView != null && !string.IsNullOrWhiteSpace(NewName)
                       && (!ExportNwc || !string.IsNullOrWhiteSpace(NwcFolder)));
@@ -110,7 +122,7 @@ public class NavisworksViewModel : ViewModelBase
         return new NavisworksSettings
         {
             SourceViewId = SelectedView.Id,
-            NewName = NewName.Trim(),
+            NewName = (NewName ?? "").Trim(),
             HideAnnotations = HideAnnotations,
             HideImports = HideImports,
             FineDetail = FineDetail,
@@ -119,11 +131,15 @@ public class NavisworksViewModel : ViewModelBase
         };
     }
 
-    public void SetViews(System.Collections.Generic.IEnumerable<ViewItem> views)
+    public void SetViews(System.Collections.Generic.IEnumerable<ViewItem> views, long defaultId = 0)
     {
+        var previous = SelectedView?.Id ?? defaultId;
         Views.Clear();
         foreach (var view in views)
             Views.Add(view);
+        SelectedView = System.Linq.Enumerable.FirstOrDefault(Views, view => view.Id == previous)
+            ?? System.Linq.Enumerable.FirstOrDefault(Views, view => view.Id == defaultId)
+            ?? System.Linq.Enumerable.FirstOrDefault(Views);
         Status = Loc.Format("Navis_ViewsCountHint", Views.Count);
     }
 }

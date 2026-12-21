@@ -1460,5 +1460,7 @@
   "Account_ApiUrlHint": "الافتراضي هو {0}. لخادم تجريبي أو خاص بك، أدخل عنوان HTTPS (يسمح بـ HTTP على localhost فقط). يُطبق على عمليات تسجيل الدخول الجديدة.",
   "Account_ApiUrlInvalid": "عنوان خادم غير صالح. أدخل عنوان HTTPS (مثل https://nbim.pro) أو http://localhost للتطوير.",
   "Account_ApiUrlSaved": "تم حفظ عنوان الخادم في إعدادات المدير.",
-  "Account_ApiUrlReset": "إعادة الافتراضي"
+  "Account_ApiUrlReset": "إعادة الافتراضي",
+    "Navis_SaveTemplate": "Save template",
+    "Navis_TemplateSaved": "Template saved: {0}"
 }

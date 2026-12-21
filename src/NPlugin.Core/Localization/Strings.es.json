@@ -1460,5 +1460,7 @@
   "Account_ApiUrlHint": "Por defecto se usa {0}. Para un servidor de pruebas o propio, introduce una URL HTTPS (HTTP solo se permite en localhost). Se aplica a nuevos inicios de sesión.",
   "Account_ApiUrlInvalid": "URL de servidor no válida. Introduce una URL HTTPS (por ejemplo, https://nbim.pro) o http://localhost para desarrollo.",
   "Account_ApiUrlSaved": "URL del servidor guardada en la configuración del administrador.",
-  "Account_ApiUrlReset": "Restablecer"
+  "Account_ApiUrlReset": "Restablecer",
+    "Navis_SaveTemplate": "Save template",
+    "Navis_TemplateSaved": "Template saved: {0}"
 }

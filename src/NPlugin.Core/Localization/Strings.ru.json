@@ -763,6 +763,8 @@
     "Navis_ViewCreatedAndNwc":  "Создан вид «{0}», экспортирован NWC.",
     "Navis_ViewCreatedWithElements":  "Создан вид «{0}» ({1} элементов)",
     "Navis_ViewNotPerspective":  "Вид не может быть перспективным",
+    "Navis_SaveTemplate": "Сохранить шаблон",
+    "Navis_TemplateSaved": "Шаблон сохранён: {0}",
     "Navis_ViewsCountHint":  "3D-видов: {0}. Выберите шаблонный вид.",
     "Navis_ViewsLoaded":  "Загружено 3D-видов: {0}.",
     "Navisworks_ExportNwc":  "Экспортировать NWC после создания",
