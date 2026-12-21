@@ -25,15 +25,17 @@ public class ParametrizationService
 
     public void Attach(ParametrizationViewModel vm)
     {
-        vm.RunRequested += (config, checkOnly) => _runner.Run(ui => Run(ui, config, checkOnly, vm));
+        vm.RunRequested += (config, checkOnly) => _runner.Run(ui => Run(ui.ActiveUIDocument, config, checkOnly, vm));
     }
 
-    private static void Run(UIApplication ui, ParametrizationConfig config, bool checkOnly, ParametrizationViewModel vm)
+    private static void Run(UIDocument uidoc, ParametrizationConfig config, bool checkOnly, ParametrizationViewModel vm)
     {
-        var uidoc = ui.ActiveUIDocument;
         var doc = uidoc?.Document;
         if (doc == null || config == null)
+        {
+            vm.Status = Loc.Get("Status_NoDocument");
             return;
+        }
 
         vm.Busy = true;
         var watch = Stopwatch.StartNew();
@@ -42,6 +44,9 @@ public class ParametrizationService
         var processed = 0;
         var differences = 0;
         var errors = 0;
+        var matched = 0;
+        var skippedSource = 0;
+        var unchanged = 0;
         Transaction transaction = null;
         using (var scope = new CommandAnalyticsScope("Parametrization.Run"))
         try
@@ -60,7 +65,10 @@ public class ParametrizationService
                 {
                     var source = GetSource(doc, target, strategy.Kind);
                     if (RequiresSource(strategy.Kind) && source == null)
+                    {
+                        skippedSource++;
                         continue;
+                    }
 
                     foreach (var rule in strategy.Rules.Where(r => r.Enabled))
                     {
@@ -73,10 +81,12 @@ public class ParametrizationService
                         if (!MatchesParameterFilter(target, filter))
                             continue;
 
+                        matched++;
                         List<FormulaAssignment> assignments;
                         try
                         {
                             assignments = FormulaAssignments.Parse(rule.Formula);
+                            if (assignments.Count == 0) throw new FormatException("Правило не содержит присваиваний.");
                         }
                         catch (Exception ex)
                         {
@@ -109,13 +119,28 @@ public class ParametrizationService
                                 if (!rule.WriteEmpty && (value == null || value as string == ""))
                                     continue;
 
+                                value = NormalizeValue(doc, parameter, value);
+                                if (assignment.Operator != "=")
+                                {
+                                    var current = ReadParameter(parameter);
+                                    if (checkOnly && targetSimulated.TryGetValue(NormalizeParameterKey(assignment.TargetParameter), out var simulated)) current = simulated;
+                                    var passed = ConditionMatches(parameter.StorageType, current, value, assignment.Operator, rule.Tolerance, rule.CaseSensitive);
+                                    if (passed) unchanged++; else differences++;
+                                    AddRow(rows, strategy, rule, target, (passed ? "Условие выполнено: " : "Условие не выполнено: ") + ConvertToString(current) + " " + assignment.Operator + " " + ConvertToString(value));
+                                    continue;
+                                }
+                                var equal = ValuesEqual(parameter, value, rule.Tolerance, rule.CaseSensitive);
+                                if (equal)
+                                {
+                                    unchanged++;
+                                    if (checkOnly) targetSimulated[NormalizeParameterKey(assignment.TargetParameter)] = value;
+                                    continue;
+                                }
+                                if (parameter.IsReadOnly) throw new InvalidOperationException("Параметр доступен только для чтения: " + parameter.Definition.Name);
                                 if (checkOnly)
                                 {
-                                    if (!ValuesEqual(parameter, value, rule.Tolerance, rule.CaseSensitive))
-                                    {
-                                        differences++;
-                                        AddRow(rows, strategy, rule, target, ConvertToString(value) + " ≠ " + ConvertToString(ReadParameter(parameter)));
-                                    }
+                                    differences++;
+                                    AddRow(rows, strategy, rule, target, ConvertToString(value) + " ≠ " + ConvertToString(ReadParameter(parameter)));
                                     targetSimulated[NormalizeParameterKey(assignment.TargetParameter)] = value;
                                 }
                                 else
@@ -136,12 +161,16 @@ public class ParametrizationService
             }
 
             if (transaction != null)
-                scope.Transaction(transaction.Commit() == TransactionStatus.Committed);
+            {
+                var committed = transaction.Commit() == TransactionStatus.Committed;
+                scope.Transaction(committed);
+                if (!committed) throw new InvalidOperationException("Revit отменил запись параметров.");
+            }
             if (errors == 0) scope.Succeed();
             else if (processed > 0 || differences > 0) scope.PartiallySucceeded();
             vm.SetResults(rows, checkOnly
-                ? $"Проверка завершена: отличий {differences}; ошибок {errors}; время {watch.Elapsed:mm\\:ss}."
-                : $"Готово: записано значений {processed}; ошибок {errors}; время {watch.Elapsed:mm\\:ss}.");
+                ? $"Проверка завершена: отличий {differences}; ошибок {errors}; совпало {unchanged}; проверено правил {matched}; нет источника {skippedSource}; время {watch.Elapsed:mm\\:ss}."
+                : $"Готово: записано значений {processed}; невыполненных условий {differences}; ошибок {errors}; совпало {unchanged}; проверено правил {matched}; нет источника {skippedSource}; время {watch.Elapsed:mm\\:ss}.");
         }
         catch (Exception ex)
         {
@@ -184,7 +213,7 @@ public class ParametrizationService
     }
 
     private static bool RequiresSource(ParametrizationStrategyKind kind) =>
-        kind == ParametrizationStrategyKind.InHost || kind == ParametrizationStrategyKind.InRoom || kind == ParametrizationStrategyKind.InMepSystem;
+        kind != ParametrizationStrategyKind.Elements && kind != ParametrizationStrategyKind.Types;
 
     private static Element GetSource(Document doc, Element target, ParametrizationStrategyKind kind)
     {
@@ -192,6 +221,17 @@ public class ParametrizationService
         {
             case ParametrizationStrategyKind.InHost:
                 return (target as FamilyInstance)?.Host;
+            case ParametrizationStrategyKind.InGroup:
+                return doc.GetElement(target.GroupId);
+            case ParametrizationStrategyKind.InAssembly:
+                return doc.GetElement(target.AssemblyInstanceId);
+            case ParametrizationStrategyKind.NestedFamilies:
+                return (target as FamilyInstance)?.SuperComponent;
+            case ParametrizationStrategyKind.OnLevel:
+                return doc.GetElement(target.LevelId);
+            case ParametrizationStrategyKind.InSpace:
+                var spacePoint = GetPoint(target);
+                return spacePoint == null ? null : doc.GetSpaceAtPoint(spacePoint);
             case ParametrizationStrategyKind.InRoom:
                 var point = GetPoint(target);
                 return point == null ? null : doc.GetRoomAtPoint(point);
@@ -295,6 +335,8 @@ public class ParametrizationService
         if (target == null || string.IsNullOrWhiteSpace(name))
             return null;
         name = NormalizeParameterKey(name);
+        if (Guid.TryParse(name, out var guid)) return target.get_Parameter(guid);
+        if (Enum.TryParse<BuiltInParameter>(name, true, out var builtIn) && Enum.IsDefined(typeof(BuiltInParameter), builtIn)) return target.get_Parameter(builtIn);
         return target.LookupParameter(name) ?? target.Parameters.Cast<Parameter>()
             .FirstOrDefault(p => string.Equals(p.Definition?.Name, name, StringComparison.OrdinalIgnoreCase));
     }
@@ -313,6 +355,22 @@ public class ParametrizationService
         }
     }
 
+    private static object NormalizeValue(Document doc, Parameter parameter, object value)
+    {
+        if (parameter.StorageType == StorageType.Double && value is string formatted)
+        {
+            var spec = parameter.Definition.GetDataType();
+            if (UnitUtils.IsMeasurableSpec(spec))
+            {
+                if (!UnitFormatUtils.TryParse(doc.GetUnits(), spec, formatted, out var parsed))
+                    throw new FormatException("Невозможно преобразовать значение в единицы параметра: " + formatted);
+                return parsed;
+            }
+        }
+        if (parameter.StorageType == StorageType.ElementId)
+            return Ids.GetValue(ResolveElementId(doc, value));
+        return value;
+    }
     private static void WriteParameter(Document doc, Parameter parameter, object value)
     {
         if (parameter.IsReadOnly)
@@ -320,17 +378,20 @@ public class ParametrizationService
         switch (parameter.StorageType)
         {
             case StorageType.Double:
-                parameter.Set(ToDouble(value));
+                if (!parameter.Set(ToDouble(value)))
+                    throw new InvalidOperationException("Revit не принял значение параметра " + parameter.Definition.Name);
                 break;
             case StorageType.Integer:
-                parameter.Set(value is bool b ? (b ? 1 : 0) : (int)Math.Round(ToDouble(value)));
+                if (!parameter.Set(value is bool b ? (b ? 1 : 0) : checked((int)Math.Round(ToDouble(value)))))
+                    throw new InvalidOperationException("Revit не принял значение параметра " + parameter.Definition.Name);
                 break;
             case StorageType.String:
                 if (!parameter.Set(ConvertToString(value)))
                     throw new InvalidOperationException("Revit не принял значение параметра " + parameter.Definition.Name);
                 break;
             case StorageType.ElementId:
-                parameter.Set(ResolveElementId(doc, value));
+                if (!parameter.Set(ResolveElementId(doc, value)))
+                    throw new InvalidOperationException("Revit не принял значение параметра " + parameter.Definition.Name);
                 break;
             default:
                 throw new InvalidOperationException("Тип параметра не поддерживается: " + parameter.Definition.Name);
@@ -350,15 +411,27 @@ public class ParametrizationService
         return element.Id;
     }
 
-    private static bool ValuesEqual(Parameter parameter, object value, double tolerance, bool caseSensitive)
-    {
-        var current = ReadParameter(parameter);
-        if (TryDouble(current, out var a) && TryDouble(value, out var b))
-            return Math.Abs(a - b) <= tolerance;
-        return string.Equals(ConvertToString(current), ConvertToString(value),
-            caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool ValuesEqual(Parameter parameter, object value, double tolerance, bool caseSensitive) =>
+        ConditionMatches(parameter.StorageType, ReadParameter(parameter), value, "==", tolerance, caseSensitive);
 
+    private static bool ConditionMatches(StorageType storageType, object current, object expected, string operation, double tolerance, bool caseSensitive)
+    {
+        int comparison;
+        if (storageType != StorageType.String && TryDouble(current, out var a) && TryDouble(expected, out var b))
+            comparison = Math.Abs(a - b) <= tolerance ? 0 : a.CompareTo(b);
+        else
+            comparison = string.Compare(ConvertToString(current), ConvertToString(expected), caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        switch (operation)
+        {
+            case "==": return comparison == 0;
+            case "!=": case "<>": return comparison != 0;
+            case ">": return comparison > 0;
+            case ">=": return comparison >= 0;
+            case "<": return comparison < 0;
+            case "<=": return comparison <= 0;
+            default: throw new FormatException("Неизвестный оператор: " + operation);
+        }
+    }
     private static bool TryDouble(object value, out double result)
     {
         if (value is double d) { result = d; return true; }

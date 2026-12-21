@@ -58,6 +58,16 @@ public class ParametrizationTests
     }
 
     [Fact]
+    public void FormulaAssignments_РазличаетЗаписьИПроверку()
+    {
+        var rules = FormulaAssignments.Parse("$[A]=1\n$[B]>=IF([A] = 1,\n 2, 3)\n$[C]<>\"текст\"");
+        Assert.Equal(3, rules.Count);
+        Assert.Equal("=", rules[0].Operator);
+        Assert.Equal(">=", rules[1].Operator);
+        Assert.Equal("<>", rules[2].Operator);
+        Assert.Contains("[A] = 1", rules[1].Expression);
+    }
+    [Fact]
     public void TextReplacer_УчитываетРегистрИЦелоеСлово()
     {
         Assert.Equal("КЖ_01 КЖ_01", TextReplacer.Replace("АР_01 ар_01", "АР", "КЖ"));

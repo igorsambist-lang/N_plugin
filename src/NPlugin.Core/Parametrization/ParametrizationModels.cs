@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 
 namespace NPlugin.Core.Parametrization;
@@ -17,7 +18,12 @@ public enum ParametrizationStrategyKind
     Types,
     InHost,
     InRoom,
-    InMepSystem
+    InMepSystem,
+    InGroup,
+    InSpace,
+    NestedFamilies,
+    InAssembly,
+    OnLevel
 }
 
 public class ParametrizationConfig
@@ -40,7 +46,7 @@ public class ParametrizationStrategy
     public string ParameterFilter { get; set; } = "";
     public string SourcePath { get; set; } = "";
     public string SourceWorksheet { get; set; } = "";
-    public List<ParametrizationRule> Rules { get; set; } = new List<ParametrizationRule>();
+    public ObservableCollection<ParametrizationRule> Rules { get; set; } = new ObservableCollection<ParametrizationRule>();
 
     public ParametrizationStrategy Clone()
     {
@@ -65,6 +71,7 @@ public class ParametrizationRule
 public class FormulaAssignment
 {
     public string TargetParameter { get; set; }
+    public string Operator { get; set; } = "=";
     public string Expression { get; set; }
 }
 
@@ -80,9 +87,9 @@ public static class FormulaAssignments
         var lines = formula.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         foreach (var line in lines)
         {
-            if (TryParseAssignment(line, out var target, out var expression))
+            if (TryParseAssignment(line, out var target, out var expression, out var operation))
             {
-                current = new FormulaAssignment { TargetParameter = target, Expression = expression };
+                current = new FormulaAssignment { TargetParameter = target, Expression = expression, Operator = operation };
                 result.Add(current);
             }
             else if (current != null)
@@ -98,12 +105,13 @@ public static class FormulaAssignments
         return result;
     }
 
-    private static bool TryParseAssignment(string line, out string target, out string expression)
+    private static bool TryParseAssignment(string line, out string target, out string expression, out string operation)
     {
         target = null;
         expression = null;
+        operation = null;
         var trimmed = line.TrimStart();
-        var equal = FindAssignmentEquals(trimmed);
+        var equal = FindAssignmentOperator(trimmed, out operation);
         if (equal <= 0)
             return false;
 
@@ -119,12 +127,13 @@ public static class FormulaAssignments
             return false;
 
         target = candidate;
-        expression = trimmed.Substring(equal + 1).Trim();
+        expression = trimmed.Substring(equal + operation.Length).Trim();
         return true;
     }
 
-    private static int FindAssignmentEquals(string text)
+    private static int FindAssignmentOperator(string text, out string operation)
     {
+        operation = null;
         var bracketDepth = 0;
         var quote = '\0';
         for (var i = 0; i < text.Length; i++)
@@ -145,13 +154,13 @@ public static class FormulaAssignments
 
             if (c == '[') bracketDepth++;
             if (c == ']') bracketDepth--;
-            if (c != '=' || bracketDepth != 0)
-                continue;
-            if (i + 1 < text.Length && text[i + 1] == '=')
-                continue;
-            if (i > 0 && (text[i - 1] == '<' || text[i - 1] == '>' || text[i - 1] == '!' || text[i - 1] == '='))
-                continue;
-            return i;
+            if (bracketDepth != 0) continue;
+            var next = i + 1 < text.Length ? text[i + 1] : '\0';
+            if (c == '=' || c == '>' || c == '<' || c == '!' && next == '=')
+            {
+                operation = next == '=' || c == '<' && next == '>' ? text.Substring(i, 2) : c.ToString();
+                return i;
+            }
         }
 
         return -1;

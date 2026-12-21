@@ -52,7 +52,12 @@ public class ParametrizationViewModel : ViewModelBase
         new StrategyKindItem { Value = ParametrizationStrategyKind.Types, Name = "Типы элементов" },
         new StrategyKindItem { Value = ParametrizationStrategyKind.InHost, Name = "Элементы в основе" },
         new StrategyKindItem { Value = ParametrizationStrategyKind.InRoom, Name = "Элементы в помещении" },
-        new StrategyKindItem { Value = ParametrizationStrategyKind.InMepSystem, Name = "Элементы в MEP-системе" }
+        new StrategyKindItem { Value = ParametrizationStrategyKind.InMepSystem, Name = "Элементы в MEP-системе" },
+        new StrategyKindItem { Value = ParametrizationStrategyKind.InGroup, Name = "Элементы в группе" },
+        new StrategyKindItem { Value = ParametrizationStrategyKind.InSpace, Name = "Элементы в пространстве" },
+        new StrategyKindItem { Value = ParametrizationStrategyKind.NestedFamilies, Name = "Вложенные семейства" },
+        new StrategyKindItem { Value = ParametrizationStrategyKind.InAssembly, Name = "Элементы в сборке" },
+        new StrategyKindItem { Value = ParametrizationStrategyKind.OnLevel, Name = "Элементы на уровне" }
     };
     public List<ParametrizationScopeItem> Scopes { get; } = new List<ParametrizationScopeItem>
     {
@@ -83,7 +88,10 @@ public class ParametrizationViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref _selectedStrategy, value))
+            {
+                SelectedRule = value?.Rules.FirstOrDefault();
                 OnPropertyChanged(nameof(HasStrategy));
+            }
         }
     }
 
@@ -273,7 +281,7 @@ public class ParametrizationViewModel : ViewModelBase
     private void Run(bool checkOnly)
     {
         Persist();
-        RunRequested?.Invoke(SelectedConfiguration, checkOnly);
+        RunRequested?.Invoke(SelectedConfiguration.Clone(), checkOnly);
     }
 
     private void ExportConfiguration()
