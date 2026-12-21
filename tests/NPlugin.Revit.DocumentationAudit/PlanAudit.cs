@@ -82,7 +82,9 @@ public sealed class PlanAudit : IExternalApplication
     private static void TestRealLinks(Document doc, ViewPlan source, XYZ center, string directory)
     {
         var sources = new List<DimensionSource>();
-        foreach (var pair in new[] { ("Donskaya_PD_AR", DimensionSourceKind.Architecture), ("Donskaya_PD_ST", DimensionSourceKind.Structure) })
+        var structuralOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_REAL_STRUCTURE_ONLY") == "1";
+        var linkModels = new[] { ("Donskaya_PD_AR", DimensionSourceKind.Architecture), ("Donskaya_PD_ST", DimensionSourceKind.Structure) };
+        foreach (var pair in linkModels.Where(pair => !structuralOnly || pair.Item2 == DimensionSourceKind.Structure))
         {
             try
             {
@@ -118,18 +120,33 @@ public sealed class PlanAudit : IExternalApplication
             }
             catch (Exception ex) { Log($"REAL LINK FAILED {pair.Item1} {ex.Message}"); }
         }
+        if (structuralOnly && sources.Count > 0)
+        {
+            var link = sources[0].Link;
+            var columns = new FilteredElementCollector(link.GetLinkDocument()).WherePasses(new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns })).WhereElementIsNotElementType().ToElements();
+            var columnPoints = columns.Select(element => element.GetLocationPoint()).Where(point => point != null).Select(point => link.GetTotalTransform().OfPoint(point)).ToList();
+            double DistanceXY(XYZ left, XYZ right) => new XYZ(left.X - right.X, left.Y - right.Y, 0).GetLength();
+            var nearestColumn = columnPoints.OrderBy(point => DistanceXY(point, center)).FirstOrDefault();
+            if (nearestColumn != null)
+            {
+                var nearestRoute = new FilteredElementCollector(doc, source.Id).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().Select(element => element.GetLocationPoint()).Where(point => point != null).OrderBy(point => DistanceXY(point, nearestColumn)).FirstOrDefault();
+                if (nearestRoute != null && DistanceXY(nearestRoute, nearestColumn) <= 24) center = (nearestColumn + nearestRoute) / 2;
+                Log($"REAL STRUCTURE center={center} nearestColumn={nearestColumn} nearestRoute={nearestRoute}");
+            }
+        }
         ViewPlan view;
         using (var tx = new Transaction(doc, "Real coordination plan audit"))
         {
             tx.Start();
             view = (ViewPlan)doc.GetElement(source.Duplicate(ViewDuplicateOption.Duplicate));
-            view.Name = "NPlugin real coordination links";
+            view.Name = structuralOnly ? "NPlugin real structural references" : "NPlugin real coordination links";
             view.ViewTemplateId = ElementId.InvalidElementId;
             view.Scale = 100;
             var crop = view.CropBox;
             var local = crop.Transform.Inverse.OfPoint(center);
-            crop.Min = new XYZ(local.X - 25, local.Y - 25, crop.Min.Z);
-            crop.Max = new XYZ(local.X + 25, local.Y + 25, crop.Max.Z);
+            var halfSize = structuralOnly ? 12 : 25;
+            crop.Min = new XYZ(local.X - halfSize, local.Y - halfSize, crop.Min.Z);
+            crop.Max = new XYZ(local.X + halfSize, local.Y + halfSize, crop.Max.Z);
             view.CropBox = crop;
             view.CropBoxActive = true;
             var hidden = sources.Where(item => item.Link.IsHidden(view)).Select(item => item.Link.Id).ToList();
@@ -147,12 +164,38 @@ public sealed class PlanAudit : IExternalApplication
         var repeat = SmartDimensionEngine.Run(view, settings, selected, false);
         var native = new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().ToList();
         Log($"REAL RESULT created={result.Created} visible={native.Count} repeat={repeat.Created} excluded={result.Excluded}");
+        var actualColumnReferences = 0;
         foreach (var item in selected)
-            Log($"REAL NATIVE {item.Kind} dimensions={native.Count(d => d.References.Cast<Reference>().Any(r => r.ElementId == item.Link.Id && r.LinkedElementId != ElementId.InvalidElementId))}");
+        {
+            var linked = item.Link.GetLinkDocument();
+            var matched = native.Where(d => d.References.Cast<Reference>().Any(r => r.ElementId == item.Link.Id && r.LinkedElementId != ElementId.InvalidElementId)).ToList();
+            var elements = matched.SelectMany(d => d.References.Cast<Reference>().Where(r => r.ElementId == item.Link.Id && r.LinkedElementId != ElementId.InvalidElementId)).Select(r => linked.GetElement(r.LinkedElementId)).Where(element => element != null).ToList();
+            var columnReferences = elements.Count(element => element.Category?.Id.Value == (long)BuiltInCategory.OST_Columns || element.Category?.Id.Value == (long)BuiltInCategory.OST_StructuralColumns);
+            actualColumnReferences += columnReferences;
+            Log($"REAL NATIVE {item.Kind} dimensions={matched.Count} wallReferences={elements.Count(element => element is Wall)} gridReferences={elements.Count(element => element is Grid)} columnReferences={columnReferences}");
+        }
         foreach (var issue in result.Issues.Take(40)) Log("REAL ISSUE " + issue);
         LogPlacement(view, "real-links");
         Log(DimensionLayoutAudit.Measure(view, "real-links"));
         ExportPlanImage(doc, view, "real-links-100");
+        if (structuralOnly && actualColumnReferences == 0)
+        {
+            ViewPlan columnView;
+            using (var tx = new Transaction(doc, "Structural column reference audit"))
+            {
+                tx.Start();
+                columnView = (ViewPlan)doc.GetElement(view.Duplicate(ViewDuplicateOption.Duplicate));
+                columnView.Name = "NPlugin real structural columns";
+                tx.Commit();
+            }
+            settings.IncludeGridDimensions = false;
+            foreach (var rule in settings.Categories) rule.Support = DimensionSupport.Column;
+            var columnResult = SmartDimensionEngine.Run(columnView, settings, selected, false);
+            var columnRepeat = SmartDimensionEngine.Run(columnView, settings, selected, false);
+            Log($"REAL COLUMNS created={columnResult.Created} visible={new FilteredElementCollector(doc, columnView.Id).OfClass(typeof(Dimension)).GetElementCount()} repeat={columnRepeat.Created} excluded={columnResult.Excluded}");
+            foreach (var issue in columnResult.Issues.Take(20)) Log("REAL COLUMN ISSUE " + issue);
+            ExportPlanImage(doc, columnView, "real-columns-100");
+        }
     }
 
     private static ElementId TestDenseLayout(Document doc, ViewPlan source, XYZ center)
