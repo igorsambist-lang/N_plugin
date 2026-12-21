@@ -30,14 +30,17 @@ internal sealed class NativeDimensionReference
     public DimensionSupport Support;
     public int Priority;
     public string Name;
+    public Func<XYZ, double, bool> ContainsFace;
 
     public bool IsParallel(NativeDimensionReference other, double cosine) => Math.Abs(Normal.DotProduct(other.Normal)) >= cosine;
     public double DistanceTo(NativeDimensionReference other) => Math.Abs((other.Point - Point).DotProduct(Normal));
-    public bool Covers(XYZ point, double tolerance)
+    public bool Covers(XYZ point, double tolerance, double? planElevation = null)
     {
         var along = XYZ.BasisZ.CrossProduct(Normal);
         var coordinate = point.DotProduct(along);
-        return coordinate >= MinAlong - tolerance && coordinate <= MaxAlong + tolerance && point.Z >= MinZ - tolerance && point.Z <= MaxZ + tolerance;
+        var probe = planElevation.HasValue ? new XYZ(point.X, point.Y, planElevation.Value) : point;
+        return coordinate >= MinAlong - tolerance && coordinate <= MaxAlong + tolerance && probe.Z >= MinZ - tolerance && probe.Z <= MaxZ + tolerance &&
+            (ContainsFace == null || ContainsFace(probe, tolerance));
     }
 }
 
@@ -57,9 +60,10 @@ internal static class NativeDimensionReferences
         return Make(element, reference, (a + b) / 2, normal, new[] { a, b }, source, support);
     }
 
-    public static NativeDimensionReference FromFace(Element element, PlanarFace face, Transform local, DimensionSource source, DimensionSupport support)
+    public static NativeDimensionReference FromFace(Element element, PlanarFace face, Transform local, DimensionSource source, DimensionSupport support, Reference nativeReference = null)
     {
-        if (face.Reference == null) return null;
+        var reference = nativeReference ?? face.Reference;
+        if (reference == null) return null;
         var transform = source.Transform.Multiply(local);
         var normal = transform.OfVector(face.FaceNormal).Normalize();
         if (Math.Abs(normal.Z) > 0.01) return null;
@@ -67,10 +71,54 @@ internal static class NativeDimensionReferences
         var bounds = face.GetBoundingBox();
         var points = new[] { bounds.Min, bounds.Max, new UV(bounds.Min.U, bounds.Max.V), new UV(bounds.Max.U, bounds.Min.V) }
             .Select(uv => transform.OfPoint(face.Evaluate(uv))).ToArray();
-        var result = Make(element, face.Reference, transform.OfPoint(face.Origin), normal, points, source, support);
+        var result = Make(element, reference, transform.OfPoint(face.Origin), normal, points, source, support);
         result.MinZ = points.Min(p => p.Z);
         result.MaxZ = points.Max(p => p.Z);
+        if (support == DimensionSupport.Wall) result.ContainsFace = FaceCoverage(face, transform);
         return result;
+    }
+
+    private static Func<XYZ, double, bool> FaceCoverage(PlanarFace face, Transform transform)
+    {
+        var origin = face.Origin;
+        var x = face.XVector.Normalize();
+        var y = face.YVector.Normalize();
+        var inverse = transform.Inverse;
+        UV Project(XYZ point) => new UV((point - origin).DotProduct(x), (point - origin).DotProduct(y));
+        var boundaries = face.GetEdgesAsCurveLoops().Select(loop => loop.SelectMany(curve => curve.Tessellate()).Select(Project).ToList()).Where(loop => loop.Count >= 3).ToList();
+        return (point, tolerance) =>
+        {
+            var probe = Project(inverse.OfPoint(point));
+            var inside = false;
+            foreach (var loop in boundaries)
+            for (var index = 0; index < loop.Count; index++)
+            {
+                var a = loop[index];
+                var b = loop[(index + 1) % loop.Count];
+                var segment = b - a;
+                var length = segment.GetLength();
+                if (length > 1e-7)
+                {
+                    var t = Math.Max(0, Math.Min(1, (probe - a).DotProduct(segment) / (length * length)));
+                    if (probe.DistanceTo(a + segment * t) <= Math.Max(tolerance, 1e-7)) return true;
+                }
+                if ((a.V > probe.V) != (b.V > probe.V) && probe.U < a.U + (b.U - a.U) * (probe.V - a.V) / (b.V - a.V)) inside = !inside;
+            }
+            return inside;
+        };
+    }
+
+    public static double? PlanCutElevation(ViewPlan view)
+    {
+        try
+        {
+            using (var range = view.GetViewRange())
+            {
+                var level = view.Document.GetElement(range.GetLevelId(PlanViewPlane.CutPlane)) as Level ?? view.GenLevel;
+                return level == null ? null : (double?)(level.ProjectElevation + range.GetOffset(PlanViewPlane.CutPlane));
+            }
+        }
+        catch { return view.GenLevel?.ProjectElevation; }
     }
 
     private static NativeDimensionReference Make(Element element, Reference reference, XYZ point, XYZ normal, IReadOnlyList<XYZ> endpoints,
@@ -177,7 +225,7 @@ internal static class NativeDimensionReferences
         foreach (var reference in HostObjectUtils.GetSideFaces(wall, side))
             if (wall.GetGeometryObjectFromReference(reference) is PlanarFace face)
             {
-                var candidate = FromFace(wall, face, Transform.Identity, source, DimensionSupport.Wall);
+                var candidate = FromFace(wall, face, Transform.Identity, source, DimensionSupport.Wall, reference);
                 if (candidate != null) yield return candidate;
             }
     }

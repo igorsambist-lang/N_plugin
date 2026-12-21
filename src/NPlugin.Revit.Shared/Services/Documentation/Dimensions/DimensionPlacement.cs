@@ -30,6 +30,7 @@ internal sealed class DimensionPlacement
     private readonly double _unit;
     private readonly bool _dense;
     private readonly bool _strictDenseText;
+    public bool IsDense => _dense;
     public ElementId IgnoredDimension { get; set; }
     private IEnumerable<DimensionFootprint> ReservedDimensions => _dimensions.Where(pair => pair.Key != IgnoredDimension).Select(pair => pair.Value).Concat(_analysisDimensions);
     private IEnumerable<OutlineUV> Primary(DimensionFootprint footprint) => _dense ? footprint.Primary : footprint.Primary.Concat(footprint.Leaders);
@@ -39,13 +40,15 @@ internal sealed class DimensionPlacement
 
     public DimensionPlacement(ViewPlan view, bool avoidModelText) : this(view, avoidModelText, false) { }
 
-    public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText)
+    public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText) : this(view, avoidModelText, strictDenseText, false) { }
+
+    public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText, bool densePlan)
     {
         _view = view;
         _plane = view.GetAnnotationPlane();
         _crop = new PlanCropGeometry(view);
         _unit = Math.Max(1, view.Scale) / 304.8;
-        _dense = view.Scale >= 150;
+        _dense = view.Scale >= 150 || densePlan;
         _strictDenseText = _dense && strictDenseText;
         foreach (var element in new FilteredElementCollector(view.Document, view.Id).WhereElementIsNotElementType())
         {
@@ -357,7 +360,7 @@ internal sealed class DimensionPlacement
         var along = XYZ.BasisZ.CrossProduct(normal).Normalize();
         var z = _view.GenLevel?.ProjectElevation ?? point.Z;
         var candidates = new List<(Line Line, double Score, int TextPenalty, double Offset)>();
-        var dense = _view.Scale >= 150;
+        var dense = _dense;
         var positions = dense ? 65 : 25;
         for (var index = 0; index < positions; index++)
         {
@@ -369,7 +372,7 @@ internal sealed class DimensionPlacement
             var b = origin + normal * ((support - origin).DotProduct(normal));
             if (a.DistanceTo(b) <= _view.Document.Application.ShortCurveTolerance) continue;
             var line = Line.CreateBound(a, b);
-            if (Accepts(line)) candidates.Add((line, ModelCrossingScore(line), _view.Scale >= 150 ? TextClearancePenalty(line) : 0, Math.Abs(step)));
+            if (Accepts(line)) candidates.Add((line, ModelCrossingScore(line), _dense ? TextClearancePenalty(line) : 0, Math.Abs(step)));
         }
         return candidates.OrderBy(item => item.Score).ThenBy(item => item.TextPenalty).ThenBy(item => item.Offset).Select(item => item.Line);
     }

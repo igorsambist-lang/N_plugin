@@ -38,6 +38,7 @@ public sealed class PlanAudit : IExternalApplication
             var parallelOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_PARALLEL_ONLY") == "1";
             var denseOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_DENSE_ONLY") == "1";
             var realLinks = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_REAL_LINKS");
+            var wallRefreshOnly = Environment.GetEnvironmentVariable("NPLUGIN_DOCUMENTATION_AUDIT_WALL_REFRESH_ONLY") == "1";
             var auditPlans = equipmentOnly || parallelOnly || denseOnly || !string.IsNullOrWhiteSpace(realLinks) ? plans.Where(v => v.Name == "План антресоли на отметке 3.000(2)").DefaultIfEmpty(plans.First()).ToList() : plans;
             var candidates = auditPlans.Select(v => new { View = v, Count = new FilteredElementCollector(doc, v.Id).OfClass(typeof(MEPCurve)).WhereElementIsNotElementType().GetElementCount() }).Where(x => x.Count > 8).OrderByDescending(x => x.Count).ToList();
             Log(string.Join(" | ", candidates.Take(15).Select(c => c.View.Name + "=" + c.Count)));
@@ -62,7 +63,16 @@ public sealed class PlanAudit : IExternalApplication
             }
             if (!string.IsNullOrWhiteSpace(realLinks))
             {
-                TestRealLinks(doc, source, center, realLinks);
+                if (wallRefreshOnly)
+                {
+                    WallRefreshAudit.Run(ui, doc, source, center, realLinks, Output, Log, ExportPlanImage);
+                    var sourceId = source.Id;
+                    doc.Close(false);
+                    doc = null;
+                    doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
+                    TestRealLinks(doc, (ViewPlan)doc.GetElement(sourceId), center, realLinks);
+                }
+                else TestRealLinks(doc, source, center, realLinks);
                 Log("DONE");
                 return;
             }
@@ -160,10 +170,10 @@ public sealed class PlanAudit : IExternalApplication
         var settings = SmartDimensionSettings.CreateDefault();
         settings.IncludeGridDimensions = true;
         settings.SearchRadiusMm = 10000;
-        var result = SmartDimensionEngine.Run(view, settings, selected, false);
+        var result = SmartDimensionEngine.Run(view, settings, selected, false, progressCount: (done, total) => { if (done % 25 == 0 || done == total) Log($"REAL PROGRESS {done}/{total}"); });
         var repeat = SmartDimensionEngine.Run(view, settings, selected, false);
         var native = new FilteredElementCollector(doc, view.Id).OfClass(typeof(Dimension)).Cast<Dimension>().ToList();
-        Log($"REAL RESULT created={result.Created} visible={native.Count} repeat={repeat.Created} excluded={result.Excluded}");
+        Log($"REAL RESULT targets={result.Elements} created={result.Created} visible={native.Count} repeat={repeat.Created} excluded={result.Excluded}");
         var actualColumnReferences = 0;
         foreach (var item in selected)
         {
