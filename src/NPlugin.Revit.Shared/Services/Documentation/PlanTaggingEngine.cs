@@ -57,8 +57,11 @@ public static class PlanTaggingEngine
     private static List<IndependentTag> Tags(View view) => new FilteredElementCollector(view.Document, view.Id)
         .OfClass(typeof(IndependentTag)).Cast<IndependentTag>().ToList();
 
-    private static IEnumerable<ElementId> LocalTargets(IndependentTag tag) => tag.GetTaggedReferences()
-        .Where(reference => reference.LinkedElementId == ElementId.InvalidElementId).Select(reference => reference.ElementId);
+    private static IEnumerable<ElementId> LocalTargets(IndependentTag tag)
+    {
+        try { return tag.GetTaggedReferences().Where(reference => reference.LinkedElementId == ElementId.InvalidElementId).Select(reference => reference.ElementId).ToList(); }
+        catch { return Array.Empty<ElementId>(); }
+    }
 
     public static PlanTaggingResult Apply(ViewPlan view, List<TagGroup> groups, PipeTaggingOptions options,
         PlanTaggingMode mode, bool createTags, bool solveCollisions, bool allowCrowded, Action<string> progress = null)
@@ -80,7 +83,8 @@ public static class PlanTaggingEngine
             && LocalTargets(tag).Any(targetGroups.ContainsKey)).ToList();
         var fixedIds = new HashSet<ElementId>(existing.Select(tag => tag.Id)
             .Concat(new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpotDimension)).ToElementIds()));
-        var updates = new HashSet<ElementId>();
+        var updates = new Dictionary<ElementId, (ElementId Type, XYZ Head)>();
+        var replacements = new Dictionary<ElementId, ElementId>();
         var before = new HashSet<ElementId>(existing.Select(tag => tag.Id));
         if (mode == PlanTaggingMode.UpdateOwned)
         {
@@ -89,8 +93,8 @@ public static class PlanTaggingEngine
                 var target = LocalTargets(tag).FirstOrDefault(targetGroups.ContainsKey);
                 var group = targetGroups[target];
                 var type = group.ResolveSymbol(group.SelectedTagTypeId);
+                updates.Add(tag.Id, (tag.GetTypeId(), tag.TagHeadPosition));
                 if (type != null && tag.GetTypeId() != type) tag.ChangeTypeId(type);
-                updates.Add(tag.Id);
             }
         }
         else if (mode == PlanTaggingMode.RecreateOwned && createTags)
@@ -110,10 +114,11 @@ public static class PlanTaggingEngine
                     try { anchor = tag.GetLeaderEnd(tag.GetTaggedReferences().First()); }
                     catch { }
                 }
-                doc.Delete(tag.Id);
+                
                 var replacement = target.PlaceTagType(view, group.ResolveSymbol(group.SelectedTagTypeId), anchor, hadLeader);
                 if (replacement == null) throw new InvalidOperationException(Loc.Get("PlanTag_TransactionFailed"));
                 replacement.TagHeadPosition = head;
+                replacements.Add(replacement.Id, tag.Id);
             }
         }
         else if (createTags)
@@ -125,12 +130,12 @@ public static class PlanTaggingEngine
         doc.Regenerate();
         var newTags = Tags(view).Where(tag => !before.Contains(tag.Id) && tag.OwnerViewId == view.Id).ToList();
         foreach (var tag in newTags) MarkOwned(tag);
-        fixedIds.ExceptWith(updates);
+        fixedIds.ExceptWith(updates.Keys);
+        if (newTags.Count == 0 && updates.Count == 0) return result;
+        var ignored = new HashSet<ElementId>(replacements.Values);
         var rejected = new HashSet<ElementId>();
-        // Even with leaders disabled, verify that all new labels remain readable and within annotation crop.
         result.Moved = TagSolverEngine.SolveTagOverlaps(doc, view, progress, options.LayoutMode, fixedIds,
-            pairs => result.OverlapPairs = pairs, crop.AcceptsAnnotation, rejected, allowCrowded, solveCollisions);
-        if (solveCollisions) TagSolverEngine.EnableLeaderLines(doc, view, progress, new HashSet<ElementId>(fixedIds.Concat(rejected)));
+            pairs => result.OverlapPairs = pairs, crop.AcceptsAnnotation, rejected, allowCrowded, solveCollisions, ignored);
         foreach (var tag in newTags)
         {
             if (rejected.Contains(tag.Id))
@@ -139,13 +144,27 @@ public static class PlanTaggingEngine
                 doc.Delete(tag.Id);
                 result.Failed++;
             }
-            else result.Created++;
+            else
+            {
+                if (replacements.TryGetValue(tag.Id, out var previous)) doc.Delete(previous);
+                result.Created++;
+            }
         }
-        foreach (var id in rejected.Where(updates.Contains))
-            result.Issues.Add($"{view.Name}: tag {Ids.GetValue(id)} — {Loc.Get("PlanTag_NoPlacement")}");
-        // If a recreated tag cannot be recovered, preserve the complete previous view state.
-        if ((mode == PlanTaggingMode.RecreateOwned && result.Failed > 0 && owned.Count > 0) || rejected.Any(updates.Contains))
-            throw new InvalidOperationException(string.Join(Environment.NewLine, result.Issues.DefaultIfEmpty(Loc.Get("PlanTag_TransactionFailed"))));
+        foreach (var id in rejected.Where(updates.ContainsKey))
+        {
+            var ownTag = doc.GetElement(id) as IndependentTag;
+            var original = updates[id];
+            if (ownTag != null)
+            {
+                if (ownTag.GetTypeId() != original.Type) ownTag.ChangeTypeId(original.Type);
+                ownTag.TagHeadPosition = original.Head;
+                fixedIds.Add(id);
+            }
+            result.Failed++;
+            result.Issues.Add($"{view.Name}: {Ids.GetValue(id)} — {Loc.Get("PlanTag_NoPlacement")}");
+        }
+        doc.Regenerate();
+        if (solveCollisions) TagSolverEngine.EnableLeaderLines(doc, view, progress, fixedIds);
         foreach (var issue in result.Issues) Log.Warn(issue);
         return result;
     }

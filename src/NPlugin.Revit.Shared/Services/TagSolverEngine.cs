@@ -240,9 +240,9 @@ public static class TagSolverEngine
     /// только если свободного места нет. Возвращает число перемещённых элементов.
     /// </summary>
     public static int SolveTagOverlaps(Document doc, View view, Action<string> progress, TagLayoutMode mode = TagLayoutMode.Automatic,
-        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null, Func<OutlineUV, bool> acceptsPosition = null, ISet<ElementId> rejected = null, bool allowCrowded = true, bool moveMarks = true)
+        ISet<ElementId> fixedIds = null, Action<int> reportOverlapPairs = null, Func<OutlineUV, bool> acceptsPosition = null, ISet<ElementId> rejected = null, bool allowCrowded = true, bool moveMarks = true, ISet<ElementId> ignoredIds = null)
     {
-        var marks = CollectMarks(doc, view);
+        var marks = CollectMarks(doc, view).Where(mark => ignoredIds == null || !ignoredIds.Contains(mark.Id)).ToList();
         var fixedAnnotations = CollectFixedAnnotationOutlines(doc, view, acceptsPosition != null);
         var annotationIndex = new OutlineSpatialIndex(5.0);
         foreach (var item in fixedAnnotations.Select((outline, i) => new { outline, key = long.MinValue + i }))
@@ -256,13 +256,14 @@ public static class TagSolverEngine
             tag.HasLeader = false;
         doc.Regenerate();
 
+        var fixedText = acceptsPosition == null || fixedIds == null ? new Dictionary<ElementId, OutlineUV>() : MeasureFixedPlanTags(doc, view, marks, fixedIds);
         var outlines = new Dictionary<ElementId, OutlineUV>();
         foreach (var mark in marks)
         {
             try
             {
                 progress?.Invoke(Loc.Get("Tag_TagContours"));
-                outlines[mark.Id] = mark.GetOutline();
+                outlines[mark.Id] = fixedText.TryGetValue(mark.Id, out var textOutline) ? textOutline : mark.GetOutline();
                 if (fixedIds != null && fixedIds.Contains(mark.Id))
                     annotationIndex.Add(Ids.GetValue(mark.Id), outlines[mark.Id]);
             }
@@ -379,6 +380,32 @@ public static class TagSolverEngine
     /// половины ширины марки. Работает на 3D-видах и планах.
     /// Возвращает число обработанных марок.
     /// </summary>
+    private static Dictionary<ElementId, OutlineUV> MeasureFixedPlanTags(Document doc, View view, List<PlacedMark> marks, ISet<ElementId> fixedIds)
+    {
+        var result = new Dictionary<ElementId, OutlineUV>();
+        var tags = marks.Where(mark => fixedIds.Contains(mark.Id)).Select(mark => doc.GetElement(mark.Id)).OfType<IndependentTag>().ToList();
+        // Temporarily remove the leaders under a rolled-back subtransaction; bounding boxes of complete leaders are not text boxes.
+        using (var sub = new SubTransaction(doc))
+        {
+            sub.Start();
+            try
+            {
+                foreach (var tag in tags.Where(tag => tag.HasLeader && !tag.Pinned && tag.GroupId == ElementId.InvalidElementId))
+                    try { tag.HasLeader = false; } catch { }
+                doc.Regenerate();
+                foreach (var tag in tags)
+                {
+                    try
+                    {
+                        result[tag.Id] = tag.HasLeader ? BuildOutline(doc, view.Id, tag.TagHeadPosition, tag.TagText, GetLeaderLength(tag)) : GetOutlineUV(tag);
+                    }
+                    catch (Exception ex) { Log.Warn("TagSolver: " + ex.Message); }
+                }
+            }
+            finally { sub.RollBack(); }
+        }
+        return result;
+    }
     public static int EnableLeaderLines(Document doc, View view, Action<string> progress, ISet<ElementId> fixedIds = null)
     {
         var tags = new FilteredElementCollector(doc, view.Id)
