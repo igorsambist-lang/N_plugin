@@ -1,0 +1,95 @@
+<infra:NPluginWindow x:Class="NPlugin.UI.Views.SmartDimensionWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+    Title="{infra:Tr Ribbon_SmartDimension}" Width="1040" Height="730" MinWidth="800" MinHeight="540" WindowStartupLocation="CenterScreen">
+    <infra:NPluginWindow.Resources>
+        <infra:BoolInvertConverter x:Key="InverseBool"/>
+        <infra:LocalizedEnumConverter x:Key="LocalizedEnum"/>
+        <Style x:Key="DocumentationTabs" TargetType="TabControl" BasedOn="{StaticResource {x:Type TabControl}}">
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
+                <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Border Background="{StaticResource NPluginSegmentBgBrush}" CornerRadius="11" Padding="3" Margin="0,0,0,10"><UniformGrid Rows="1" IsItemsHost="True" KeyboardNavigation.TabIndex="1"/></Border>
+                    <ContentPresenter Grid.Row="1" ContentSource="SelectedContent"/>
+                </Grid>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <DataTemplate x:Key="CategoryRules">
+            <Grid Margin="10">
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DataGrid ItemsSource="{Binding}" SelectedItem="{Binding DataContext.SelectedRule, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="42"/>
+                        <DataGridTemplateColumn Header="{infra:Tr Dimension_Category}" Width="175"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Category, Converter={StaticResource LocalizedEnum}, ConverterParameter=DimensionCategory_}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="4,0"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="{infra:Tr Dimension_Anchor}" Width="170"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding DataContext.Anchors, RelativeSource={RelativeSource AncestorType=Window}}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Anchor, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="{infra:Tr Dimension_Support}" Width="145"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding DataContext.Supports, RelativeSource={RelativeSource AncestorType=Window}}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Support, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTextColumn Header="{infra:Tr Dimension_Directions}" Binding="{Binding Directions, UpdateSourceTrigger=PropertyChanged}" Width="95"/>
+                        <DataGridTemplateColumn Header="{infra:Tr Dimension_Type}" Width="210"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding DataContext.DimensionTypes, RelativeSource={RelativeSource AncestorType=Window}}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding DimensionTypeName, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                        <DataGridTextColumn Header="{infra:Tr Dimension_Priority}" Binding="{Binding Priority}" Width="100"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+                <GroupBox Grid.Row="1" Header="{infra:Tr Dimension_SelectedRule}" Margin="0,12,0,0" IsEnabled="{Binding DataContext.HasSelectedRule, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <StackPanel DataContext="{Binding DataContext.SelectedRule, RelativeSource={RelativeSource AncestorType=Window}}">
+                        <Grid Margin="0,3,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,10,0"><TextBlock Text="{infra:Tr Dimension_Minimum}"/><TextBox Text="{Binding MinimumDistanceMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/></StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,10,0"><TextBlock Text="{infra:Tr Dimension_Radius}"/><TextBox Text="{Binding SearchRadiusMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/></StackPanel>
+                            <StackPanel Grid.Column="2"><TextBlock Text="{infra:Tr Dimension_Filter}"/><TextBox Text="{Binding ElementFilter, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/></StackPanel>
+                        </Grid>
+                        <TextBlock Text="{infra:Tr Dimension_DefaultHint}" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,8"/>
+                        <Grid Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><StackPanel Margin="0,0,10,0"><TextBlock Text="{infra:Tr Dimension_Parameter}"/><TextBox Text="{Binding ParameterName, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/></StackPanel><StackPanel Grid.Column="1"><TextBlock Text="{infra:Tr Dimension_ParameterValue}"/><TextBox Text="{Binding ParameterValue, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/></StackPanel></Grid>
+                        <WrapPanel><CheckBox Content="{infra:Tr Dimension_Insulation}" IsChecked="{Binding IncludeInsulation}" Margin="0,0,16,0"/><CheckBox Content="{infra:Tr Dimension_CombineParallel}" IsChecked="{Binding CombineParallel}"/></WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+            </Grid>
+        </DataTemplate>
+    </infra:NPluginWindow.Resources>
+    <Grid Margin="15">
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TabControl Style="{StaticResource DocumentationTabs}" SelectedIndex="{Binding ActiveTab}" IsEnabled="{Binding Busy, Converter={StaticResource InverseBool}}">
+            <TabControl.ItemContainerStyle><Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}"><Setter Property="Padding" Value="5,6"/><Setter Property="HeaderTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center"/></DataTemplate></Setter.Value></Setter></Style></TabControl.ItemContainerStyle>
+            <TabItem Header="{infra:Tr Dimension_TabGeneral}">
+                <StackPanel Margin="12">
+                    <TextBlock Text="{infra:Tr Dimension_Sources}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <DataGrid ItemsSource="{Binding Sources}" AutoGenerateColumns="False" CanUserAddRows="False" MinHeight="120" MaxHeight="250">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="55"/>
+                            <DataGridTextColumn Header="{infra:Tr Dimension_SourceName}" Binding="{Binding Name}" IsReadOnly="True" Width="420"/>
+                            <DataGridTemplateColumn Header="{infra:Tr Dimension_SourceType}" Width="230"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemsSource="{Binding DataContext.SourceKinds, RelativeSource={RelativeSource AncestorType=Window}}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Kind, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                            <DataGridTextColumn Header="{infra:Tr Dimension_Priority}" Binding="{Binding Priority, UpdateSourceTrigger=PropertyChanged}" Width="120"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Text="{infra:Tr PlanTag_ProcessingMode}" Margin="0,12,0,4"/>
+                    <ComboBox ItemsSource="{Binding RunModes}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Settings.Mode}" Width="300" HorizontalAlignment="Left"/>
+                    <TextBlock Text="{infra:Tr Dimension_WallAnchor}" Margin="0,12,0,4"/>
+                    <ComboBox ItemsSource="{Binding WallAnchors}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Settings.WallAnchor}" Width="300" HorizontalAlignment="Left"/>
+                    <CheckBox Content="{infra:Tr Dimension_ColumnCenter}" IsChecked="{Binding Settings.ColumnCenter}" Margin="0,10,0,0"/><WrapPanel Margin="0,16,0,0"><Button Content="{infra:Tr PlanTag_SavePreset}" Command="{Binding SavePresetCommand}" Margin="0,0,8,0"/><Button Content="{infra:Tr PlanTag_LoadPreset}" Command="{Binding LoadPresetCommand}"/></WrapPanel>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="{infra:Tr Dimension_TabMep}">
+                <ContentControl Content="{Binding MepRules}" ContentTemplate="{StaticResource CategoryRules}"/>
+            </TabItem>
+            <TabItem Header="{infra:Tr Dimension_TabEquipment}">
+                <ContentControl Content="{Binding EquipmentRules}" ContentTemplate="{StaticResource CategoryRules}"/>
+            </TabItem>
+            <TabItem Header="{infra:Tr Dimension_TabGrids}">
+                <StackPanel Margin="12"><CheckBox Content="{infra:Tr Dimension_GridChains}" IsChecked="{Binding Settings.IncludeGridDimensions}"/><CheckBox Content="{infra:Tr Dimension_GridOverall}" IsChecked="{Binding Settings.GridOverallDimension}" Margin="0,10,0,0"/></StackPanel>
+            </TabItem>
+            <TabItem Header="{infra:Tr Dimension_TabPlacement}">
+                <StackPanel Margin="12" Width="310" HorizontalAlignment="Left">
+                    <CheckBox Content="{infra:Tr Dimension_UseMinimum}" IsChecked="{Binding Settings.EnableMinimumDistance}" Margin="0,0,0,8"/>
+                    <TextBlock Text="{infra:Tr Dimension_Minimum}"/><TextBox Text="{Binding Settings.MinimumDistanceMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
+                    <TextBlock Text="{infra:Tr Dimension_Radius}"/><TextBox Text="{Binding Settings.SearchRadiusMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
+                    <TextBlock Text="{infra:Tr Dimension_PaperOffset}"/><TextBox Text="{Binding Settings.PaperOffsetMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
+                    <TextBlock Text="{infra:Tr Dimension_AngleTolerance}"/><TextBox Text="{Binding Settings.AngularToleranceDegrees, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
+                    <TextBlock Text="{infra:Tr Dimension_LinearTolerance}"/><TextBox Text="{Binding Settings.LinearToleranceMm, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,0,10"/>
+                </StackPanel>
+            </TabItem>
+            <TabItem Header="{infra:Tr Dimension_TabBatch}">
+                <DockPanel Margin="12"><StackPanel DockPanel.Dock="Top"><CheckBox Content="{infra:Tr TagSolver_ActiveView}" IsChecked="{Binding ActiveView}"/><WrapPanel Margin="0,8,0,8"><Button Content="{infra:Tr Common_SelectAll}" Command="{Binding SelectAllViewsCommand}" Margin="0,0,6,0"/><Button Content="{infra:Tr Common_SelectNone}" Command="{Binding SelectNoViewsCommand}"/><Button Content="{infra:Tr Common_RefreshList}" Command="{Binding LoadCommand}" Margin="6,0,0,0"/></WrapPanel></StackPanel><ListBox ItemsSource="{Binding Views}" IsEnabled="{Binding ActiveView, Converter={StaticResource InverseBool}}"><ListBox.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}"/></DataTemplate></ListBox.ItemTemplate></ListBox></DockPanel>
+            </TabItem>
+            <TabItem Header="{infra:Tr Dimension_TabResults}"><DockPanel Margin="12"><WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button Content="{infra:Tr Dimension_SaveReport}" Command="{Binding ExportReportCommand}" Margin="0,0,8,0"/><Button Content="{infra:Tr Dimension_ShowElement}" Command="{Binding NavigateCommand}"/></WrapPanel><ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" ScrollViewer.HorizontalScrollBarVisibility="Auto"/></DockPanel></TabItem>
+        </TabControl>
+        <TextBlock Grid.Row="1" Text="{Binding Status}" Margin="0,10,0,10" TextWrapping="Wrap"/>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="{infra:Tr Common_Cancel}" Command="{Binding CancelCommand}" Margin="0,0,8,0"/><Button Content="{infra:Tr Dimension_Analyze}" Command="{Binding AnalyzeCommand}" Margin="0,0,8,0"/><Button Content="{infra:Tr Dimension_Create}" Command="{Binding CreateCommand}" IsDefault="True"/></StackPanel>
+    </Grid>
+</infra:NPluginWindow>

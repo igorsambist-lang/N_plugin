@@ -83,6 +83,8 @@ public static class RibbonBuilder
             "NPlugin.Commands.TagOnViewCommand", "tag");
         AddButton(tagging, "npl_plantag", "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip",
             "NPlugin.Commands.PlanTaggingCommand", "model");
+        AddButton(tagging, "npl_smartdimension", "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip",
+            "NPlugin.Commands.SmartDimensionCommand", "calc");
 
         var worksets = CreatePanel(app, PluginSection.Model, "Ribbon_PanelWorksets");
         AddButton(worksets, "npl_worksets", "Ribbon_Worksets", "Ribbon_WorksetsTip",
