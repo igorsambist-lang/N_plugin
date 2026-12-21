@@ -23,22 +23,21 @@ public sealed class SmartDimensionService
     {
         _runner = runner;
         _vm = vm;
-        vm.LoadRequested += () => _runner.Run(Load);
-        vm.RunRequested += analyze => _runner.Run(ui => Execute(ui, analyze));
+        vm.LoadRequested += () => _runner.Run(ui => Load(ui.ActiveUIDocument?.Document));
+        vm.RunRequested += analyze => _runner.Run(ui => Execute(ui.ActiveUIDocument?.Document, analyze));
         vm.NavigateRequested += id => _runner.Run(ui => Navigate(ui, id));
     }
 
     private static bool Supported(View view) => view is ViewPlan && !view.IsTemplate &&
         (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.CeilingPlan || view.ViewType == ViewType.EngineeringPlan);
 
-    private void Load(UIApplication ui)
+    private void Load(Document doc)
     {
-        var doc = ui.ActiveUIDocument?.Document;
         if (doc == null) { _vm.Status = Loc.Get("Status_NoDocument"); return; }
         _document = doc;
         _vm.Views.Clear(); _vm.Sources.Clear(); _vm.DimensionTypes.Clear();
         foreach (var view in new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(Supported).OrderBy(v => v.Name))
-            _vm.Views.Add(new TagViewRow { Id = Ids.GetValue(view.Id), Name = view.Name, IsSelected = view.Id == doc.ActiveView.Id });
+            _vm.Views.Add(new TagViewRow { Id = Ids.GetValue(view.Id), Name = view.Name, IsSelected = view.Id == doc.ActiveView?.Id });
         foreach (var type in new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear).OrderBy(t => t.Name))
             _vm.DimensionTypes.Add(new LocalizedChoice<string>(type.Name, type.Name));
         _vm.DimensionTypes.Insert(0, new LocalizedChoice<string>(string.Empty, Loc.Get("Dimension_DefaultType")));
@@ -57,16 +56,15 @@ public sealed class SmartDimensionService
     private void Navigate(UIApplication ui, long id)
     {
         var document = ui.ActiveUIDocument?.Document;
-        if (!ReferenceEquals(document, _document) || document?.GetElement(Ids.Of(id)) == null) return;
+        if (document == null || !document.Equals(_document) || document.GetElement(Ids.Of(id)) == null) return;
         ui.ActiveUIDocument.Selection.SetElementIds(new[] { Ids.Of(id) });
         ui.ActiveUIDocument.ShowElements(Ids.Of(id));
     }
-    private void Execute(UIApplication ui, bool analysis)
+    private void Execute(Document doc, bool analysis)
     {
         try
         {
-            var doc = ui.ActiveUIDocument?.Document;
-            if (!ReferenceEquals(doc, _document) || doc == null) { _vm.Status = Loc.Get("Common_RefreshList"); return; }
+            if (doc == null || !doc.Equals(_document)) { _vm.Status = Loc.Get("Common_RefreshList"); return; }
             var sources = _vm.Sources.Where(row => row.Selected && (row.Id == 0 || doc.GetElement(Ids.Of(row.Id)) is RevitLinkInstance)).Select(row => new DimensionSource { Link = row.Id == 0 ? null : doc.GetElement(Ids.Of(row.Id)) as RevitLinkInstance, Kind = row.Kind, Priority = row.Priority }).ToList();
             if (sources.Count == 0) { _vm.Status = Loc.Get("Dimension_SelectSource"); return; }
             var views = _vm.ActiveView ? new[] { doc.ActiveView } : _vm.Views.Where(v => v.IsSelected).Select(v => doc.GetElement(Ids.Of(v.Id)) as View).Where(v => v != null).ToArray();

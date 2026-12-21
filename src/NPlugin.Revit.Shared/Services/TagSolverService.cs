@@ -57,8 +57,8 @@ public class TagSolverService
 
     public void Attach()
     {
-        _vm.LoadRequested += () => _runner.Run(Load);
-        _vm.SolveRequested += settings => _runner.Run(ui => Solve(ui, settings));
+        _vm.LoadRequested += () => _runner.Run(ui => Load(ui.ActiveUIDocument?.Document));
+        _vm.SolveRequested += settings => _runner.Run(ui => Solve(ui.ActiveUIDocument?.Document, settings));
     }
 
     private bool SupportsView(View view) => _vm.PlanOnly
@@ -68,7 +68,7 @@ public class TagSolverService
     private List<View> ResolveTargetViews(Document doc)
     {
         if (_vm.UseActiveView)
-            return new List<View> { doc.ActiveView };
+            return doc.ActiveView == null ? new List<View>() : new List<View> { doc.ActiveView };
 
         return _vm.AvailableViews
             .Where(v => v.IsSelected)
@@ -77,9 +77,8 @@ public class TagSolverService
             .ToList();
     }
 
-    private void Load(UIApplication ui)
+    private void Load(Document doc)
     {
-        var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
             _vm.ShowError(Loc.Get("Status_NoDocument"));
@@ -87,7 +86,7 @@ public class TagSolverService
         }
 
         // Для пакетного режима доступны планы и закреплённые ортогональные 3D-виды.
-        var selectedIds = ReferenceEquals(_loadedDocument, doc)
+        var selectedIds = _loadedDocument == null || doc.Equals(_loadedDocument)
             ? new HashSet<long>(_vm.AvailableViews.Where(v => v.IsSelected).Select(v => v.Id))
             : new HashSet<long>();
         _leavesByView.Clear();
@@ -103,7 +102,7 @@ public class TagSolverService
                 Id = Ids.GetValue(v.Id),
                 Name = v.Name,
                 Details = v is ViewPlan plan ? string.Join(" · ", new[] { v.ViewType.ToString(), plan.GenLevel?.Name, v.Discipline.ToString(), (v.LookupParameter("Sub-Discipline") ?? v.LookupParameter("Поддисциплина"))?.AsString(), doc.GetElement(v.ViewTemplateId)?.Name }.Where(text => !string.IsNullOrWhiteSpace(text))) : v.ViewType.ToString(),
-                IsSelected = selectedIds.Count > 0 ? selectedIds.Contains(Ids.GetValue(v.Id)) : Ids.GetValue(v.Id) == Ids.GetValue(doc.ActiveView.Id)
+                IsSelected = selectedIds.Count > 0 ? selectedIds.Contains(Ids.GetValue(v.Id)) : Ids.GetValue(v.Id) == Ids.GetValue(doc.ActiveView?.Id ?? ElementId.InvalidElementId)
             });
         }
 
@@ -165,15 +164,14 @@ public class TagSolverService
             .Concat(roots.Where(g => g.HasChildren).SelectMany(g => g.Children))
             .ToList();
 
-    private void Solve(UIApplication ui, TagSolverSettings settings)
+    private void Solve(Document doc, TagSolverSettings settings)
     {
-        var doc = ui.ActiveUIDocument?.Document;
         if (doc == null)
         {
             _vm.ShowError(Loc.Get("Status_NoDocument"));
             return;
         }
-        if (!ReferenceEquals(_loadedDocument, doc) || _leavesByView.Count == 0 ||
+        if (!doc.Equals(_loadedDocument) || _leavesByView.Count == 0 ||
             !new HashSet<long>(ResolveTargetViews(doc).Select(v => Ids.GetValue(v.Id))).SetEquals(_leavesByView.Keys))
         {
             _vm.ShowError(Loc.Get("Tag_EmptyCategoriesHint"));
