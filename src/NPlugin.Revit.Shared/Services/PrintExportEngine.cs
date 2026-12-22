@@ -379,6 +379,16 @@ public static class PrintExportEngine
         var options = !string.IsNullOrWhiteSpace(setup)
             ? DGNExportOptions.GetPredefinedOptions(doc, setup)
             : new DGNExportOptions();
+        if (string.IsNullOrWhiteSpace(options.SeedName))
+        {
+            var assemblyDirectory = Path.GetDirectoryName(typeof(Document).Assembly.Location);
+            var unitName = doc.DisplayUnitSystem == DisplayUnit.METRIC ? "Metric" : "Imperial";
+            var format = options.FileVersion.ToString().IndexOf("V7", StringComparison.OrdinalIgnoreCase) >= 0 ? "V7" : "V8";
+            var seed = Path.Combine(assemblyDirectory, "ACADInterop", format + "-" + unitName + "-Seed2D.dgn");
+            if (!File.Exists(seed)) throw new FileNotFoundException("Выберите настройку DGN с существующим файлом шаблона.", seed);
+            options.SeedName = seed;
+        }
+
         if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), new List<ElementId> { sheet.Id }, options))
             throw new IOException("Revit отклонил экспорт.");
     }

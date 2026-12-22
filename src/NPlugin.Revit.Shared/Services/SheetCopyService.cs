@@ -130,6 +130,7 @@ public class SheetCopyService
         CopySheetParameters(source, sheet, errors);
         sheet.Name = Transform(source.Name, settings.NameFind, settings.NameReplacement, index, " - копия {n}");
         sheet.SheetNumber = number;
+        doc.Regenerate();
 
         foreach (var viewportId in source.GetAllViewports())
         {
@@ -161,6 +162,7 @@ public class SheetCopyService
                 viewId = copy.Id;
             }
 
+            doc.Regenerate();
             if (!Viewport.CanAddViewToSheet(doc, sheet.Id, viewId))
                 throw new InvalidOperationException($"Вид «{view.Name}» уже размещён на другом листе и не может быть добавлен повторно.");
 

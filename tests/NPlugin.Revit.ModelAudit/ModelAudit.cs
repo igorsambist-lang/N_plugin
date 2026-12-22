@@ -197,9 +197,14 @@ public sealed class ModelAudit : IExternalApplication
             var ownership = typeof(NPlugin.Services.Aerodynamics.AeroUtils).Assembly.GetType("NPlugin.Services.Aerodynamics.AeroAnnotationOwnership");
             Invoke(ownership, "Mark", null, aero);
             if (!(bool)Invoke(ownership, "IsOwned", null, aero) || (bool)Invoke(ownership, "IsOwned", null, manual)) throw new InvalidOperationException("Aero ownership classification failed.");
+            if (!(bool)Invoke(typeof(TableImportService), "IsOwnedElement", null, table)) throw new InvalidOperationException("Table tag not attached.");
+            if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Ownership setup was not committed.");
+            using var cleanup = new Transaction(doc, "Audit table cleanup"); cleanup.Start();
             Invoke(typeof(TableImportService), "ClearView", null, doc, view);
+            doc.Regenerate();
+            Log($"OWNERSHIP table={doc.GetElement(tableId) != null} manual={doc.GetElement(manualId) != null} aero={doc.GetElement(aeroId) != null}");
             if (doc.GetElement(tableId) != null || doc.GetElement(manualId) == null || doc.GetElement(aeroId) == null) throw new InvalidOperationException("Table cleanup affected manual or aerodynamic text.");
-            tx.RollBack();
+            cleanup.RollBack();
             Log("OWNERSHIP table-only cleanup and aerodynamic ownership passed");
         }
         finally { group.RollBack(); }
