@@ -37,6 +37,8 @@ public sealed class ModelAudit : IExternalApplication
             if (BasicFileInfo.Extract(path).IsWorkshared) options.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
             doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
             Log("MODEL " + doc.Title);
+            var extraOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EXTRA_ONLY") == "1";
+            if (extraOnly) { Check("SHEET COPY", () => CheckSheetCopy(doc)); Check("OWNERSHIP", () => CheckOwnership(doc)); Check("SCHEDULE", () => CheckSchedule(doc)); Check("MEP", () => CheckMepConnections(doc)); Log("DONE"); return; }
             var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
             if (printOnly) { Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
@@ -145,6 +147,85 @@ public sealed class ModelAudit : IExternalApplication
         if (v != null) Log($"NAVIS created={v.Name} visibleLinks={new FilteredElementCollector(doc, v.Id).OfClass(typeof(RevitLinkInstance)).GetElementCount()}");
         else Log("NAVIS failed " + vm.Status);
     }
+    private static void CheckSheetCopy(Document doc)
+    {
+        var source = new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>().FirstOrDefault(sheet => !sheet.IsPlaceholder && sheet.GetAllViewports().Count > 0);
+        if (source == null) { Log("SHEET COPY SKIP no populated sheet"); return; }
+        using var group = new TransactionGroup(doc, "Audit sheet copy"); group.Start();
+        try
+        {
+            var number = "AUDIT-" + Guid.NewGuid().ToString("N").Substring(0, 6);
+            var warnings = new List<string>(); ElementId id;
+            using (var tx = new Transaction(doc, "Audit sheet copy"))
+            {
+                tx.Start();
+                id = (ElementId)Invoke(typeof(SheetCopyService), "CopySheet", null, doc, source, 1, number, new SheetCopySettings(), ViewUtils.GetViewNames(doc), warnings);
+                if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Sheet copy was rolled back.");
+            }
+            var copy = doc.GetElement(id) as ViewSheet;
+            if (copy == null || copy.SheetNumber != number) throw new InvalidOperationException("Copied sheet missing or wrong number.");
+            Log($"SHEET COPY created=True sourceViews={source.GetAllViewports().Count} copiedViews={copy.GetAllViewports().Count} warnings={warnings.Count}");
+        }
+        finally { group.RollBack(); }
+    }
+
+    private static void CheckOwnership(Document doc)
+    {
+        using var group = new TransactionGroup(doc, "Audit annotation ownership"); group.Start();
+        try
+        {
+            using var tx = new Transaction(doc, "Audit ownership"); tx.Start();
+            var family = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().First(t => t.ViewFamily == ViewFamily.Drafting);
+            var view = ViewDrafting.Create(doc, family.Id);
+            var type = new FilteredElementCollector(doc).OfClass(typeof(TextNoteType)).Cast<TextNoteType>().First();
+            var manual = TextNote.Create(doc, view.Id, XYZ.Zero, "Manual note", type.Id);
+            var table = TextNote.Create(doc, view.Id, new XYZ(1, 0, 0), "Imported table", type.Id);
+            var aero = TextNote.Create(doc, view.Id, new XYZ(2, 0, 0), "Calculation note", type.Id);
+            var manualId = manual.Id; var tableId = table.Id; var aeroId = aero.Id;
+            Invoke(typeof(TableImportService), "TagOwnedElement", null, table);
+            var ownership = typeof(NPlugin.Services.Aerodynamics.AeroUtils).Assembly.GetType("NPlugin.Services.Aerodynamics.AeroAnnotationOwnership");
+            Invoke(ownership, "Mark", null, aero);
+            if (!(bool)Invoke(ownership, "IsOwned", null, aero) || (bool)Invoke(ownership, "IsOwned", null, manual)) throw new InvalidOperationException("Aero ownership classification failed.");
+            Invoke(typeof(TableImportService), "ClearView", null, doc, view);
+            if (doc.GetElement(tableId) != null || doc.GetElement(manualId) == null || doc.GetElement(aeroId) == null) throw new InvalidOperationException("Table cleanup affected manual or aerodynamic text.");
+            tx.RollBack();
+            Log("OWNERSHIP table-only cleanup and aerodynamic ownership passed");
+        }
+        finally { group.RollBack(); }
+    }
+
+    private static void CheckSchedule(Document doc)
+    {
+        var schedule = new FilteredElementCollector(doc).OfClass(typeof(ViewSchedule)).Cast<ViewSchedule>().FirstOrDefault(view => !view.IsTemplate && !view.IsTitleblockRevisionSchedule);
+        if (schedule == null) { Log("SCHEDULE SKIP no schedule"); return; }
+        var workbookType = typeof(ScheduleExportService).Assembly.GetReferencedAssemblies().Where(a => a.Name == "ClosedXML").Select(Assembly.Load).Single().GetType("ClosedXML.Excel.XLWorkbook");
+        using var workbook = (IDisposable)Activator.CreateInstance(workbookType);
+        var path = Path.Combine(Output, "audit-schedule.xlsx");
+        Invoke(typeof(ScheduleExportService), "WriteSchedule", null, workbook, schedule, "Audit");
+        workbookType.GetMethod("SaveAs", new[] { typeof(string) }).Invoke(workbook, new object[] { path });
+        if (!File.Exists(path) || new FileInfo(path).Length == 0) throw new InvalidOperationException("Schedule file missing.");
+        Log($"SCHEDULE exported={schedule.Name} bytes={new FileInfo(path).Length}");
+    }
+
+    private static void CheckMepConnections(Document doc)
+    {
+        var curve = new FilteredElementCollector(doc).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().FirstOrDefault(element => MepGeometry.GetConnectors(element).Any(connector => connector.ConnectorType != ConnectorType.Logical && connector.IsConnected && connector.AllRefs.Cast<Connector>().Any(other => other.Owner != null && other.Owner.Id != element.Id && other.ConnectorType != ConnectorType.Logical && (other.Owner is MEPCurve || other.Owner is FamilyInstance))));
+        if (curve == null) { Log("MEP SKIP no physical connection"); return; }
+        var snapshot = Invoke(typeof(MepEditService), "CaptureConnections", null, new Element[] { curve });
+        Invoke(typeof(MepEditService), "VerifyConnections", null, doc, snapshot);
+        var first = MepGeometry.GetConnectors(curve).First(connector => connector.ConnectorType != ConnectorType.Logical && connector.IsConnected && connector.AllRefs.Cast<Connector>().Any(other => other.Owner != null && other.Owner.Id != curve.Id && other.ConnectorType != ConnectorType.Logical && (other.Owner is MEPCurve || other.Owner is FamilyInstance)));
+        var second = first.AllRefs.Cast<Connector>().First(other => other.Owner != null && other.Owner.Id != curve.Id && other.ConnectorType != ConnectorType.Logical && (other.Owner is MEPCurve || other.Owner is FamilyInstance));
+        using var tx = new Transaction(doc, "Test rejected broken connection"); tx.Start();
+        try
+        {
+            first.DisconnectFrom(second); doc.Regenerate();
+            try { Invoke(typeof(MepEditService), "VerifyConnections", null, doc, snapshot); }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { Log("MEP broken connection detected; rollback"); return; }
+            throw new InvalidOperationException("MEP verification accepted a disconnected element.");
+        }
+        finally { tx.RollBack(); }
+    }
+
     private static void CheckParametrization(Document doc)
     {
         var pipe = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.Pipe)).Cast<Autodesk.Revit.DB.Plumbing.Pipe>()
