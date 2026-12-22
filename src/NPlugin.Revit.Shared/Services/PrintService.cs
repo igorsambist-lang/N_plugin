@@ -56,7 +56,7 @@ public class PrintService
             return;
         }
 
-        if (!doc.Equals(_loadedDocument)) vm.Sheets.Clear();
+        if (!doc.Equals(_loadedDocument)) vm.ClearSheets();
         _loadedDocument = doc;
         LoadSheets(doc, vm);
         LoadEnvironment(doc, vm);
@@ -313,6 +313,8 @@ public class PrintService
         var done = 0;
 
         vm.Busy = true;
+        vm.ReportProgress(0, total, Loc.Get("Print_Processing"));
+        Pump();
         vm.Report.Clear();
         try
         {
@@ -327,6 +329,7 @@ public class PrintService
 
                     var common = PrintExportEngine.BuildCommonValues(doc);
                     var dir = TargetDir(settings.OutputDir, settings.SubfolderTemplate, common, null);
+                    if (settings.GroupByFormat) dir = Path.Combine(dir, format);
                     Directory.CreateDirectory(dir);
                     var name = PrintExportEngine.RenderName(settings.FileTemplate, common, null);
                     var path = PrintExportEngine.ExportCombined(doc, viewSet, format, settings,
@@ -342,7 +345,7 @@ public class PrintService
                 finally
                 {
                     done++;
-                    vm.ReportProgress(done, total, Loc.Format("Print_CombinedFileDone", format));
+                    vm.ReportProgress(done, total, Loc.Format("Print_CombinedFileDone", format)); Pump();
                 }
             }
 
@@ -359,8 +362,10 @@ public class PrintService
                 {
                     try
                     {
+                        var formatDir = settings.GroupByFormat ? Path.Combine(dir, format) : dir;
+                        Directory.CreateDirectory(formatDir);
                         var path = PrintExportEngine.ExportSheet(doc, sheet, format, settings,
-                            Path.Combine(dir, name));
+                            Path.Combine(formatDir, name));
                         vm.AddReportRow(label, format, Loc.Get("Common_Ok"), path);
                     }
                     catch (Exception ex)
@@ -371,7 +376,7 @@ public class PrintService
                     finally
                     {
                         done++;
-                        vm.ReportProgress(done, total, Loc.Format("Print_FormatSheetDone", label, format));
+                        vm.ReportProgress(done, total, Loc.Format("Print_FormatSheetDone", label, format)); Pump();
                     }
                 }
 
@@ -391,7 +396,7 @@ public class PrintService
                     finally
                     {
                         done++;
-                        vm.ReportProgress(done, total, Loc.Format("Print_PrintSheetDone", label));
+                        vm.ReportProgress(done, total, Loc.Format("Print_PrintSheetDone", label)); Pump();
                     }
                 }
             }
@@ -406,6 +411,13 @@ public class PrintService
         {
             vm.Busy = false;
         }
+    }
+
+    private static void Pump()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
     }
 
     private static string TargetDir(string outputDir, string subfolderTemplate,

@@ -1462,5 +1462,10 @@
   "Account_ApiUrlHint": "По умолчанию используется {0}. Для тестового стенда или собственного сервера укажите HTTPS-адрес (HTTP разрешён только для localhost). Изменение применяется к новым входам.",
   "Account_ApiUrlInvalid": "Некорректный адрес сервера. Укажите HTTPS-URL (например, https://nbim.pro) или http://localhost для разработки.",
   "Account_ApiUrlSaved": "Адрес сервера сохранён в настройках менеджера.",
-  "Account_ApiUrlReset": "По умолчанию"
+  "Account_ApiUrlReset": "По умолчанию",
+    "Common_SelectValue":"Выберите значение…", "Print_AllSheets":"Все листы", "Print_GroupByFormat":"Папки по форматам (PDF, DWG и т. д.)", "Print_Processing":"Подготовка печати…", "Navis_HideLinks":"Скрыть связанные модели", "Navis_ManageTemplates":"Настроить шаблон вида",
+    "Dimension_PreparingSupports":"Сбор опор", "Dimension_PreparingPlacement":"Подготовка раскладки", "Dimension_PreparingChains":"Создание цепочек", "Dimension_CandidateLimit":"Лимит попыток размещения; проверьте опоры и повторите добавление",
+    "Tag_NoLoadedFamily":"семейство марки не загружено",
+    "Dimension_FindingPosition":"Поиск позиции размера",
+    "Dimension_BatchProgress":"Обработка блока {0} из {1}"
 }

@@ -1462,5 +1462,10 @@
   "Account_ApiUrlSaved": "URL du serveur enregistrée dans les paramètres du gestionnaire.",
   "Account_ApiUrlReset": "Réinitialiser",
     "Navis_SaveTemplate": "Save template",
-    "Navis_TemplateSaved": "Template saved: {0}"
+    "Navis_TemplateSaved": "Template saved: {0}",
+    "Common_SelectValue":"Select a value…", "Print_AllSheets":"All sheets", "Print_GroupByFormat":"Folders by format (PDF, DWG, etc.)", "Print_Processing":"Preparing print…", "Navis_HideLinks":"Hide linked models", "Navis_ManageTemplates":"Manage view templates",
+    "Dimension_PreparingSupports":"Collecting supports", "Dimension_PreparingPlacement":"Preparing layout", "Dimension_PreparingChains":"Creating chains", "Dimension_CandidateLimit":"Placement attempt limit; check supports and retry adding",
+    "Tag_NoLoadedFamily":"tag family not loaded",
+    "Dimension_FindingPosition":"Finding dimension position",
+    "Dimension_BatchProgress":"Processing batch {0} of {1}"
 }

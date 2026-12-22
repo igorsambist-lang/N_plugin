@@ -76,6 +76,7 @@ public class BatchPrintSettings
 {
     public string OutputDir { get; set; }
     public string SubfolderTemplate { get; set; } = "";
+    public bool GroupByFormat { get; set; }
     public string FileTemplate { get; set; } = "{Номер}-{Имя}";
     public bool OpenAfter { get; set; } = true;
 
@@ -403,11 +404,14 @@ public class BatchPrintViewModel : ViewModelBase
         set => SetProperty(ref _filterValue, value);
     }
 
+    private readonly List<SheetRow> _allSheets = new List<SheetRow>();
+    private bool _groupByFormat;
+    public bool GroupByFormat { get => _groupByFormat; set => SetProperty(ref _groupByFormat, value); }
     private string _selectedSheetSet;
     public string SelectedSheetSet
     {
         get => _selectedSheetSet;
-        set => SetProperty(ref _selectedSheetSet, value);
+        set { if (SetProperty(ref _selectedSheetSet, value)) ApplySheetSet(); }
     }
 
     public event Action RefreshRequested;
@@ -419,6 +423,7 @@ public class BatchPrintViewModel : ViewModelBase
     public RelayCommand SelectInvertCommand { get; }
     public RelayCommand SelectByFilterCommand { get; }
     public RelayCommand ApplySheetSetCommand { get; }
+    public RelayCommand ClearSheetSetCommand { get; }
     public RelayCommand StartCommand { get; }
 
     public BatchPrintViewModel()
@@ -428,6 +433,7 @@ public class BatchPrintViewModel : ViewModelBase
         SelectNoneCommand = new RelayCommand(_ => SetAll(false));
         SelectInvertCommand = new RelayCommand(_ => Invert());
         SelectByFilterCommand = new RelayCommand(_ => SelectByFilter(), _ => !string.IsNullOrWhiteSpace(FilterParameter));
+        ClearSheetSetCommand = new RelayCommand(_ => SelectedSheetSet = null, _ => !Busy && SelectedSheetSet != null);
         ApplySheetSetCommand = new RelayCommand(_ => ApplySheetSet(), _ => !string.IsNullOrWhiteSpace(SelectedSheetSet));
         StartCommand = new RelayCommand(_ => Start(), _ => CanStart());
         LoadSettings();
@@ -446,6 +452,7 @@ public class BatchPrintViewModel : ViewModelBase
     {
         var settings = CaptureSettings();
         SaveSettings(settings);
+        Progress = 0;
         Report.Clear();
         StartRequested?.Invoke(settings);
     }
@@ -488,21 +495,12 @@ public class BatchPrintViewModel : ViewModelBase
 
     private void ApplySheetSet()
     {
-        if (SelectedSheetSet == null)
-            return;
-
-        lock (_paramValuesGate)
-        {
-            foreach (var row in Sheets)
-            {
-                var key = "$set$" + SelectedSheetSet + "|" + row.Id;
-                row.Checked = _paramValues.ContainsKey(key);
-            }
-        }
-
-        Status = Loc.Format("Print_SheetSetApplied", SelectedSheetSet);
+        Sheets.Clear();
+        foreach (var row in _allSheets)
+            if (string.IsNullOrEmpty(SelectedSheetSet) || _paramValues.ContainsKey("$set$" + SelectedSheetSet + "|" + row.Id))
+                Sheets.Add(row);
+        Status = Loc.Format("Print_SheetsCountHint", Sheets.Count);
     }
-
     private readonly object _paramValuesGate = new object();
     private readonly Dictionary<string, string> _paramValues = new Dictionary<string, string>();
 
@@ -519,16 +517,23 @@ public class BatchPrintViewModel : ViewModelBase
 
     public void SetSheets(IEnumerable<SheetRow> sheets)
     {
-        var previous = Sheets.ToDictionary(sheet => sheet.Id, sheet => sheet.Checked);
-        Sheets.Clear();
-        foreach (var sheet in sheets)
+        var previous = _allSheets.ToDictionary(sheet => sheet.Id, sheet => sheet.Checked);
+        var incoming = sheets.ToList();
+        _allSheets.Clear();
+        foreach (var sheet in incoming)
         {
             if (previous.TryGetValue(sheet.Id, out var selected)) sheet.Checked = selected;
-            Sheets.Add(sheet);
+            _allSheets.Add(sheet);
         }
-        Status = Loc.Format("Print_SheetsCountHint", Sheets.Count);
+        ApplySheetSet();
     }
 
+    public void ClearSheets()
+    {
+        _allSheets.Clear();
+        Sheets.Clear();
+        SelectedSheetSet = null;
+    }
     public void ReportProgress(int done, int total, string status)
     {
         Progress = total > 0 ? done * 100 / total : 0;
@@ -546,6 +551,7 @@ public class BatchPrintViewModel : ViewModelBase
         {
             OutputDir = OutputDir,
             SubfolderTemplate = SubfolderTemplate,
+            GroupByFormat = GroupByFormat,
             FileTemplate = FileTemplate,
             OpenAfter = OpenAfter,
             Formats = Formats.Where(f => f.Selected).Select(f => f.Name).ToList(),
@@ -582,6 +588,7 @@ public class BatchPrintViewModel : ViewModelBase
     {
         OutputDir = s.OutputDir;
         SubfolderTemplate = s.SubfolderTemplate;
+        GroupByFormat = s.GroupByFormat;
         FileTemplate = s.FileTemplate;
         OpenAfter = s.OpenAfter;
         Combine = s.Combine;
