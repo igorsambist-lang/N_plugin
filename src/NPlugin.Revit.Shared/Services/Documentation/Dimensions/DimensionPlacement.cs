@@ -47,7 +47,6 @@ internal sealed class DimensionPlacement
     private void InvalidateReservedIndexes() { _reservedPrimaryIndex = _reservedCompleteIndex = _reservedWitnessIndex = _reservedTextIndex = null; }
     private IEnumerable<DimensionFootprint> ReservedDimensions => _dimensions.Where(pair => pair.Key != IgnoredDimension).Select(pair => pair.Value).Concat(_analysisDimensions);
     private IEnumerable<OutlineUV> Primary(DimensionFootprint footprint) => _dense ? footprint.Primary : footprint.Primary.Concat(footprint.Leaders);
-    private IEnumerable<OutlineUV> Obstacles => _obstacles.Concat(ReservedDimensions.SelectMany(Primary));
     private IEnumerable<OutlineUV> ReservedWitnesses => ReservedDimensions.SelectMany(footprint => footprint.Extensions);
     private IEnumerable<OutlineUV> ReservedText => _annotationText.Concat(ReservedDimensions.SelectMany(footprint => footprint.Text));
 
@@ -208,20 +207,17 @@ internal sealed class DimensionPlacement
         try
         {
             var own = DimensionBoxes(dimension);
-            var obstacles = Obstacles.ToList();
-            var witnessObstacles = _dense ? ReservedWitnesses.Concat(own.Witnesses).ToList() : new List<OutlineUV>();
-            var textObstacles = ReservedText.ToList();
             if (dimension.Segments.Size > 0)
             {
                 foreach (DimensionSegment segment in dimension.Segments)
-                    if (!Arrange(segment.Origin, segment.Value ?? 0, segment.TextPosition, segment.ValueString, segment.IsTextPositionAdjustable(), position => segment.TextPosition = position, position => segment.LeaderEndPosition = position, own, obstacles, witnessObstacles, textObstacles)) return false;
+                    if (!Arrange(segment.Origin, segment.Value ?? 0, segment.TextPosition, segment.ValueString, segment.IsTextPositionAdjustable(), position => segment.TextPosition = position, position => segment.LeaderEndPosition = position, own)) return false;
                 return true;
             }
-            return Arrange(dimension.Origin, dimension.Value ?? 0, dimension.TextPosition, dimension.ValueString, dimension.IsTextPositionAdjustable(), position => dimension.TextPosition = position, position => dimension.LeaderEndPosition = position, own, obstacles, witnessObstacles, textObstacles);
+            return Arrange(dimension.Origin, dimension.Value ?? 0, dimension.TextPosition, dimension.ValueString, dimension.IsTextPositionAdjustable(), position => dimension.TextPosition = position, position => dimension.LeaderEndPosition = position, own);
         }
         catch { return false; }
 
-        bool Arrange(XYZ anchor, double distance, XYZ origin, string value, bool adjustable, Action<XYZ> move, Action<XYZ> moveLeader, DimensionFootprint own, List<OutlineUV> obstacles, List<OutlineUV> witnessObstacles, List<OutlineUV> textObstacles)
+        bool Arrange(XYZ anchor, double distance, XYZ origin, string value, bool adjustable, Action<XYZ> move, Action<XYZ> moveLeader, DimensionFootprint own)
         {
             if (origin == null) return false;
             var candidates = new List<XYZ> { origin };
@@ -234,14 +230,14 @@ internal sealed class DimensionPlacement
             {
                 var candidate = item.Position;
                 var text = item.Text;
-                if (!_crop.AcceptsAnnotation(text) || obstacles.Any(box => box.Intersects(text)) || witnessObstacles.Any(box => box.Intersects(text)) || _modelIndex.Intersects(text) || _strictDenseText && _referenceIndex.Intersects(text) || placed.Any(box => box.Intersects(text)) || placedLeaders.Any(box => box.Intersects(text))) continue;
+                if (!_crop.AcceptsAnnotation(text) || _annotationIndex.Intersects(text) || ReservedPrimaryIndex.Intersects(text) || (_dense && (ReservedWitnessIndex.Intersects(text) || own.Witnesses.Any(box => box.Intersects(text)))) || _modelIndex.Intersects(text) || _strictDenseText && _referenceIndex.Intersects(text) || placed.Any(box => box.Intersects(text)) || placedLeaders.Any(box => box.Intersects(text))) continue;
                 // A moved value may gain a native leader. Reject routes through other readable values.
                 if (!candidate.IsAlmostEqualTo(origin))
                 {
                     if (!_dense) { move(candidate); placed.Add(text); return true; }
                     var leaderPoint = anchor == null ? null : anchor + direction * Math.Max(-distance / 2, Math.Min(distance / 2, (candidate - anchor).DotProduct(direction)));
                     var route = leaderPoint == null ? new List<OutlineUV>() : LineBoxes(leaderPoint.ProjectToPlane(_plane), candidate.ProjectToPlane(_plane)).ToList();
-                    if (route.Any(box => textObstacles.Concat(placed).Any(other => other.Intersects(box)))) continue;
+                    if (route.Any(box => ReservedTextIndex.Intersects(box) || placed.Any(other => other.Intersects(box)))) continue;
                     move(candidate);
                     // Revit supports placing the native leader endpoint on its associated segment.
                     if (leaderPoint != null)
