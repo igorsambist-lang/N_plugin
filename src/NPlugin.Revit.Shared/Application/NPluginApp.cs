@@ -13,6 +13,9 @@ public class NPluginApp : IExternalApplication
 
     public Result OnStartup(UIControlledApplication application)
     {
+#if !REVIT2025_OR_GREATER
+        NPlugin.Core.PluginAssemblyResolver.Install(System.IO.Path.GetDirectoryName(typeof(NPluginApp).Assembly.Location));
+#endif
         try
         {
             System.IO.Directory.CreateDirectory(NPlugin.Core.Paths.LogsDir);

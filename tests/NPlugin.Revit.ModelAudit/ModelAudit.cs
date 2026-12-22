@@ -23,7 +23,7 @@ public sealed class ModelAudit : IExternalApplication
 {
     private static string Output => Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_OUTPUT");
     private static void Log(string message) => File.AppendAllText(Path.Combine(Output, "audit.log"), DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine);
-    public Result OnStartup(UIControlledApplication app) { app.Idling += Audit; return Result.Succeeded; }
+    public Result OnStartup(UIControlledApplication app) { PluginAssemblyResolver.Install(Path.GetDirectoryName(typeof(ModelAudit).Assembly.Location)); app.Idling += Audit; return Result.Succeeded; }
     public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
     private static void Audit(object sender, IdlingEventArgs args)
     {
