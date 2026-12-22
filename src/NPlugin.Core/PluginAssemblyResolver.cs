@@ -33,30 +33,47 @@ public static class PluginAssemblyResolver
     private static Assembly Resolve(object sender, ResolveEventArgs args)
     {
         var requested = new AssemblyName(args.Name);
-        if (!Allowed.Contains(requested.Name) || args.RequestingAssembly == null) return null;
-        var requesting = args.RequestingAssembly.GetName();
-        string requesterPath;
-        try { requesterPath = Path.GetDirectoryName(args.RequestingAssembly.Location); }
-        catch (NotSupportedException) { return null; }
+        if (!Allowed.Contains(requested.Name)) return null;
+        var requesting = args.RequestingAssembly?.GetName();
+        string requesterPath = null;
+        if (args.RequestingAssembly != null)
+        {
+            try { requesterPath = Path.GetDirectoryName(args.RequestingAssembly.Location); }
+            catch (NotSupportedException) { return null; }
+        }
+        else if (!requested.Name.StartsWith("System.", StringComparison.OrdinalIgnoreCase) && requested.Name != "Microsoft.Bcl.AsyncInterfaces")
+            return null;
         lock (Gate)
         {
             foreach (var directory in Directories)
             {
-                if (!string.Equals(requesterPath, directory, StringComparison.OrdinalIgnoreCase))
+                if (requesting != null && !string.Equals(requesterPath, directory, StringComparison.OrdinalIgnoreCase))
                 {
                     if (!Allowed.Contains(requesting.Name)) continue;
                     var requestingFile = Path.Combine(directory, requesting.Name + ".dll");
-                    if (!File.Exists(requestingFile) || !SameIdentity(requesting, AssemblyName.GetAssemblyName(requestingFile))) continue;
+                    if (!File.Exists(requestingFile) || !CompatibleIdentity(requesting, AssemblyName.GetAssemblyName(requestingFile))) continue;
                 }
                 var candidate = Path.Combine(directory, requested.Name + ".dll");
                 if (!File.Exists(candidate)) continue;
                 var actual = AssemblyName.GetAssemblyName(candidate);
-                if (!SameIdentity(requested, actual)) continue;
+                if (!CompatibleIdentity(requested, actual)) continue;
                 try { return Assembly.LoadFrom(candidate); }
                 catch (Exception ex) { Log.Warn("Не удалось загрузить зависимость " + requested.Name + ": " + ex.Message); }
             }
         }
         return null;
+    }
+
+    private static bool CompatibleIdentity(AssemblyName requested, AssemblyName actual)
+    {
+        if (SameIdentity(requested, actual)) return true;
+        return requested.Name.StartsWith("System.", StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(requested.Name, actual.Name, StringComparison.OrdinalIgnoreCase) &&
+               requested.Version != null && actual.Version != null &&
+               (requested.Version.Major == actual.Version.Major && requested.Version.Minor == actual.Version.Minor ||
+                requested.Name == "System.Runtime.CompilerServices.Unsafe") &&
+               actual.Version.CompareTo(requested.Version) >= 0 &&
+               (requested.GetPublicKeyToken() ?? Array.Empty<byte>()).SequenceEqual(actual.GetPublicKeyToken() ?? Array.Empty<byte>());
     }
 
     private static bool SameIdentity(AssemblyName requested, AssemblyName actual)
