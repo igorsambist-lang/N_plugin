@@ -4,6 +4,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.ExtensibleStorage;
 using NPlugin.Core;
+using NPlugin.Core.Documentation;
 using NPlugin.Infrastructure;
 using Loc = NPlugin.Core.Localization.Loc;
 
@@ -133,7 +134,7 @@ public static class PlanTaggingEngine
         foreach (var tag in newTags.ToList())
         {
             var text = tag.TagText;
-            if ((string.IsNullOrWhiteSpace(text) || text.Contains("?")) && autoSelectValidTagType && !replacements.ContainsKey(tag.Id))
+            if (!TagTextValidator.IsReadable(text) && autoSelectValidTagType && !replacements.ContainsKey(tag.Id))
             {
                 var targets = LocalTargets(tag).ToList();
                 if (targets.Count == 1 && targetGroups.TryGetValue(targets[0], out var group))
@@ -150,7 +151,7 @@ public static class PlanTaggingEngine
                     }
                 }
             }
-            if (string.IsNullOrWhiteSpace(text) || text.Contains("?"))
+            if (!TagTextValidator.IsReadable(text))
             {
                 result.Issues.Add($"{view.Name}: {string.Join(",", LocalTargets(tag).Select(Ids.GetValue))} — {Loc.Get("PlanTag_InvalidText")}");
                 replacements.Remove(tag.Id);
@@ -221,7 +222,7 @@ public static class PlanTaggingEngine
                 {
                     tag.ChangeTypeId(symbol.Id);
                     doc.Regenerate();
-                    if (!string.IsNullOrWhiteSpace(tag.TagText) && !tag.TagText.Contains("?") && attempt.Commit() == TransactionStatus.Committed)
+                    if (TagTextValidator.IsReadable(tag.TagText) && attempt.Commit() == TransactionStatus.Committed)
                         return symbol;
                 }
                 catch (Exception ex) { Log.Warn("PlanTag alternative type " + ex.Message); }

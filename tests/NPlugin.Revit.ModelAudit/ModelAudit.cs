@@ -179,8 +179,6 @@ public sealed class ModelAudit : IExternalApplication
             }
             var service = new TagSolverService(null, new TagSolverViewModel(true));
             var roots = (List<TagGroup>)Invoke(typeof(TagSolverService), "BuildGroups", service, doc, new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElements());
-            var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
-            if (printOnly) { Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
             foreach (var root in roots)
             {
@@ -193,7 +191,11 @@ public sealed class ModelAudit : IExternalApplication
                     var report = PlanTaggingEngine.Apply(view, new List<TagGroup> { root }, new PipeTaggingOptions { PipeIsSegment = true, TagVerticalPipes = true }, PlanTaggingMode.AddMissing, true, false, true);
                     Log($"TAG CREATE {root.Name} sample={sample.Count} created={report.Created} failed={report.Failed} issues={report.Issues.Count}");
                     foreach (var issue in report.Issues.Take(2)) Log("TAG ISSUE " + issue);
-                    foreach (var tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).Cast<IndependentTag>().Where(t => t.OwnerViewId == view.Id)) Log($"TAG NATIVE {root.Name} text={tag.TagText} type={doc.GetElement(tag.GetTypeId())?.Name}");
+                    foreach (var tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).Cast<IndependentTag>().Where(t => t.OwnerViewId == view.Id))
+                    {
+                        Log($"TAG NATIVE {root.Name} text={tag.TagText} type={doc.GetElement(tag.GetTypeId())?.Name}");
+                        if (!TagTextValidator.IsReadable(tag.TagText)) throw new InvalidOperationException("Empty native tag text: " + tag.TagText);
+                    }
                     tx.RollBack();
                 }
             }

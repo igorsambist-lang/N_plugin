@@ -308,10 +308,24 @@ public class TagSolverService
                         if (settings.CreateTags)
                         {
                             var placement = TagSolverEngine.TagAllElements(view, selected, pipeOptions, withLeaders,
-                                !_vm.PlanOnly && settings.AllowDuplicateTags, TagStepCancelable);
+                                !_vm.PlanOnly && settings.AllowDuplicateTags, TagStepCancelable, () => _vm.CancellationRequested);
                             viewCreated = placement.Created;
                             viewAlreadyTagged = placement.AlreadyTagged;
                             viewFailedMarks = placement.Failed;
+                        }
+
+                        if (settings.CreateTags)
+                        {
+                            doc.Regenerate();
+                            var invalid = new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).Cast<IndependentTag>()
+                                .Where(tag => !existing.Contains(tag.Id) && !NPlugin.Core.Documentation.TagTextValidator.IsReadable(tag.TagText)).ToList();
+                            foreach (var tag in invalid)
+                            {
+                                Log.Warn(view.Name + ": " + Loc.Get("PlanTag_InvalidText") + " — " + tag.TagText);
+                                doc.Delete(tag.Id);
+                            }
+                            viewCreated = Math.Max(0, viewCreated - invalid.Count);
+                            viewFailedMarks += invalid.Count;
                         }
 
                         if (settings.SolveCollisions)
