@@ -282,9 +282,15 @@ public class PrintService
             return;
         }
 
+        if (settings.PrintEnabled && string.IsNullOrWhiteSpace(settings.PrinterName))
+        {
+            vm.Status = "Выберите принтер.";
+            return;
+        }
+        var writesFiles = settings.Formats.Count > 0 || (settings.PrintEnabled && settings.PrintToFile);
         try
         {
-            Directory.CreateDirectory(settings.OutputDir);
+            if (writesFiles) Directory.CreateDirectory(settings.OutputDir);
         }
         catch (Exception ex)
         {
@@ -321,6 +327,7 @@ public class PrintService
             // Объединённые файлы (весь комплект в одном файле)
             foreach (var format in combinedFormats)
             {
+                if (vm.CancellationRequested) break;
                 try
                 {
                     var viewSet = new ViewSet();
@@ -352,14 +359,16 @@ public class PrintService
             // По одному файлу на лист
             foreach (var sheet in sheets)
             {
+                if (vm.CancellationRequested) break;
                 var values = PrintExportEngine.BuildValues(doc, sheet);
-                var dir = TargetDir(settings.OutputDir, settings.SubfolderTemplate, values, sheet);
-                Directory.CreateDirectory(dir);
+                var dir = writesFiles ? TargetDir(settings.OutputDir, settings.SubfolderTemplate, values, sheet) : null;
+                if (writesFiles) Directory.CreateDirectory(dir);
                 var name = PrintExportEngine.RenderName(settings.FileTemplate, values, sheet);
                 var label = $"{sheet.SheetNumber} {sheet.Name}";
 
                 foreach (var format in singleFormats)
                 {
+                    if (vm.CancellationRequested) break;
                     try
                     {
                         var formatDir = settings.GroupByFormat ? Path.Combine(dir, format) : dir;
@@ -380,7 +389,7 @@ public class PrintService
                     }
                 }
 
-                if (settings.PrintEnabled)
+                if (settings.PrintEnabled && !vm.CancellationRequested)
                 {
                     try
                     {
@@ -401,10 +410,11 @@ public class PrintService
                 }
             }
 
-            vm.ReportProgress(total, total,
-                Loc.Format("Print_CompletedSummary", sheets.Count, total, vm.Report.Count(r => r.Status == Loc.Get("Common_Error"))));
+            vm.ReportProgress(done, total, vm.CancellationRequested
+                ? $"Остановлено. Выполнено операций: {done} из {total}."
+                : Loc.Format("Print_CompletedSummary", sheets.Count, done, vm.Report.Count(r => r.Status == Loc.Get("Common_Error"))));
 
-            if (settings.OpenAfter)
+            if (settings.OpenAfter && writesFiles)
                 Process.Start(new ProcessStartInfo { FileName = settings.OutputDir, UseShellExecute = true });
         }
         finally

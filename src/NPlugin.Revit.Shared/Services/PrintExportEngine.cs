@@ -219,6 +219,10 @@ public static class PrintExportEngine
     /// <summary>Экспортирует лист в выбранный формат. Возвращает полный путь созданного файла.</summary>
     public static string ExportSheet(Document doc, ViewSheet sheet, string format, BatchPrintSettings s,
         string targetPath)
+        => NPlugin.Core.Export.ExportFilePublisher.Publish(targetPath, staged => ExportSheetCore(doc, sheet, format, s, staged));
+
+    private static string ExportSheetCore(Document doc, ViewSheet sheet, string format, BatchPrintSettings s,
+        string targetPath)
     {
         switch (format)
         {
@@ -244,7 +248,8 @@ public static class PrintExportEngine
                     ExportBaseQuantities = true,
                     SpaceBoundaryLevel = 0
                 };
-                doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), ifc);
+                if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), ifc))
+                    throw new IOException("Ошибка экспорта IFC.");
                 return targetPath + ".ifc";
             case "NWC":
                 var nwc = new NavisworksExportOptions
@@ -265,6 +270,10 @@ public static class PrintExportEngine
 
     /// <summary>Экспорт нескольких листов в один объединённый файл (PDF/DWF).</summary>
     public static string ExportCombined(Document doc, ViewSet views, string format, BatchPrintSettings s,
+        string targetPath)
+        => NPlugin.Core.Export.ExportFilePublisher.Publish(targetPath, staged => ExportCombinedCore(doc, views, format, s, staged));
+
+    private static string ExportCombinedCore(Document doc, ViewSet views, string format, BatchPrintSettings s,
         string targetPath)
     {
         switch (format)
@@ -351,8 +360,8 @@ public static class PrintExportEngine
         var options = !string.IsNullOrWhiteSpace(setup)
             ? DWGExportOptions.GetPredefinedOptions(doc, setup)
             : new DWGExportOptions();
-        doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath),
-            new List<ElementId> { sheet.Id }, options);
+        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), new List<ElementId> { sheet.Id }, options))
+            throw new IOException("Revit отклонил экспорт.");
     }
 
     private static void ExportDxf(Document doc, ViewSheet sheet, string setup, string targetPath)
@@ -360,8 +369,8 @@ public static class PrintExportEngine
         var options = !string.IsNullOrWhiteSpace(setup)
             ? DXFExportOptions.GetPredefinedOptions(doc, setup)
             : new DXFExportOptions();
-        doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath),
-            new List<ElementId> { sheet.Id }, options);
+        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), new List<ElementId> { sheet.Id }, options))
+            throw new IOException("Revit отклонил экспорт.");
     }
 
     private static void ExportDgn(Document doc, ViewSheet sheet, string setup, string targetPath)
@@ -369,20 +378,22 @@ public static class PrintExportEngine
         var options = !string.IsNullOrWhiteSpace(setup)
             ? DGNExportOptions.GetPredefinedOptions(doc, setup)
             : new DGNExportOptions();
-        doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath),
-            new List<ElementId> { sheet.Id }, options);
+        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), new List<ElementId> { sheet.Id }, options))
+            throw new IOException("Revit отклонил экспорт.");
     }
 
     private static void ExportDwf(Document doc, ViewSheet sheet, string targetPath, DWFExportOptions options)
     {
         var viewSet = new ViewSet();
         viewSet.Insert(sheet);
-        doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), viewSet, options);
+        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), viewSet, options))
+            throw new IOException("Revit отклонил экспорт.");
     }
 
     private static void ExportDwfCombined(Document doc, ViewSet views, string targetPath)
     {
-        doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), views, new DWFExportOptions());
+        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), views, new DWFExportOptions()))
+            throw new IOException("Revit отклонил экспорт.");
     }
 
     private static void ExportImageSingle(Document doc, ViewSheet sheet, BatchPrintSettings s, string targetPath)
@@ -493,16 +504,18 @@ public static class PrintExportEngine
 
         pm.PrintSetup.CurrentPrintSetting = setting;
 
+        pm.PrintToFile = s.PrintToFile;
         if (s.PrintToFile)
         {
-            pm.PrintToFile = true;
             var dir = values != null && values.TryGetValue("$dir", out var d) ? d : null;
             var name = RenderName(s.PrintFileTemplate, values, sheet);
             var path = dir != null ? Path.Combine(dir, name + ".ps") : name + ".ps";
+            for (var number = 2; File.Exists(path); number++)
+                path = Path.Combine(dir ?? "", name + "_" + number + ".ps");
             pm.PrintToFileName = path;
         }
 
-        pm.SubmitPrint(sheet);
+        if (!pm.SubmitPrint(sheet)) throw new IOException("Revit не принял задание печати.");
     }
 
     /// <summary>Короткий токен формата для поиска в списке бумаг принтера («ISO_A1» → «A1»).</summary>

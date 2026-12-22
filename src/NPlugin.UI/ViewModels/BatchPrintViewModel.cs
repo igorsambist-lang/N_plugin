@@ -425,6 +425,8 @@ public class BatchPrintViewModel : ViewModelBase
     public RelayCommand ApplySheetSetCommand { get; }
     public RelayCommand ClearSheetSetCommand { get; }
     public RelayCommand StartCommand { get; }
+    public RelayCommand CancelCommand { get; }
+    public bool CancellationRequested { get; private set; }
 
     public BatchPrintViewModel()
     {
@@ -436,20 +438,21 @@ public class BatchPrintViewModel : ViewModelBase
         ClearSheetSetCommand = new RelayCommand(_ => SelectedSheetSet = null, _ => !Busy && SelectedSheetSet != null);
         ApplySheetSetCommand = new RelayCommand(_ => ApplySheetSet(), _ => !string.IsNullOrWhiteSpace(SelectedSheetSet));
         StartCommand = new RelayCommand(_ => Start(), _ => CanStart());
+        CancelCommand = new RelayCommand(_ => { CancellationRequested = true; Status = "Остановка после текущей операции…"; }, _ => Busy && !CancellationRequested);
         LoadSettings();
     }
 
     private bool CanStart()
     {
-        if (Busy || !Sheets.Any(sheet => sheet.Checked) || string.IsNullOrWhiteSpace(OutputDir))
-            return false;
-        if (PrintEnabled && !string.IsNullOrWhiteSpace(PrinterName))
-            return true;
-        return Formats.Any(f => f.Selected);
+        if (Busy || !Sheets.Any(sheet => sheet.Checked)) return false;
+        if (PrintEnabled && string.IsNullOrWhiteSpace(PrinterName)) return false;
+        var fileExport = Formats.Any(f => f.Selected) || (PrintEnabled && PrintToFile);
+        return (PrintEnabled || fileExport) && (!fileExport || !string.IsNullOrWhiteSpace(OutputDir));
     }
 
     private void Start()
     {
+        CancellationRequested = false;
         var settings = CaptureSettings();
         SaveSettings(settings);
         Progress = 0;

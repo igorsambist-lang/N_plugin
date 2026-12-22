@@ -36,6 +36,8 @@ public sealed class ModelAudit : IExternalApplication
             if (BasicFileInfo.Extract(path).IsWorkshared) options.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
             doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
             Log("MODEL " + doc.Title);
+            var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
+            if (printOnly) { Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
             if (!equipmentOnly) Check("INDEX", CheckIndex);
             if (!equipmentOnly) Check("PRINT", () => CheckPrint(doc));
@@ -96,6 +98,11 @@ public sealed class ModelAudit : IExternalApplication
         var sheet = (ViewSheet)doc.GetElement(Ids.Of(vm.Sheets[0].Id));
         var pdf = PrintExportEngine.ExportSheet(doc, sheet, "PDF", vm.CaptureSettings(), Path.Combine(pdfDir, "audit-sheet"));
         Log($"PRINT PDF exists={File.Exists(pdf)} bytes={(File.Exists(pdf) ? new FileInfo(pdf).Length : 0)}");
+        var previous = File.ReadAllBytes(pdf);
+        var duplicate = PrintExportEngine.ExportSheet(doc, sheet, "PDF", vm.CaptureSettings(), Path.Combine(pdfDir, "audit-sheet"));
+        if (duplicate == pdf || !File.Exists(duplicate) || new FileInfo(duplicate).Length == 0 || !previous.SequenceEqual(File.ReadAllBytes(pdf)))
+            throw new InvalidOperationException("Duplicate PDF export replaced or lost a file.");
+        Log($"PRINT repeat PDF previousPreserved=True new={Path.GetFileName(duplicate)} bytes={new FileInfo(duplicate).Length}");
     }
     private static void CheckNavis(Document doc)
     {
@@ -130,6 +137,8 @@ public sealed class ModelAudit : IExternalApplication
             }
             var service = new TagSolverService(null, new TagSolverViewModel(true));
             var roots = (List<TagGroup>)Invoke(typeof(TagSolverService), "BuildGroups", service, doc, new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElements());
+            var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
+            if (printOnly) { Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
             foreach (var root in roots)
             {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Autodesk.Revit.UI;
 
 using Loc = NPlugin.Core.Localization.Loc;
@@ -12,7 +13,8 @@ namespace NPlugin.Infrastructure;
 public class RevitActionRunner : IExternalEventHandler
 {
     private readonly object _gate = new object();
-    private Action<UIApplication> _action;
+    private readonly Queue<Action<UIApplication>> _actions = new Queue<Action<UIApplication>>();
+    private bool _scheduled;
 
     public RevitActionRunner()
     {
@@ -23,31 +25,47 @@ public class RevitActionRunner : IExternalEventHandler
 
     public void Run(Action<UIApplication> action)
     {
+        if (action == null) throw new ArgumentNullException(nameof(action));
         lock (_gate)
         {
-            _action = action;
+            _actions.Enqueue(action);
+            if (_scheduled) return;
+            var request = Event.Raise();
+            if (request == ExternalEventRequest.Accepted || request == ExternalEventRequest.Pending)
+            {
+                _scheduled = true;
+                return;
+            }
+            _actions.Clear();
+            var message = "Revit не принял действие. Повторите операцию после завершения текущей команды (" + request + ").";
+            NPlugin.Core.Log.Warn(message);
+            TaskDialog.Show("N Plugin", message);
         }
-
-        Event.Raise();
     }
 
     public void Execute(UIApplication app)
     {
-        Action<UIApplication> action;
-        lock (_gate)
+        while (true)
         {
-            action = _action;
-            _action = null;
-        }
-
-        try
-        {
-            action?.Invoke(app);
-        }
-        catch (Exception ex)
-        {
-            NPlugin.Core.Log.Error(Loc.Get("Error_CommandFailed") + ex);
-            TaskDialog.Show("N Plugin", Loc.Get("Error_CommandExecution") + ex.Message);
+            Action<UIApplication> action;
+            lock (_gate)
+            {
+                if (_actions.Count == 0)
+                {
+                    _scheduled = false;
+                    return;
+                }
+                action = _actions.Dequeue();
+            }
+            try
+            {
+                action(app);
+            }
+            catch (Exception ex)
+            {
+                NPlugin.Core.Log.Error(Loc.Get("Error_CommandFailed") + ex);
+                TaskDialog.Show("N Plugin", Loc.Get("Error_CommandExecution") + ex.Message);
+            }
         }
     }
 

@@ -170,13 +170,8 @@ public class TableImportService
             foreach (var id in idList)
             {
                 var record = records.FirstOrDefault(r => r.ViewId == id);
-                if (doc.GetElement(Ids.Of(id)) is ViewDrafting view)
-                {
-                    if (record?.CreatedView == true)
-                        doc.Delete(view.Id);
-                    else
-                        ClearView(doc, view);
-                }
+                if (record != null && doc.GetElement(Ids.Of(id)) is ViewDrafting view)
+                    ClearView(doc, view);
                 records.RemoveAll(r => r.ViewId == id);
             }
             WriteRecords(doc, records);

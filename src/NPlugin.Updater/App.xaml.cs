@@ -6,7 +6,7 @@ namespace NPlugin.Updater;
 
 public partial class App : Application
 {
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         NPlugin.Core.Paths.EnsureBaseDirs();
         NPlugin.Core.Log.Init(System.IO.Path.Combine(NPlugin.Core.Paths.LogsDir, "updater.log"));
@@ -20,7 +20,7 @@ public partial class App : Application
             {
                 var executor = new NPlugin.Core.Updates.UpdateExecutor();
                 executor.LogLine += msg => NPlugin.Core.Log.Info(msg);
-                var result = executor.CheckAndInstallAsync(true).GetAwaiter().GetResult();
+                var result = await executor.CheckAndInstallAsync(true);
                 NPlugin.Core.Log.Info("Silent-режим: " + result.Message);
                 exitCode = string.IsNullOrEmpty(result.Error) ? 0 : 1;
             }
