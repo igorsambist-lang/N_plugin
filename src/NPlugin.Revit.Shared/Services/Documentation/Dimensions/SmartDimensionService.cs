@@ -71,6 +71,7 @@ public sealed class SmartDimensionService
             if (views.Length == 0 || views.Any(v => !Supported(v))) { _vm.Status = Loc.Get("Tag_OnlyPlans"); return; }
             if (analysis) _vm.Results.Add(Loc.Get("PlanTag_AnalysisOnly"));
             var uiUpdate = System.Diagnostics.Stopwatch.StartNew();
+            var viewTimer = System.Diagnostics.Stopwatch.StartNew();
             Pump();
             var done = RunBatch(views.Cast<ViewPlan>(), _vm.Settings, sources, analysis, () => _vm.CancelRequested, (view, report) =>
             {
@@ -79,7 +80,16 @@ public sealed class SmartDimensionService
                 else
                     _vm.Results.Add(view.Name + " — " + Loc.Get("DimensionMode_" + _vm.Settings.Mode) + ": " + report.Created + "/" + report.Elements);
                 foreach (var issue in report.Issues) _vm.Results.Add(issue);
-            }, (view, error) => _vm.Results.Add(view.Name + ": " + error), text => { _vm.Status = text; if (uiUpdate.ElapsedMilliseconds >= 100) { Pump(); uiUpdate.Restart(); } }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
+            }, (view, error) => _vm.Results.Add(view.Name + ": " + error), text => { _vm.Status = text; if (uiUpdate.ElapsedMilliseconds >= 100) { Pump(); uiUpdate.Restart(); } }, (current, maximum) =>
+            {
+                if (current == 0) viewTimer.Restart();
+                _vm.ProgressMaximum = maximum;
+                _vm.ProgressCurrent = current;
+                var elapsed = viewTimer.Elapsed;
+                var completedTargets = Math.Max(0, current - 1);
+                var remaining = completedTargets == 0 ? "—" : TimeSpan.FromSeconds(elapsed.TotalSeconds / completedTargets * Math.Max(0, maximum - completedTargets)).ToString(@"hh\:mm\:ss");
+                _vm.ProgressSummary = Loc.Format("Dimension_ProgressSummary", current, maximum, elapsed.ToString(@"hh\:mm\:ss"), remaining);
+            });
             _vm.Status = _vm.CancelRequested ? Loc.Get(_vm.Settings.KeepCompletedOnCancel && !analysis ? "Dimension_StoppedSaved" : "Dimension_StoppedRolledBack") : Loc.Format("Dimension_Completed", done, views.Length);
             _vm.ActiveTab = 6;
         }

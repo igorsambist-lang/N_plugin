@@ -46,6 +46,8 @@ public sealed class SmartDimensionViewModel : ViewModelBase
     public bool Busy { get => _busy; set => SetProperty(ref _busy, value); }
     private int _progressMaximum = 1;
     public int ProgressMaximum { get => _progressMaximum; set => SetProperty(ref _progressMaximum, Math.Max(1, value)); }
+    private string _progressSummary = string.Empty;
+    public string ProgressSummary { get => _progressSummary; set => SetProperty(ref _progressSummary, value); }
     private int _progressCurrent;
     public int ProgressCurrent { get => _progressCurrent; set => SetProperty(ref _progressCurrent, value); }
     private string _status;
@@ -100,6 +102,7 @@ public sealed class SmartDimensionViewModel : ViewModelBase
         Results.Clear();
         ProgressCurrent = 0;
         ProgressMaximum = 1;
+        ProgressSummary = string.Empty;
         RunRequested?.Invoke(analysis);
     }
 

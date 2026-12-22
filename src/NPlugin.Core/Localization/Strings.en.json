@@ -1481,5 +1481,6 @@
   "Parametrization_RolledBack": "Changes rolled back because one or more rules failed. See the report.",
   "Print_SelectPrinter": "Select a printer.",
   "Print_Stopping": "Stopping after the current operation…",
-  "Print_Stopped": "Stopped. Completed operations: {0} of {1}."
+  "Print_Stopped": "Stopped. Completed operations: {0} of {1}.",
+  "Dimension_ProgressSummary": "Target {0} of {1} · elapsed {2} · estimated remaining {3}"
 }

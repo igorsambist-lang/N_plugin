@@ -1481,5 +1481,6 @@
   "Parametrization_RolledBack": "Modifications annulées en raison des erreurs de règles. Consultez le rapport.",
   "Print_SelectPrinter": "Sélectionnez une imprimante.",
   "Print_Stopping": "Arrêt après l’opération en cours…",
-  "Print_Stopped": "Arrêté. Opérations terminées : {0} sur {1}."
+  "Print_Stopped": "Arrêté. Opérations terminées : {0} sur {1}.",
+  "Dimension_ProgressSummary": "Cible {0} sur {1} · écoulé {2} · restant estimé {3}"
 }

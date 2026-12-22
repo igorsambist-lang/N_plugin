@@ -1481,5 +1481,6 @@
   "Parametrization_RolledBack": "Cambios revertidos por errores en las reglas. Consulte el informe.",
   "Print_SelectPrinter": "Seleccione una impresora.",
   "Print_Stopping": "Deteniendo después de la operación actual…",
-  "Print_Stopped": "Detenido. Operaciones completadas: {0} de {1}."
+  "Print_Stopped": "Detenido. Operaciones completadas: {0} de {1}.",
+  "Dimension_ProgressSummary": "Objetivo {0} de {1} · transcurrido {2} · restante estimado {3}"
 }
