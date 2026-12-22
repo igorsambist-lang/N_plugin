@@ -49,6 +49,11 @@ public sealed class ModelAudit : IExternalApplication
             if (!equipmentOnly && !dimensionsOnly) Check("PRINT", () => CheckPrint(doc));
             if (!equipmentOnly && !dimensionsOnly) Check("NAVIS", () => CheckNavis(doc));
             if (!equipmentOnly && !dimensionsOnly) Check("PARAM", () => CheckParametrization(doc));
+            if (dimensionsOnly && Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_RECHECK_PARAM") == "1")
+            {
+                Check("PARAM", () => CheckParametrization(doc));
+                Check("PRINT", () => CheckPrint(doc));
+            }
             var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(view => !view.IsTemplate && (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.EngineeringPlan || view.ViewType == ViewType.CeilingPlan)).ToList();
             var requestedView = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PLAN");
             var selectedPlans = string.IsNullOrWhiteSpace(requestedView) ? plans.Take(24) : plans.Where(view => view.Name == requestedView);
