@@ -248,20 +248,7 @@ public static class PrintExportEngine
                     ExportBaseQuantities = true,
                     SpaceBoundaryLevel = 0
                 };
-                using (var transaction = new Transaction(doc, "N Plugin — экспорт IFC"))
-                {
-                    transaction.Start();
-                    try
-                    {
-                        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), ifc))
-                            throw new IOException("Ошибка экспорта IFC.");
-                    }
-                    finally
-                    {
-                        if (transaction.RollBack() != TransactionStatus.RolledBack)
-                            throw new InvalidOperationException("Не удалось отменить временные изменения IFC.");
-                    }
-                }
+                ExportWithRollback(doc, "IFC", () => doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), ifc));
                 return targetPath + ".ifc";
             case "NWC":
                 if (!OptionalFunctionalityUtils.IsNavisworksExporterAvailable())
@@ -400,14 +387,27 @@ public static class PrintExportEngine
     {
         var viewSet = new ViewSet();
         viewSet.Insert(sheet);
-        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), viewSet, options))
-            throw new IOException("Revit отклонил экспорт.");
+        ExportWithRollback(doc, "DWF", () => doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), viewSet, options));
     }
 
     private static void ExportDwfCombined(Document doc, ViewSet views, string targetPath)
     {
-        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), views, new DWFExportOptions()))
-            throw new IOException("Revit отклонил экспорт.");
+        ExportWithRollback(doc, "DWF", () => doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), views, new DWFExportOptions()));
+    }
+
+    private static void ExportWithRollback(Document doc, string format, Func<bool> export)
+    {
+        using var transaction = new Transaction(doc, "N Plugin — экспорт " + format);
+        transaction.Start();
+        try
+        {
+            if (!export()) throw new IOException("Revit отклонил экспорт " + format + ".");
+        }
+        finally
+        {
+            if (transaction.RollBack() != TransactionStatus.RolledBack)
+                throw new InvalidOperationException("Не удалось отменить временные изменения " + format + ".");
+        }
     }
 
     private static void ExportImageSingle(Document doc, ViewSheet sheet, BatchPrintSettings s, string targetPath)
