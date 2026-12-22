@@ -107,6 +107,17 @@ public sealed class ModelAudit : IExternalApplication
         if (duplicate == pdf || !File.Exists(duplicate) || new FileInfo(duplicate).Length == 0 || !previous.SequenceEqual(File.ReadAllBytes(pdf)))
             throw new InvalidOperationException("Duplicate PDF export replaced or lost a file.");
         Log($"PRINT repeat PDF previousPreserved=True new={Path.GetFileName(duplicate)} bytes={new FileInfo(duplicate).Length}");
+        var formats = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_FORMATS");
+        if (!string.IsNullOrWhiteSpace(formats)) foreach (var format in formats.Split(','))
+        {
+            Check("PRINT " + format, () =>
+            {
+                var directory = Path.Combine(Output, format); Directory.CreateDirectory(directory);
+                var exported = PrintExportEngine.ExportSheet(doc, sheet, format, vm.CaptureSettings(), Path.Combine(directory, "audit-sheet"));
+                if (!File.Exists(exported) || new FileInfo(exported).Length == 0) throw new InvalidOperationException("No export file");
+                Log($"PRINT {format} exists=True bytes={new FileInfo(exported).Length}");
+            });
+        }
     }
     private static void CheckNavis(Document doc)
     {
@@ -114,6 +125,8 @@ public sealed class ModelAudit : IExternalApplication
         Log($"NAVIS templates={vm.Views.Count} selected={vm.SelectedView?.Name} hideLinks={vm.HideLinks} status={vm.Status}");
         if (vm.SelectedView == null) return;
         vm.NewName = "NPlugin audit NWC"; vm.HideLinks = true;
+        var exportNwc = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_NWC") == "1";
+        if (exportNwc && OptionalFunctionalityUtils.IsNavisworksExporterAvailable()) { vm.ExportNwc = true; vm.NwcFolder = Path.Combine(Output, "NWC"); }
         Invoke(typeof(NavisworksViewService), "Create", null, doc, vm.CaptureSettings(), vm);
         var v = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(x => x.Name == vm.NewName);
         if (v != null)
@@ -122,6 +135,12 @@ public sealed class ModelAudit : IExternalApplication
             var after = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().Where(x => x.Name.StartsWith(vm.NewName, StringComparison.Ordinal)).ToList();
             if (after.Count != 1 || after[0].Id != v.Id) throw new InvalidOperationException("Navisworks view was duplicated on update.");
             Log("NAVIS repeated update preserved view ID");
+            if (vm.ExportNwc)
+            {
+                var files = Directory.GetFiles(vm.NwcFolder, "*.nwc");
+                if (files.Length != 2 || files.Any(file => new FileInfo(file).Length == 0)) throw new InvalidOperationException("NWC repeat export missing or empty: " + vm.Status);
+                Log("NAVIS NWC outputs=" + string.Join(",", files.Select(file => Path.GetFileName(file) + ":" + new FileInfo(file).Length)));
+            }
         }
         if (v != null) Log($"NAVIS created={v.Name} visibleLinks={new FilteredElementCollector(doc, v.Id).OfClass(typeof(RevitLinkInstance)).GetElementCount()}");
         else Log("NAVIS failed " + vm.Status);
