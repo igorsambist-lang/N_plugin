@@ -54,7 +54,10 @@ public class ViewCopyService
             {
                 var view = doc.GetElement(Ids.Of(id)) as View;
                 if (view == null)
+                {
+                    errors.Add("Вид не найден: " + id);
                     continue;
+                }
                 for (var i = 1; i <= settings.Copies; i++)
                 {
                     using (var sub = new SubTransaction(doc))
@@ -65,9 +68,11 @@ public class ViewCopyService
                             var option = settings.Mode == "WithDetailing" ? ViewDuplicateOption.WithDetailing
                                 : settings.Mode == "Dependent" ? ViewDuplicateOption.AsDependent
                                 : ViewDuplicateOption.Duplicate;
+                            if (!view.CanViewBeDuplicated(option))
+                                throw new InvalidOperationException("Выбранный режим копирования недоступен для этого вида.");
                             var copy = doc.GetElement(view.Duplicate(option)) as View;
                             if (copy == null)
-                                continue;
+                                throw new InvalidOperationException("Revit не создал копию вида.");
                             copy.Name = ViewUtils.UniqueViewName(existingNames, TextReplacer.NumberedCopy(view.Name, i));
                             if (sub.Commit() != TransactionStatus.Committed)
                                 throw new InvalidOperationException("Revit отменил копирование вида.");
@@ -87,6 +92,7 @@ public class ViewCopyService
                 errors.Add("Revit отменил транзакцию копирования видов.");
             }
         }
+        foreach (var error in errors) NPlugin.Core.Log.Warn("Копирование видов: " + error);
         vm.Status = $"Создано видов: {created}." + (errors.Count > 0 ? " Ошибки: " + string.Join("; ", errors.Take(5)) : "");
         Load(ui, vm);
     }
