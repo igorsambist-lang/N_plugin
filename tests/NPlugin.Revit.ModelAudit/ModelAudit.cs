@@ -38,7 +38,7 @@ public sealed class ModelAudit : IExternalApplication
             doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
             Log("MODEL " + doc.Title);
             var extraOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EXTRA_ONLY") == "1";
-            if (extraOnly) { Check("SHEET COPY", () => CheckSheetCopy(doc)); Check("OWNERSHIP", () => CheckOwnership(doc)); Check("SCHEDULE", () => CheckSchedule(doc)); Check("MEP", () => CheckMepConnections(doc)); Log("DONE"); return; }
+            if (extraOnly) { Check("PRINT", () => CheckPrint(doc)); Check("SHEET COPY", () => CheckSheetCopy(doc)); Check("OWNERSHIP", () => CheckOwnership(doc)); Check("SCHEDULE", () => CheckSchedule(doc)); Check("MEP", () => CheckMepConnections(doc)); Log("DONE"); return; }
             var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
             if (printOnly) { Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
@@ -118,6 +118,13 @@ public sealed class ModelAudit : IExternalApplication
                 var exported = PrintExportEngine.ExportSheet(doc, sheet, format, vm.CaptureSettings(), Path.Combine(directory, "audit-sheet"));
                 if (!File.Exists(exported) || new FileInfo(exported).Length == 0) throw new InvalidOperationException("No export file");
                 Log($"PRINT {format} exists=True bytes={new FileInfo(exported).Length}");
+                if (format == "DWF")
+                {
+                    var views = new ViewSet(); views.Insert(sheet);
+                    var combined = PrintExportEngine.ExportCombined(doc, views, format, vm.CaptureSettings(), Path.Combine(directory, "audit-combined"));
+                    if (!File.Exists(combined) || new FileInfo(combined).Length == 0) throw new InvalidOperationException("No combined DWF export file.");
+                    Log($"PRINT DWF combined bytes={new FileInfo(combined).Length}");
+                }
             });
         }
     }
@@ -211,7 +218,7 @@ public sealed class ModelAudit : IExternalApplication
     {
         var curve = new FilteredElementCollector(doc).OfClass(typeof(MEPCurve)).Cast<MEPCurve>().FirstOrDefault(element => MepGeometry.GetConnectors(element).Any(connector => connector.ConnectorType != ConnectorType.Logical && connector.IsConnected && connector.AllRefs.Cast<Connector>().Any(other => other.Owner != null && other.Owner.Id != element.Id && other.ConnectorType != ConnectorType.Logical && (other.Owner is MEPCurve || other.Owner is FamilyInstance))));
         if (curve == null) { Log("MEP SKIP no physical connection"); return; }
-        var snapshot = Invoke(typeof(MepEditService), "CaptureConnections", null, new Element[] { curve });
+        var snapshot = Invoke(typeof(MepEditService), "CaptureConnections", null, (object)new Element[] { curve });
         Invoke(typeof(MepEditService), "VerifyConnections", null, doc, snapshot);
         var first = MepGeometry.GetConnectors(curve).First(connector => connector.ConnectorType != ConnectorType.Logical && connector.IsConnected && connector.AllRefs.Cast<Connector>().Any(other => other.Owner != null && other.Owner.Id != curve.Id && other.ConnectorType != ConnectorType.Logical && (other.Owner is MEPCurve || other.Owner is FamilyInstance)));
         var second = first.AllRefs.Cast<Connector>().First(other => other.Owner != null && other.Owner.Id != curve.Id && other.ConnectorType != ConnectorType.Logical && (other.Owner is MEPCurve || other.Owner is FamilyInstance));
