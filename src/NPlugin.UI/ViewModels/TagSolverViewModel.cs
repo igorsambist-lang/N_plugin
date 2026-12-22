@@ -88,6 +88,7 @@ public class TagSolverSettings
     public TagLayoutMode LayoutMode { get; set; }
     public PlanTaggingMode PlanMode { get; set; }
     public bool AllowCrowded { get; set; }
+    public bool AutoSelectValidTagType { get; set; } = true;
     public List<TagRowState> Rows { get; set; } = new List<TagRowState>();
     public bool CreateTags { get; set; } = true;
     public bool AllowDuplicateTags { get; set; }
@@ -129,6 +130,8 @@ public class TagSolverViewModel : ViewModelBase
     public PlanTaggingMode PlanMode { get => _planMode; set => SetProperty(ref _planMode, value); }
     private bool _allowCrowded;
     public bool AllowCrowded { get => _allowCrowded; set => SetProperty(ref _allowCrowded, value); }
+    private bool _autoSelectValidTagType = true;
+    public bool AutoSelectValidTagType { get => _autoSelectValidTagType; set => SetProperty(ref _autoSelectValidTagType, value); }
     public ICollectionView FilteredViews { get; }
     private string _viewSearch = string.Empty;
     public string ViewSearch { get => _viewSearch; set { if (SetProperty(ref _viewSearch, value)) FilteredViews.Refresh(); } }
@@ -472,6 +475,7 @@ public class TagSolverViewModel : ViewModelBase
             LayoutMode = LayoutMode,
             PlanMode = PlanMode,
             AllowCrowded = AllowCrowded,
+            AutoSelectValidTagType = AutoSelectValidTagType,
             CreateTags = CreateTags,
             AllowDuplicateTags = !PlanOnly && AllowDuplicateTags,
             SolveCollisions = SolveCollisions,
@@ -506,6 +510,7 @@ public class TagSolverViewModel : ViewModelBase
         LayoutMode = settings.LayoutMode;
         PlanMode = settings.PlanMode;
         AllowCrowded = settings.AllowCrowded;
+        AutoSelectValidTagType = settings.AutoSelectValidTagType;
         CreateTags = settings.CreateTags;
         AllowDuplicateTags = settings.AllowDuplicateTags;
         SolveCollisions = settings.SolveCollisions;

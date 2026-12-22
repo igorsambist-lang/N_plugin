@@ -1467,5 +1467,6 @@
     "Dimension_PreparingSupports":"Сбор опор", "Dimension_PreparingPlacement":"Подготовка раскладки", "Dimension_PreparingChains":"Создание цепочек", "Dimension_CandidateLimit":"Лимит попыток размещения; проверьте опоры и повторите добавление",
     "Tag_NoLoadedFamily":"семейство марки не загружено",
     "Dimension_FindingPosition":"Поиск позиции размера",
-    "Dimension_BatchProgress":"Обработка блока {0} из {1}"
+    "Dimension_BatchProgress":"Обработка блока {0} из {1}",
+    "PlanTag_AutoSelectValidType":"Подбирать другой тип марки при пустом значении", "PlanTag_TryingType":"Проверка типа марки", "PlanTag_AlternativeType":"Подобран тип марки: {0} — {1}"
 }

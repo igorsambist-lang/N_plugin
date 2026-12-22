@@ -247,7 +247,7 @@ public class TagSolverService
                         if (_vm.PlanOnly)
                         {
                             var planResult = PlanTaggingEngine.Apply((ViewPlan)view, selected, pipeOptions,
-                                settings.PlanMode, settings.CreateTags, settings.SolveCollisions, settings.AllowCrowded, _vm.TagStep, () => _vm.CancellationRequested);
+                                settings.PlanMode, settings.CreateTags, settings.SolveCollisions, settings.AllowCrowded, _vm.TagStep, () => _vm.CancellationRequested, settings.AutoSelectValidTagType);
                             var options = tx.GetFailureHandlingOptions();
                             options.SetFailuresPreprocessor(new TagLayoutFailures(new HashSet<ElementId>()));
                             options.SetClearAfterRollback(true);

@@ -64,7 +64,7 @@ public static class PlanTaggingEngine
     }
 
     public static PlanTaggingResult Apply(ViewPlan view, List<TagGroup> groups, PipeTaggingOptions options,
-        PlanTaggingMode mode, bool createTags, bool solveCollisions, bool allowCrowded, Action<string> progress = null, Func<bool> shouldCancel = null)
+        PlanTaggingMode mode, bool createTags, bool solveCollisions, bool allowCrowded, Action<string> progress = null, Func<bool> shouldCancel = null, bool autoSelectValidTagType = true)
     {
         if (view.IsTemplate || (view.ViewType != ViewType.FloorPlan && view.ViewType != ViewType.CeilingPlan && view.ViewType != ViewType.EngineeringPlan))
             throw new ArgumentException("Unsupported plan type", nameof(view));
@@ -129,9 +129,27 @@ public static class PlanTaggingEngine
         }
         doc.Regenerate();
         var newTags = Tags(view).Where(tag => !before.Contains(tag.Id) && tag.OwnerViewId == view.Id).ToList();
+        var validTypes = new Dictionary<(string Group, ElementId Type), ElementId>();
         foreach (var tag in newTags.ToList())
         {
             var text = tag.TagText;
+            if ((string.IsNullOrWhiteSpace(text) || text.Contains("?")) && autoSelectValidTagType && !replacements.ContainsKey(tag.Id))
+            {
+                var targets = LocalTargets(tag).ToList();
+                if (targets.Count == 1 && targetGroups.TryGetValue(targets[0], out var group))
+                {
+                    var element = doc.GetElement(targets[0]);
+                    var key = (group.Key, element.GetTypeId());
+                    validTypes.TryGetValue(key, out var preferred);
+                    var replacement = TryValidTagType(doc, tag, group, preferred, shouldCancel, progress);
+                    if (replacement != null)
+                    {
+                        validTypes[key] = replacement.Id;
+                        text = tag.TagText;
+                        result.Issues.Add($"{view.Name}: {Ids.GetValue(element.Id)} — {Loc.Format("PlanTag_AlternativeType", replacement.FamilyName, replacement.Name)}");
+                    }
+                }
+            }
             if (string.IsNullOrWhiteSpace(text) || text.Contains("?"))
             {
                 result.Issues.Add($"{view.Name}: {string.Join(",", LocalTargets(tag).Select(Ids.GetValue))} — {Loc.Get("PlanTag_InvalidText")}");
@@ -181,5 +199,35 @@ public static class PlanTaggingEngine
         if (shouldCancel?.Invoke() == true) throw new OperationCanceledException();
         foreach (var issue in result.Issues) Log.Warn(issue);
         return result;
+    }
+    private static FamilySymbol TryValidTagType(Document doc, IndependentTag tag, TagGroup group, ElementId preferred,
+        Func<bool> shouldCancel, Action<string> progress)
+    {
+        var current = tag.GetTypeId();
+        var currentSymbol = doc.GetElement(current) as FamilySymbol;
+        var candidates = group.TagSymbols.Where(symbol => symbol.Id != current)
+            .OrderBy(symbol => preferred != null && symbol.Id == preferred ? 0 : 1)
+            .ThenBy(symbol => currentSymbol != null && symbol.Family.Id == currentSymbol.Family.Id ? 0 : 1)
+            .ThenBy(symbol => symbol.FamilyName.IndexOf("позици", StringComparison.OrdinalIgnoreCase) >= 0 || symbol.Name.IndexOf("позици", StringComparison.OrdinalIgnoreCase) >= 0 ? 0 : 1)
+            .ThenBy(symbol => symbol.FamilyName, StringComparer.OrdinalIgnoreCase).ThenBy(symbol => symbol.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var symbol in candidates)
+        {
+            if (shouldCancel?.Invoke() == true) throw new OperationCanceledException();
+            progress?.Invoke(Loc.Get("PlanTag_TryingType") + " " + symbol.FamilyName + " — " + symbol.Name);
+            using (var attempt = new SubTransaction(doc))
+            {
+                attempt.Start();
+                try
+                {
+                    tag.ChangeTypeId(symbol.Id);
+                    doc.Regenerate();
+                    if (!string.IsNullOrWhiteSpace(tag.TagText) && !tag.TagText.Contains("?") && attempt.Commit() == TransactionStatus.Committed)
+                        return symbol;
+                }
+                catch (Exception ex) { Log.Warn("PlanTag alternative type " + ex.Message); }
+                if (attempt.GetStatus() == TransactionStatus.Started) attempt.RollBack();
+            }
+        }
+        return null;
     }
 }

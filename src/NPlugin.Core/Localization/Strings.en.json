@@ -1467,5 +1467,6 @@
     "Dimension_PreparingSupports":"Collecting supports", "Dimension_PreparingPlacement":"Preparing layout", "Dimension_PreparingChains":"Creating chains", "Dimension_CandidateLimit":"Placement attempt limit; check supports and retry adding",
     "Tag_NoLoadedFamily":"tag family not loaded",
     "Dimension_FindingPosition":"Finding dimension position",
-    "Dimension_BatchProgress":"Processing batch {0} of {1}"
+    "Dimension_BatchProgress":"Processing batch {0} of {1}",
+    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}"
 }

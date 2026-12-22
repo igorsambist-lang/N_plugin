@@ -109,6 +109,7 @@
                         <StackPanel Visibility="{Binding PlanOnly, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,6">
                             <TextBlock Text="{infra:Tr PlanTag_ProcessingMode}" Margin="0,0,0,4" />
                             <ComboBox ItemsSource="{Binding PlanModes}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding PlanMode}" />
+                            <CheckBox Content="{infra:Tr PlanTag_AutoSelectValidType}" IsChecked="{Binding AutoSelectValidTagType}" Margin="0,4,0,4" />
                             <CheckBox Content="{infra:Tr PlanTag_AllowCrowded}" IsChecked="{Binding AllowCrowded}" Margin="0,4,0,4" />
                             <WrapPanel>
                                 <Button Content="{infra:Tr PlanTag_SavePreset}" Command="{Binding SavePresetCommand}" Margin="0,0,6,0" />
