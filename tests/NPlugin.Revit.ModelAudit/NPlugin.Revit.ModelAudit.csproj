@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RevitYear Condition="'$(RevitYear)' == ''">2026</RevitYear>
+    <TargetFramework Condition="'$(RevitYear)' == '2022'">net48</TargetFramework>
+    <TargetFramework Condition="'$(RevitYear)' != '2022'">net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <OutputPath>bin\$(RevitYear)\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="RevitAPI"><HintPath>$(ProgramFiles)\Autodesk\Revit $(RevitYear)\RevitAPI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="RevitAPIUI"><HintPath>$(ProgramFiles)\Autodesk\Revit $(RevitYear)\RevitAPIUI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NPlugin"><HintPath>..\..\src\NPlugin.Revit$(RevitYear)\bin\Release\NPlugin.dll</HintPath></Reference>
+    <Reference Include="NPlugin.Core"><HintPath>..\..\src\NPlugin.Revit$(RevitYear)\bin\Release\NPlugin.Core.dll</HintPath></Reference>
+    <Reference Include="NPlugin.UI"><HintPath>..\..\src\NPlugin.Revit$(RevitYear)\bin\Release\NPlugin.UI.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

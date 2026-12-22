@@ -1,0 +1,157 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
+using NPlugin.Core;
+using NPlugin.Core.Documentation;
+using NPlugin.Services.Documentation;
+using NPlugin.Infrastructure;
+using NPlugin.Services;
+using NPlugin.Services.Documentation.Dimensions;
+using NPlugin.UI.ViewModels;
+
+namespace NPlugin.Revit.ModelAudit;
+
+public sealed class ModelAudit : IExternalApplication
+{
+    private static string Output => Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_OUTPUT");
+    private static void Log(string message) => File.AppendAllText(Path.Combine(Output, "audit.log"), DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine);
+    public Result OnStartup(UIControlledApplication app) { app.Idling += Audit; return Result.Succeeded; }
+    public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
+    private static void Audit(object sender, IdlingEventArgs args)
+    {
+        var ui = (UIApplication)sender; ui.Idling -= Audit;
+        Document doc = null;
+        try
+        {
+            Log("START " + typeof(PrintService).Assembly.Location);
+            var path = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_RVT");
+            var options = new OpenOptions();
+            if (BasicFileInfo.Extract(path).IsWorkshared) options.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
+            doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
+            Log("MODEL " + doc.Title);
+            Check("INDEX", CheckIndex);
+            Check("PRINT", () => CheckPrint(doc));
+            Check("NAVIS", () => CheckNavis(doc));
+            var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(view => !view.IsTemplate && (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.EngineeringPlan || view.ViewType == ViewType.CeilingPlan)).ToList();
+            var plan = plans.Take(24).Select(view => new { View = view, Count = new FilteredElementCollector(doc, view.Id).OfClass(typeof(MEPCurve)).GetElementCount() }).OrderByDescending(item => item.Count).FirstOrDefault();
+            Log($"PLANS {plans.Count}, tested={plan?.View.Name}, curves={plan?.Count}");
+            if (plan != null) { Check("TAG", () => CheckTags(doc, plan.View)); Check("TAG CREATE", () => CheckTagCreation(doc, plan.View)); Check("DIM", () => CheckDimensions(doc, plan.View)); }
+            Log("DONE");
+        }
+        catch (Exception ex) { Log("FATAL " + ex); }
+        finally { if (doc != null) doc.Close(false); File.WriteAllText(Path.Combine(Output, "finished.txt"), "done"); }
+    }
+    private static void Check(string name, Action action) { try { action(); } catch (Exception e) { Log(name + " FAILED " + e); } }
+    private static object Invoke(Type type, string method, object instance, params object[] parameters) => type.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance).Invoke(instance, parameters);
+    private static void CheckIndex()
+    {
+        var random = new Random(42);
+        OutlineUV Box(double maxSize)
+        {
+            var x = random.NextDouble() * 400 - 200; var y = random.NextDouble() * 400 - 200;
+            return new OutlineUV(new UV(x, y), new UV(x + random.NextDouble() * maxSize, y + random.NextDouble() * maxSize));
+        }
+        var boxes = Enumerable.Range(0, 3000).Select(i => Box(i % 100 == 0 ? 5000 : 12)).ToList();
+        var type = typeof(SmartDimensionEngine).Assembly.GetType("NPlugin.Services.Documentation.Dimensions.OutlineSpatialIndex");
+        if (type == null) { Log("INDEX unavailable in this build"); return; }
+        var index = Activator.CreateInstance(type, new object[] { boxes, 12.0 });
+        var method = type.GetMethod("Intersects"); var mismatches = 0;
+        for (var i = 0; i < 1000; i++)
+        {
+            var query = Box(i % 100 == 0 ? 5000 : 8);
+            if ((bool)method.Invoke(index, new object[] { query }) != boxes.Any(box => box.Intersects(query))) mismatches++;
+        }
+        Log($"INDEX queries=1000 mismatches={mismatches}");
+    }
+    private static void CheckPrint(Document doc)
+    {
+        var vm = new BatchPrintViewModel(); var timer = Stopwatch.StartNew();
+        Invoke(typeof(PrintService), "LoadSheets", null, doc, vm);
+        var count = vm.Sheets.Count; Log($"PRINT sheets={count} ms={timer.ElapsedMilliseconds}");
+        if (count == 0) return;
+        var set = new FilteredElementCollector(doc).OfClass(typeof(ViewSheetSet)).Cast<ViewSheetSet>().FirstOrDefault(s => s.Views.Cast<View>().OfType<ViewSheet>().Any(v => !v.IsPlaceholder && v.CanBePrinted));
+        if (set != null)
+        {
+            var expected = set.Views.Cast<View>().OfType<ViewSheet>().Count(v => !v.IsPlaceholder && v.CanBePrinted);
+            vm.SelectedSheetSet = set.Name; Log($"PRINT selectedSet={set.Name} filtered={vm.Sheets.Count} expected={expected}");
+        }
+        else
+        {
+            var id = vm.Sheets[0].Id; vm.SetParamValues(new[] { new KeyValuePair<string, string>("$set$audit|" + id, "") });
+            vm.SelectedSheetSet = "audit"; Log($"PRINT synthetic filtered={vm.Sheets.Count} expected=1");
+        }
+        vm.SelectedSheetSet = null; Log($"PRINT cleared={vm.Sheets.Count} expected={count}");
+        vm.GroupByFormat = true; Log("PRINT formatFolder=" + vm.CaptureSettings().GroupByFormat);
+        var pdfDir = Path.Combine(Output, "PDF"); Directory.CreateDirectory(pdfDir);
+        var sheet = (ViewSheet)doc.GetElement(Ids.Of(vm.Sheets[0].Id));
+        var pdf = PrintExportEngine.ExportSheet(doc, sheet, "PDF", vm.CaptureSettings(), Path.Combine(pdfDir, "audit-sheet"));
+        Log($"PRINT PDF exists={File.Exists(pdf)} bytes={(File.Exists(pdf) ? new FileInfo(pdf).Length : 0)}");
+    }
+    private static void CheckNavis(Document doc)
+    {
+        var vm = new NavisworksViewModel(); Invoke(typeof(NavisworksViewService), "LoadViews", null, doc, vm);
+        Log($"NAVIS templates={vm.Views.Count} selected={vm.SelectedView?.Name} hideLinks={vm.HideLinks} status={vm.Status}");
+        if (vm.SelectedView == null) return;
+        vm.NewName = "NPlugin audit NWC"; vm.HideLinks = true;
+        Invoke(typeof(NavisworksViewService), "Create", null, doc, vm.CaptureSettings(), vm);
+        var v = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(x => x.Name == vm.NewName);
+        if (v != null) Log($"NAVIS created={v.Name} visibleLinks={new FilteredElementCollector(doc, v.Id).OfClass(typeof(RevitLinkInstance)).GetElementCount()}");
+        else Log("NAVIS failed " + vm.Status);
+    }
+    private static void CheckTags(Document doc, ViewPlan plan)
+    {
+        var vm = new TagSolverViewModel(true) { UseActiveView = false };
+        vm.AvailableViews.Add(new TagViewRow { Id = Ids.GetValue(plan.Id), Name = plan.Name, IsSelected = true });
+        var service = new TagSolverService(null, vm); Invoke(typeof(TagSolverService), "Load", service, doc);
+        foreach (var row in vm.Categories) Log($"TAG {row.Name} elements={row.Count} types={row.TagTypes.Count}");
+        var equipment = new FilteredElementCollector(doc, plan.Id).OfCategory(BuiltInCategory.OST_MechanicalEquipment).WhereElementIsNotElementType().GetElementCount();
+        Log($"TAG categories={vm.Categories.Count} equipmentInView={equipment}");
+    }
+    private static void CheckTagCreation(Document doc, ViewPlan plan)
+    {
+        using (var rollback = new TransactionGroup(doc, "Audit actual tags"))
+        {
+            rollback.Start();
+            ViewPlan view;
+            using (var tx = new Transaction(doc, "Audit duplicate view"))
+            {
+                tx.Start(); view = (ViewPlan)doc.GetElement(plan.Duplicate(ViewDuplicateOption.Duplicate));
+                view.Name = "NPlugin audit category marks"; view.ViewTemplateId = ElementId.InvalidElementId; tx.Commit();
+            }
+            var service = new TagSolverService(null, new TagSolverViewModel(true));
+            var roots = (List<TagGroup>)Invoke(typeof(TagSolverService), "BuildGroups", service, doc, new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElements());
+            foreach (var root in roots)
+            {
+                if (root.TagSymbols.Count == 0) { Log("TAG CREATE missing family " + root.Name); continue; }
+                var sample = root.Elements.Take(2).ToList(); root.Elements = sample;
+                using (var tx = new Transaction(doc, "Audit category " + root.Name))
+                {
+                    tx.Start();
+                    var report = PlanTaggingEngine.Apply(view, new List<TagGroup> { root }, new PipeTaggingOptions { PipeIsSegment = true, TagVerticalPipes = true }, PlanTaggingMode.AddMissing, true, false, true);
+                    Log($"TAG CREATE {root.Name} sample={sample.Count} created={report.Created} failed={report.Failed} issues={report.Issues.Count}");
+                    foreach (var issue in report.Issues.Take(2)) Log("TAG ISSUE " + issue);
+                    tx.RollBack();
+                }
+            }
+            rollback.RollBack();
+        }
+    }
+    private static void CheckDimensions(Document doc, ViewPlan plan)
+    {
+        var sources = new List<DimensionSource> { new DimensionSource { Kind = DimensionSourceKind.Host, Priority = 30 } };
+        foreach (var link in new FilteredElementCollector(doc, plan.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().Where(v => v.GetLinkDocument() != null)) sources.Add(new DimensionSource { Link = link, Kind = DimensionSourceKind.OtherLink, Priority = 10 });
+        var settings = SmartDimensionSettings.CreateDefault(); var timer = Stopwatch.StartNew(); var ticks = 0; var processed = 0;
+        using (var tx = new TransactionGroup(doc, "Audit dimension iteration"))
+        {
+            tx.Start(); var result = SmartDimensionEngine.Run(plan, settings, sources, false, () => timer.Elapsed.TotalSeconds >= 90 || processed >= 30, text => { if (++ticks % 10 == 1) Log("DIM phase " + text); }, (done,total) => { processed = done; if (done % 5 == 0) Log($"DIM {done}/{total}"); });
+            tx.RollBack(); Log($"DIM bounded progress={processed} callbacks={ticks} created={result.Created} elapsed={timer.Elapsed.TotalSeconds:F1}s cancelled={timer.Elapsed.TotalSeconds>=90 || processed>=30}");
+        }
+    }
+}
