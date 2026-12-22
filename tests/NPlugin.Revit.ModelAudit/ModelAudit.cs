@@ -37,6 +37,8 @@ public sealed class ModelAudit : IExternalApplication
             if (BasicFileInfo.Extract(path).IsWorkshared) options.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
             doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
             Log("MODEL " + doc.Title);
+            var parameterOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PARAMETER_ONLY") == "1";
+            if (parameterOnly) { Check("PARAM", () => CheckParametrization(doc)); Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var extraOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EXTRA_ONLY") == "1";
             if (extraOnly) { Check("PRINT", () => CheckPrint(doc)); Check("SHEET COPY", () => CheckSheetCopy(doc)); Check("OWNERSHIP", () => CheckOwnership(doc)); Check("SCHEDULE", () => CheckSchedule(doc)); Check("MEP", () => CheckMepConnections(doc)); Log("DONE"); return; }
             var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
