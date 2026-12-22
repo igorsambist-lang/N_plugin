@@ -189,7 +189,9 @@ public class TagSolverService
         if (!doc.Equals(_loadedDocument) || _leavesByView.Count == 0 ||
             !new HashSet<long>(ResolveTargetViews(doc).Select(v => Ids.GetValue(v.Id))).SetEquals(_leavesByView.Keys))
         {
-            _vm.ShowError(Loc.Get("Tag_EmptyCategoriesHint"));
+            Load(doc);
+            if (_leavesByView.Count > 0 && doc.Equals(_loadedDocument))
+                _vm.Status = Loc.Get("Tag_ReviewRefreshedCategories");
             return;
         }
 
@@ -361,8 +363,7 @@ public class TagSolverService
 
             if (_vm.CancellationRequested)
             {
-                _vm.ShowResult(created, moved, elevationCreated, alreadyTagged, failedMarks, failedViews);
-                _vm.Status = Loc.Get("Tag_Stopped");
+                _vm.ShowError(Loc.Get("Tag_Stopped") + Environment.NewLine + Loc.Format("Tag_ProcessingDoneSummary", _vm.ViewsDone, failedViews) + Loc.Format("Tag_MarksCreatedSummary", created, alreadyTagged));
                 return;
             }
             if (_vm.PlanOnly)
