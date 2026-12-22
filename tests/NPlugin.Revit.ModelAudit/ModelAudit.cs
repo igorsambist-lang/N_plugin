@@ -42,17 +42,19 @@ public sealed class ModelAudit : IExternalApplication
             var printOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PRINT_ONLY") == "1";
             if (printOnly) { Check("PRINT", () => CheckPrint(doc)); Log("DONE"); return; }
             var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
-            if (!equipmentOnly) Check("INDEX", CheckIndex);
-            if (!equipmentOnly) Check("PRINT", () => CheckPrint(doc));
-            if (!equipmentOnly) Check("NAVIS", () => CheckNavis(doc));
-            if (!equipmentOnly) Check("PARAM", () => CheckParametrization(doc));
+            var dimensionsOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_DIMENSIONS_ONLY") == "1";
+            if (!equipmentOnly && !dimensionsOnly) Check("INDEX", CheckIndex);
+            if (!equipmentOnly && !dimensionsOnly) Check("PRINT", () => CheckPrint(doc));
+            if (!equipmentOnly && !dimensionsOnly) Check("NAVIS", () => CheckNavis(doc));
+            if (!equipmentOnly && !dimensionsOnly) Check("PARAM", () => CheckParametrization(doc));
             var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(view => !view.IsTemplate && (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.EngineeringPlan || view.ViewType == ViewType.CeilingPlan)).ToList();
             var requestedView = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PLAN");
             var selectedPlans = string.IsNullOrWhiteSpace(requestedView) ? plans.Take(24) : plans.Where(view => view.Name == requestedView);
             var plan = selectedPlans.Select(view => new { View = view, Count = new FilteredElementCollector(doc, view.Id).OfClass(typeof(MEPCurve)).GetElementCount() }).OrderByDescending(item => item.Count).FirstOrDefault();
             Log($"PLANS {plans.Count}, tested={plan?.View.Name}, curves={plan?.Count}");
             var resumeOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_RESUME_ONLY") == "1";
-            if (plan != null && resumeOnly) Check("DIM RESUME", () => CheckDimensionResume(doc, plan.View));
+            if (plan != null && dimensionsOnly) Check("DIM", () => CheckDimensions(doc, plan.View));
+            else if (plan != null && resumeOnly) Check("DIM RESUME", () => CheckDimensionResume(doc, plan.View));
             else if (plan != null) { Check("TAG", () => CheckTags(doc, plan.View)); Check("TAG CREATE", () => CheckTagCreation(doc, plan.View)); if (!equipmentOnly || Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_FINAL_DIMENSIONS") == "1") Check("DIM", () => CheckDimensions(doc, plan.View)); }
             Log("DONE");
         }
