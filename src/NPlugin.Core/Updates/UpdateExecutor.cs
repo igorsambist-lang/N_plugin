@@ -43,8 +43,14 @@ public class UpdateExecutor
             result.LocalVersion = local;
             Log(Loc.Format("Upd_LocalVersion", local ?? Loc.Get("Upd_NotInstalled")));
 
-            var manifest = preloadedManifest ?? await _client.GetManifestAsync(config.ServerUrl);
             var baseUrl = preloadedBaseUrl ?? config.ServerUrl;
+            if (preloadedManifest == null && string.Equals(baseUrl.TrimEnd('/'), UpdaterConfig.DefaultServerUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                var release = await new GitHubReleaseService().GetLatestReleaseAsync();
+                if (string.IsNullOrWhiteSpace(release?.ManifestUrl)) throw new InvalidDataException("В актуальном релизе GitHub отсутствует manifest.json.");
+                baseUrl = release.ManifestUrl.Substring(0, release.ManifestUrl.LastIndexOf('/'));
+            }
+            var manifest = preloadedManifest ?? await _client.GetManifestAsync(baseUrl);
             result.ServerVersion = manifest.Version;
             Log(Loc.Format("Upd_ServerVersion", manifest.Version, manifest.Date));
             if (!string.IsNullOrEmpty(manifest.ReleaseNotes))

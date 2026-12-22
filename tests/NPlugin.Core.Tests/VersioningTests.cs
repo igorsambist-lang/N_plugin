@@ -80,4 +80,18 @@ public class VersioningTests
     {
         Assert.Equal(expected, Versioning.DisplayVersion(new System.Version(assembly), installed));
     }
+    [Theory]
+    [InlineData("https://example.com/nplugin", UpdaterConfig.DefaultServerUrl)]
+    [InlineData("https://example.com/nplugin/", UpdaterConfig.DefaultServerUrl)]
+    [InlineData("https://updates.example.org/custom", "https://updates.example.org/custom")]
+    public void UpdaterConfig_MigratesLegacyDefaultAndPreservesCustomServer(string input, string expected)
+    {
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            new UpdaterConfig { ServerUrl = input }.Save(path);
+            Assert.Equal(expected, UpdaterConfig.Load(path).ServerUrl);
+        }
+        finally { System.IO.File.Delete(path); }
+    }
 }

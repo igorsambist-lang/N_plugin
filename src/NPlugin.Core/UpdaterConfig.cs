@@ -7,7 +7,8 @@ namespace NPlugin.Core;
 public class UpdaterConfig
 {
     /// <summary>Базовый URL сервера обновлений (без слэша в конце).</summary>
-    public string ServerUrl { get; set; } = "https://example.com/nplugin";
+    public const string DefaultServerUrl = NPlugin.Core.Manager.GitHubReleaseService.RepoUrl + "/releases/latest/download";
+    public string ServerUrl { get; set; } = DefaultServerUrl;
 
     public bool AutoCheck { get; set; } = true;
 
@@ -19,7 +20,12 @@ public class UpdaterConfig
         try
         {
             if (File.Exists(path))
-                return Json.Deserialize<UpdaterConfig>(File.ReadAllText(path)) ?? new UpdaterConfig();
+            {
+                var config = Json.Deserialize<UpdaterConfig>(File.ReadAllText(path)) ?? new UpdaterConfig();
+                if (string.IsNullOrWhiteSpace(config.ServerUrl) || string.Equals(config.ServerUrl.TrimEnd('/'), "https://example.com/nplugin", StringComparison.OrdinalIgnoreCase))
+                    config.ServerUrl = DefaultServerUrl;
+                return config;
+            }
         }
         catch (Exception)
         {
