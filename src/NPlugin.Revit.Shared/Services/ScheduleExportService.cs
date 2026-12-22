@@ -57,7 +57,11 @@ public class ScheduleExportService
                 {
                     using var workbook = new XLWorkbook();
                     WriteSchedule(workbook, schedule, UniqueSheetName(workbook, schedule.Name));
-                    workbook.SaveAs(Path.Combine(settings.OutputPath, FileNameTemplate.Sanitize(schedule.Name) + ".xlsx"));
+                    NPlugin.Core.Export.ExportFilePublisher.Publish(Path.Combine(settings.OutputPath, FileNameTemplate.Sanitize(schedule.Name)), staged =>
+                    {
+                        workbook.SaveAs(staged + ".xlsx");
+                        return staged + ".xlsx";
+                    });
                 }
             }
             else
@@ -77,8 +81,22 @@ public class ScheduleExportService
                         name = UniqueSheetName(workbook, schedule.Name);
                     WriteSchedule(workbook, schedule, name);
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(settings.OutputPath) ?? ".");
-                workbook.SaveAs(settings.OutputPath);
+                var output = Path.GetFullPath(settings.OutputPath);
+                var directory = Path.GetDirectoryName(output);
+                Directory.CreateDirectory(directory);
+                var temporary = Path.Combine(directory, ".npl_" + Guid.NewGuid().ToString("N") + ".xlsx");
+                try
+                {
+                    workbook.SaveAs(temporary);
+                    if (new FileInfo(temporary).Length == 0) throw new IOException("Не создан файл Excel.");
+                    if (File.Exists(output))
+                    {
+                        if (!existing) throw new IOException("Файл уже существует. Выберите другое имя или режим обновления: " + output);
+                        File.Replace(temporary, output, null);
+                    }
+                    else File.Move(temporary, output);
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
             }
             vm.Status = $"Экспортировано таблиц: {schedules.Count}. Путь: {settings.OutputPath}";
         }
