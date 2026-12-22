@@ -35,6 +35,15 @@ public class TagSolverService
         { BuiltInCategory.OST_DuctFitting, BuiltInCategory.OST_DuctFittingTags },
         { typeof(PipeInsulation), BuiltInCategory.OST_PipeInsulationsTags },
         { BuiltInCategory.OST_Sprinklers, BuiltInCategory.OST_SprinklerTags },
+        { BuiltInCategory.OST_PlumbingFixtures, BuiltInCategory.OST_PlumbingFixtureTags },
+        { BuiltInCategory.OST_ElectricalEquipment, BuiltInCategory.OST_ElectricalEquipmentTags },
+        { BuiltInCategory.OST_ElectricalFixtures, BuiltInCategory.OST_ElectricalFixtureTags },
+        { BuiltInCategory.OST_LightingFixtures, BuiltInCategory.OST_LightingFixtureTags },
+        { BuiltInCategory.OST_CableTray, BuiltInCategory.OST_CableTrayTags },
+        { BuiltInCategory.OST_CableTrayFitting, BuiltInCategory.OST_CableTrayFittingTags },
+        { BuiltInCategory.OST_Conduit, BuiltInCategory.OST_ConduitTags },
+        { BuiltInCategory.OST_ConduitFitting, BuiltInCategory.OST_ConduitFittingTags },
+        { BuiltInCategory.OST_GenericModel, BuiltInCategory.OST_GenericModelTags },
     };
 
     // Соединительные детали по умолчанию выключены.
@@ -431,8 +440,6 @@ public class TagSolverService
 
     private static bool IsWorkable(Element element)
     {
-        if (element is FamilyInstance family)
-            return family.MEPModel != null && GetTypeOrCategory(element) != null;
         return GetTypeOrCategory(element) != null;
     }
 
@@ -447,7 +454,9 @@ public class TagSolverService
             return WorkableAssociation.ContainsKey(bic) ? bic : null;
         }
         var type = element.GetType();
-        return WorkableAssociation.ContainsKey(type) ? type : null;
+        if (WorkableAssociation.ContainsKey(type)) return type;
+        var categoryId = element.Category == null ? (BuiltInCategory)0 : (BuiltInCategory)(int)Ids.GetValue(element.Category.Id);
+        return WorkableAssociation.ContainsKey(categoryId) && !(element is ElementType) ? (object)categoryId : null;
     }
 
     private static TagGroup CreateGroup(Document doc, object key, List<Element> elements)
@@ -473,8 +482,7 @@ public class TagSolverService
             .OfCategory(tagCategory)
             .Cast<FamilySymbol>()
             .ToList();
-        if (!symbols.Any())
-            return null;
+
 
         var first = elements[0];
         var kind = TagGroupKind.Generic;
@@ -495,7 +503,7 @@ public class TagSolverService
             TagSymbols = symbols,
             Kind = kind,
             DefaultSelected = !DefaultOff.Contains(key),
-            SelectedTagTypeId = Ids.GetValue(symbols[0].Id),
+            SelectedTagTypeId = symbols.Count > 0 ? Ids.GetValue(symbols[0].Id) : 0,
         };
         return group;
     }
@@ -561,7 +569,7 @@ public class TagSolverService
         var row = new TagCategoryRow
         {
             Key = group.Key,
-            Name = group.Name,
+            Name = group.TagSymbols.Count == 0 ? group.Name + " — " + Loc.Get("Tag_NoLoadedFamily") : group.Name,
             Count = group.Elements.Count,
             IsPipeOptions = group.Kind == TagGroupKind.Pipe,
         };

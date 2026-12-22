@@ -12,6 +12,7 @@ public class ViewItem
     public string Name { get; set; }
     public bool? HideAnnotations { get; set; }
     public bool? HideImports { get; set; }
+    public bool? HideLinks { get; set; }
     public bool? FineDetail { get; set; }
     public override string ToString() => Name;
 }
@@ -22,6 +23,7 @@ public class NavisworksSettings
     public string NewName { get; set; }
     public bool HideAnnotations { get; set; }
     public bool HideImports { get; set; }
+    public bool HideLinks { get; set; } = true;
     public bool FineDetail { get; set; }
     public bool ExportNwc { get; set; }
     public string NwcFolder { get; set; }
@@ -40,6 +42,7 @@ public class NavisworksViewModel : ViewModelBase
             if (!SetProperty(ref _selectedView, value) || value == null) return;
             if (value.HideAnnotations.HasValue) HideAnnotations = value.HideAnnotations.Value;
             if (value.HideImports.HasValue) HideImports = value.HideImports.Value;
+            if (value.HideLinks.HasValue) HideLinks = value.HideLinks.Value;
             if (value.FineDetail.HasValue) FineDetail = value.FineDetail.Value;
         }
     }
@@ -51,6 +54,8 @@ public class NavisworksViewModel : ViewModelBase
         set => SetProperty(ref _newName, value);
     }
 
+    private bool _hideLinks = true;
+    public bool HideLinks { get => _hideLinks; set => SetProperty(ref _hideLinks, value); }
     private bool _hideAnnotations = true;
     public bool HideAnnotations
     {
@@ -100,16 +105,19 @@ public class NavisworksViewModel : ViewModelBase
         set => SetProperty(ref _busy, value);
     }
 
+    public event Action ManageTemplatesRequested;
     public event Action RefreshRequested;
     public event Action<NavisworksSettings> CreateRequested;
     public event Action<NavisworksSettings> SaveTemplateRequested;
 
+    public RelayCommand ManageTemplatesCommand { get; }
     public RelayCommand RefreshCommand { get; }
     public RelayCommand CreateCommand { get; }
     public RelayCommand SaveTemplateCommand { get; }
 
     public NavisworksViewModel()
     {
+        ManageTemplatesCommand = new RelayCommand(_ => ManageTemplatesRequested?.Invoke(), _ => !Busy && SelectedView != null);
         RefreshCommand = new RelayCommand(_ => RefreshRequested?.Invoke(), _ => !Busy);
         SaveTemplateCommand = new RelayCommand(_ => SaveTemplateRequested?.Invoke(CaptureSettings()), _ => !Busy && SelectedView != null);
         CreateCommand = new RelayCommand(_ => CreateRequested?.Invoke(CaptureSettings()),
@@ -125,6 +133,7 @@ public class NavisworksViewModel : ViewModelBase
             NewName = (NewName ?? "").Trim(),
             HideAnnotations = HideAnnotations,
             HideImports = HideImports,
+            HideLinks = HideLinks,
             FineDetail = FineDetail,
             ExportNwc = ExportNwc,
             NwcFolder = NwcFolder

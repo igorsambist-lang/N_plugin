@@ -24,6 +24,24 @@ public class NavisworksViewService
         vm.RefreshRequested += () => _runner.Run(ui => LoadViews(ui.ActiveUIDocument?.Document, vm));
         vm.CreateRequested += settings => _runner.Run(ui => Create(ui.ActiveUIDocument?.Document, settings, vm));
         vm.SaveTemplateRequested += settings => _runner.Run(ui => SaveTemplate(ui.ActiveUIDocument?.Document, settings, vm));
+        vm.ManageTemplatesRequested += () => _runner.Run(ui =>
+        {
+            var command = RevitCommandId.LookupPostableCommandId(PostableCommand.ManageViewTemplates);
+            if (ui.CanPostCommand(command))
+            {
+                var doc = ui.ActiveUIDocument?.Document;
+                EventHandler<Autodesk.Revit.UI.Events.IdlingEventArgs> refresh = null;
+                refresh = (sender, args) =>
+                {
+                    var application = (UIApplication)sender;
+                    application.Idling -= refresh;
+                    if (application.ActiveUIDocument?.Document?.Equals(doc) == true) LoadViews(doc, vm);
+                };
+                ui.PostCommand(command);
+                ui.Idling += refresh;
+            }
+            else vm.Status = Loc.Get("Common_RefreshList");
+        });
         vm.RefreshCommand.Execute(null);
     }
 
@@ -52,6 +70,7 @@ public class NavisworksViewService
                 temporary.AreModelCategoriesHidden = false;
                 temporary.AreAnalyticalModelCategoriesHidden = true;
                 HideCategories(temporary, true, true);
+                SetLinksHidden(temporary, true);
                 defaultTemplate = (View3D)temporary.CreateViewTemplate();
                 defaultTemplate.Name = ViewUtils.UniqueViewName(ViewUtils.GetViewNames(doc), DefaultTemplateName);
                 doc.Delete(temporary.Id);
@@ -72,6 +91,7 @@ public class NavisworksViewService
             Id = Ids.GetValue(view.Id), Name = view.Name,
             HideAnnotations = view.AreAnnotationCategoriesHidden,
             HideImports = view.AreImportCategoriesHidden,
+            HideLinks = view.CanCategoryBeHidden(Ids.Of((long)BuiltInCategory.OST_RvtLinks)) ? view.GetCategoryHidden(Ids.Of((long)BuiltInCategory.OST_RvtLinks)) : (bool?)null,
             FineDetail = view.DetailLevel == ViewDetailLevel.Fine
         };
     }
@@ -97,6 +117,7 @@ public class NavisworksViewService
         if (settings.FineDetail) view.DetailLevel = ViewDetailLevel.Fine;
         else if (view.DetailLevel == ViewDetailLevel.Fine) view.DetailLevel = ViewDetailLevel.Medium;
         HideCategories(view, settings.HideAnnotations, settings.HideImports);
+        SetLinksHidden(view, settings.HideLinks);
     }
     private static void Create(Document doc, NavisworksSettings settings, NavisworksViewModel vm)
     {
@@ -168,6 +189,17 @@ public class NavisworksViewService
         view.IsSectionBoxActive = false;
         if (source != null && source.IsTemplate) view.ApplyViewTemplateParameters(source);
         return view;
+    }
+
+    private static void SetLinksHidden(View3D view, bool hidden)
+    {
+        var category = Ids.Of((long)BuiltInCategory.OST_RvtLinks);
+        if (view.CanCategoryBeHidden(category)) { view.SetCategoryHidden(category, hidden); return; }
+        if (view.IsTemplate) return;
+        var links = new FilteredElementCollector(view.Document).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>()
+            .Where(link => link.CanBeHidden(view) && link.IsHidden(view) != hidden).Select(link => link.Id).ToList();
+        if (links.Count == 0) return;
+        if (hidden) view.HideElements(links); else view.UnhideElements(links);
     }
 
     private static void HideCategories(View3D view, bool hideAnnotations, bool hideImports)
