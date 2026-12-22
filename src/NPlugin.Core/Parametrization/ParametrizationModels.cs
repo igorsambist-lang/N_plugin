@@ -30,6 +30,7 @@ public class ParametrizationConfig
 {
     public string Name { get; set; } = "Новая конфигурация";
     public ParametrizationScope Scope { get; set; } = ParametrizationScope.ActiveView;
+    public bool RollbackOnError { get; set; }
     public List<ParametrizationStrategy> Strategies { get; set; } = new List<ParametrizationStrategy>();
 
     public ParametrizationConfig Clone() => Json.Deserialize<ParametrizationConfig>(Json.Serialize(this));

@@ -146,6 +146,16 @@ public class AeroSystem
             TakeFirstElement(outElement);
         }
 
+        if (Error) return;
+        var reached = new HashSet<ElementId>(CalculationTree.SelectMany(path => path).Where(section => section?.Element != null).Select(section => section.Element.Id));
+        var missing = InElements.Where(element => !ExclusionElements.Any(excluded => excluded.Id == element.Id) && !reached.Contains(element.Id)).ToList();
+        if (CalculationTree.Count == 0 || missing.Count > 0)
+        {
+            Error = true;
+            ErrorText = "Не найден полный расчётный путь. Недостигнутые элементы: " + string.Join(", ", missing.Select(element => Ids.GetValue(element.Id)));
+            return;
+        }
+
         // прикрепление местных потерь к соседним потерям на трение,
         // очистка дерева от узлов без трения
         foreach (var path in CalculationTree)
@@ -272,7 +282,8 @@ public class AeroSystem
             {
                 if (startParam != null && startParam.AsInteger() == 1)
                 {
-                    _currentPath.Add(sections.First().Value.First());
+                    var terminal = sections.First().Value.First() ?? new EmptySection(element);
+                    _currentPath.Add(terminal);
                     CalculationTree.Add(new List<AeroSection>(_currentPath));
                     _currentPath.Clear();
                 }
@@ -304,9 +315,12 @@ public class AeroSystem
                 _currentPath = new List<AeroSection>(saved);
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // отдельные ветви пропускаются
+            Error = true;
+            ErrorText = (ErrorText ?? string.Empty) + Environment.NewLine + "Элемент " + Ids.GetValue(element.Id) + ": " + ex.Message;
+            _errorElement = element;
+            Log.Warn(Name + " — " + ErrorText);
         }
     }
 
@@ -507,6 +521,7 @@ public class AeroSystem
             else if (SameCategory(fi, _ductFittingCat) || SameCategory(fi, _ductTerminalCat))
                 section = new Bend(fi);
 
+            if (section == null) throw new InvalidOperationException("Неподдерживаемый соединительный элемент: " + fi.Name);
             var key = Ids.GetValue(branches.First().Value.Owner.Id) * 1000 + 1;
             result.Add(key, new List<AeroSection> { section });
             return result;
@@ -525,7 +540,7 @@ public class AeroSystem
         }
         else
         {
-            sections.Add(new List<AeroSection> { new ErrorSection(fi) });
+            throw new InvalidOperationException("Неподдерживаемое число ответвлений: " + branches.Count + " — " + fi.Name);
         }
 
         var index = 0;
@@ -549,7 +564,6 @@ public class AeroCalculator
     private readonly List<AeroSystem> _systems;
     private readonly double _outsideTemperature;
     private readonly double _windSpeed;
-    private bool _noBlowerFlag;
 
     public AeroCalculator(List<AeroSystem> systems, double outsideTemperature, double windSpeed)
     {
@@ -568,8 +582,7 @@ public class AeroCalculator
                 var pathLoss = 0.0;
                 var flag = system.StartBlowerFlag;
                 var blowersLeft = path.Count(s => s is BlowerFi);
-                if (blowersLeft == 0)
-                    _noBlowerFlag = true;
+                var noBlower = blowersLeft == 0;
 
                 for (var i = 0; i < path.Count; i++)
                 {
@@ -584,7 +597,7 @@ public class AeroCalculator
                         continue;
                     }
 
-                    if (i == path.Count - 1 && _noBlowerFlag)
+                    if (i == path.Count - 1 && noBlower)
                         flag = !flag;
 
                     if (friction.Element == null)

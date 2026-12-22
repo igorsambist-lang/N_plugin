@@ -12,6 +12,7 @@ namespace NPlugin.Services;
 public class ViewCopyService
 {
     private readonly RevitActionRunner _runner;
+    private Document _loadedDocument;
 
     public ViewCopyService(RevitActionRunner runner)
     {
@@ -20,8 +21,9 @@ public class ViewCopyService
 
     public void Attach(ViewCopyViewModel vm)
     {
-        _runner.Run(ui => Load(ui, vm));
-        vm.CopyRequested += settings => _runner.Run(ui => Copy(ui, settings, vm));
+        _runner.Run(ui => { _loadedDocument = ui.ActiveUIDocument?.Document; Load(ui, vm); });
+        vm.CopyRequested += settings => _runner.RunForDocument(_loadedDocument, ui => Copy(ui, settings, vm),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
     }
 
     private static void Load(UIApplication ui, ViewCopyViewModel vm)
@@ -67,7 +69,8 @@ public class ViewCopyService
                             if (copy == null)
                                 continue;
                             copy.Name = ViewUtils.UniqueViewName(existingNames, TextReplacer.NumberedCopy(view.Name, i));
-                            sub.Commit();
+                            if (sub.Commit() != TransactionStatus.Committed)
+                                throw new InvalidOperationException("Revit отменил копирование вида.");
                             created++;
                         }
                         catch (Exception ex)
@@ -78,7 +81,11 @@ public class ViewCopyService
                     }
                 }
             }
-            tx.Commit();
+            if (tx.Commit() != TransactionStatus.Committed)
+            {
+                created = 0;
+                errors.Add("Revit отменил транзакцию копирования видов.");
+            }
         }
         vm.Status = $"Создано видов: {created}." + (errors.Count > 0 ? " Ошибки: " + string.Join("; ", errors.Take(5)) : "");
         Load(ui, vm);

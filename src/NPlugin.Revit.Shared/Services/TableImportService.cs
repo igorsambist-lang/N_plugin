@@ -20,6 +20,7 @@ public class TableImportService
     private static readonly Guid ElementTagSchemaGuid = new Guid("B8615829-57D4-5D4B-AE62-2DE3939898F6");
     private const string StorageName = "NPlugin.ImportedTables";
     private readonly RevitActionRunner _runner;
+    private Document _loadedDocument;
 
     public TableImportService(RevitActionRunner runner)
     {
@@ -28,12 +29,16 @@ public class TableImportService
 
     public void Attach(TableImportViewModel vm)
     {
-        _runner.Run(ui => Load(ui, vm));
+        _runner.Run(ui => { _loadedDocument = ui.ActiveUIDocument?.Document; Load(ui, vm); });
         vm.SourceBrowseRequested += path => LoadWorksheets(path, vm);
-        vm.ImportRequested += settings => _runner.Run(ui => Import(ui, settings, vm));
-        vm.UpdateRequested += ids => _runner.Run(ui => Update(ui, ids, vm));
-        vm.DeleteRequested += ids => _runner.Run(ui => Delete(ui, ids, vm));
-        vm.OpenViewRequested += id => _runner.Run(ui => OpenView(ui, id));
+        vm.ImportRequested += settings => _runner.RunForDocument(_loadedDocument, ui => Import(ui, settings, vm),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
+        vm.UpdateRequested += ids => _runner.RunForDocument(_loadedDocument, ui => Update(ui, ids, vm),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
+        vm.DeleteRequested += ids => _runner.RunForDocument(_loadedDocument, ui => Delete(ui, ids, vm),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
+        vm.OpenViewRequested += id => _runner.RunForDocument(_loadedDocument, ui => OpenView(ui, id),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
         vm.OpenSourceRequested += OpenSource;
     }
 

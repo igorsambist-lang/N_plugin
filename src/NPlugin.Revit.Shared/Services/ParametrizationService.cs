@@ -17,15 +17,26 @@ namespace NPlugin.Services;
 public class ParametrizationService
 {
     private readonly RevitActionRunner _runner;
+    private readonly Document _document;
 
-    public ParametrizationService(RevitActionRunner runner)
+    public ParametrizationService(RevitActionRunner runner, Document document = null)
     {
         _runner = runner;
+        _document = document;
     }
 
     public void Attach(ParametrizationViewModel vm)
     {
-        vm.RunRequested += (config, checkOnly) => _runner.Run(ui => Run(ui.ActiveUIDocument, config, checkOnly, vm));
+        vm.RunRequested += (config, checkOnly) => _runner.Run(ui =>
+        {
+            if (_document != null && ui.ActiveUIDocument?.Document?.Equals(_document) != true)
+            {
+                vm.Status = Loc.Get("Common_RefreshList");
+                vm.Busy = false;
+                return;
+            }
+            Run(ui.ActiveUIDocument, config, checkOnly, vm);
+        });
     }
 
     private static void Run(UIDocument uidoc, ParametrizationConfig config, bool checkOnly, ParametrizationViewModel vm)
@@ -140,14 +151,14 @@ public class ParametrizationService
                                 if (checkOnly)
                                 {
                                     differences++;
-                                    AddRow(rows, strategy, rule, target, ConvertToString(value) + " ≠ " + ConvertToString(ReadParameter(parameter)));
+                                    AddRow(rows, strategy, rule, target, DisplayParameterValue(doc, parameter, ReadParameter(parameter)) + " → " + DisplayParameterValue(doc, parameter, value));
                                     targetSimulated[NormalizeParameterKey(assignment.TargetParameter)] = value;
                                 }
                                 else
                                 {
                                     WriteParameter(doc, parameter, value);
                                     processed++;
-                                    AddRow(rows, strategy, rule, target, ConvertToString(value));
+                                    AddRow(rows, strategy, rule, target, DisplayParameterValue(doc, parameter, value));
                                 }
                             }
                             catch (Exception ex)
@@ -162,6 +173,13 @@ public class ParametrizationService
 
             if (transaction != null)
             {
+                if (config.RollbackOnError && errors > 0)
+                {
+                    transaction.RollBack();
+                    scope.Transaction(false);
+                    vm.SetResults(rows, Loc.Get("Parametrization_RolledBack"));
+                    return;
+                }
                 var committed = transaction.Commit() == TransactionStatus.Committed;
                 scope.Transaction(committed);
                 if (!committed) throw new InvalidOperationException("Revit отменил запись параметров.");
@@ -337,8 +355,11 @@ public class ParametrizationService
         name = NormalizeParameterKey(name);
         if (Guid.TryParse(name, out var guid)) return target.get_Parameter(guid);
         if (Enum.TryParse<BuiltInParameter>(name, true, out var builtIn) && Enum.IsDefined(typeof(BuiltInParameter), builtIn)) return target.get_Parameter(builtIn);
-        return target.LookupParameter(name) ?? target.Parameters.Cast<Parameter>()
-            .FirstOrDefault(p => string.Equals(p.Definition?.Name, name, StringComparison.OrdinalIgnoreCase));
+        var matches = target.Parameters.Cast<Parameter>()
+            .Where(p => string.Equals(p.Definition?.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count > 1)
+            throw new InvalidOperationException("Неоднозначный параметр «" + name + "». Укажите GUID или идентификатор встроенного параметра.");
+        return matches.SingleOrDefault();
     }
 
     private static object ReadParameter(Parameter parameter)
@@ -355,6 +376,17 @@ public class ParametrizationService
         }
     }
 
+    private static string DisplayParameterValue(Document doc, Parameter parameter, object value)
+    {
+        if (parameter.StorageType == StorageType.Double && value != null && TryDouble(value, out var number))
+        {
+            var spec = parameter.Definition.GetDataType();
+            if (UnitUtils.IsMeasurableSpec(spec))
+                return UnitFormatUtils.Format(doc.GetUnits(), spec, number, false);
+        }
+        return ConvertToString(value);
+    }
+
     private static object NormalizeValue(Document doc, Parameter parameter, object value)
     {
         if (parameter.StorageType == StorageType.Double && value is string formatted)
@@ -368,7 +400,7 @@ public class ParametrizationService
             }
         }
         if (parameter.StorageType == StorageType.ElementId)
-            return Ids.GetValue(ResolveElementId(doc, value));
+            return Ids.GetValue(ResolveElementId(doc, parameter, value));
         return value;
     }
     private static void WriteParameter(Document doc, Parameter parameter, object value)
@@ -390,7 +422,7 @@ public class ParametrizationService
                     throw new InvalidOperationException("Revit не принял значение параметра " + parameter.Definition.Name);
                 break;
             case StorageType.ElementId:
-                if (!parameter.Set(ResolveElementId(doc, value)))
+                if (!parameter.Set(ResolveElementId(doc, parameter, value)))
                     throw new InvalidOperationException("Revit не принял значение параметра " + parameter.Definition.Name);
                 break;
             default:
@@ -398,17 +430,22 @@ public class ParametrizationService
         }
     }
 
-    private static ElementId ResolveElementId(Document doc, object value)
+    private static ElementId ResolveElementId(Document doc, Parameter parameter, object value)
     {
         if (value is ElementId id)
             return id;
         if (value is int || value is long || value is double)
             return Ids.Of(Convert.ToInt64(value, CultureInfo.InvariantCulture));
         var name = ConvertToString(value);
-        var element = new FilteredElementCollector(doc).FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (element == null)
-            throw new InvalidOperationException("Элемент не найден по имени: " + name);
-        return element.Id;
+        var current = parameter.HasValue ? doc.GetElement(parameter.AsElementId()) : null;
+        var category = current?.Category?.Id;
+        var matches = new FilteredElementCollector(doc)
+            .Where(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                (current == null || e.GetType() == current.GetType() && (category == null || e.Category?.Id == category)))
+            .Take(2).ToList();
+        if (matches.Count == 0) throw new InvalidOperationException("Элемент не найден по имени: " + name);
+        if (matches.Count > 1) throw new InvalidOperationException("Неоднозначное имя элемента: " + name + ". Укажите ElementId.");
+        return matches[0].Id;
     }
 
     private static bool ValuesEqual(Parameter parameter, object value, double tolerance, bool caseSensitive) =>

@@ -12,6 +12,7 @@ namespace NPlugin.Services;
 public class SheetCopyService
 {
     private readonly RevitActionRunner _runner;
+    private Document _loadedDocument;
 
     public SheetCopyService(RevitActionRunner runner)
     {
@@ -20,8 +21,9 @@ public class SheetCopyService
 
     public void Attach(SheetCopyViewModel vm)
     {
-        _runner.Run(ui => Load(ui, vm));
-        vm.CopyRequested += settings => _runner.Run(ui => Copy(ui, settings, vm));
+        _runner.Run(ui => { _loadedDocument = ui.ActiveUIDocument?.Document; Load(ui, vm); });
+        vm.CopyRequested += settings => _runner.RunForDocument(_loadedDocument, ui => Copy(ui, settings, vm),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
     }
 
     private static void Load(UIApplication ui, SheetCopyViewModel vm)
@@ -74,7 +76,7 @@ public class SheetCopyService
                         handling.SetClearAfterRollback(true);
                         handling.SetForcedModalHandling(true);
                         tx.SetFailureHandlingOptions(handling);
-                        var newSheetId = CopySheet(doc, source, index, number, settings, ViewUtils.GetViewNames(doc));
+                        var newSheetId = CopySheet(doc, source, index, number, settings, ViewUtils.GetViewNames(doc), errors);
                         if (tx.Commit() == TransactionStatus.Committed)
                         {
                             sheetNumbers.Add(number);
@@ -93,7 +95,8 @@ public class SheetCopyService
         }
 
         var actualCreated = createdSheets.Count(sheetId => doc.GetElement(sheetId) is ViewSheet);
-        vm.Status = $"Создано листов: {actualCreated}." + (errors.Count > 0 ? " " + string.Join("; ", errors.Take(4)) : "");
+        foreach (var error in errors) NPlugin.Core.Log.Warn("Копирование листов: " + error);
+        vm.Status = $"Создано листов: {actualCreated}." + (errors.Count > 0 ? $" Замечаний: {errors.Count}. " + string.Join("; ", errors.Take(4)) + " Полный список в журнале плагина." : "");
         Load(ui, vm);
     }
 
@@ -119,12 +122,12 @@ public class SheetCopyService
         }
     }
 
-    private static ElementId CopySheet(Document doc, ViewSheet source, int index, string number, SheetCopySettings settings, HashSet<string> viewNames)
+    private static ElementId CopySheet(Document doc, ViewSheet source, int index, string number, SheetCopySettings settings, HashSet<string> viewNames, List<string> errors)
     {
         var titleBlock = new FilteredElementCollector(doc, source.Id).OfCategory(BuiltInCategory.OST_TitleBlocks)
             .WhereElementIsNotElementType().FirstOrDefault()?.GetTypeId() ?? ElementId.InvalidElementId;
         var sheet = ViewSheet.Create(doc, titleBlock);
-        CopySheetParameters(source, sheet);
+        CopySheetParameters(source, sheet, errors);
         sheet.Name = Transform(source.Name, settings.NameFind, settings.NameReplacement, index, " - копия {n}");
         sheet.SheetNumber = number;
 
@@ -252,7 +255,7 @@ public class SheetCopyService
         return result.Replace("{n}", index.ToString());
     }
 
-    private static void CopySheetParameters(ViewSheet source, ViewSheet target)
+    private static void CopySheetParameters(ViewSheet source, ViewSheet target, List<string> errors)
     {
         foreach (Parameter sourceParameter in source.Parameters)
         {
@@ -266,16 +269,23 @@ public class SheetCopyService
             try
             {
                 var targetParameter = target.get_Parameter(sourceParameter.Definition);
-                if (targetParameter == null || targetParameter.IsReadOnly) continue;
+                if (targetParameter == null || targetParameter.IsReadOnly)
+                {
+                    errors.Add(source.SheetNumber + ": параметр «" + sourceParameter.Definition.Name + "» недоступен на копии.");
+                    continue;
+                }
+                bool copied;
                 switch (sourceParameter.StorageType)
                 {
-                    case StorageType.Double: targetParameter.Set(sourceParameter.AsDouble()); break;
-                    case StorageType.Integer: targetParameter.Set(sourceParameter.AsInteger()); break;
-                    case StorageType.String: targetParameter.Set(sourceParameter.AsString()); break;
-                    case StorageType.ElementId: targetParameter.Set(sourceParameter.AsElementId()); break;
+                    case StorageType.Double: copied = targetParameter.Set(sourceParameter.AsDouble()); break;
+                    case StorageType.Integer: copied = targetParameter.Set(sourceParameter.AsInteger()); break;
+                    case StorageType.String: copied = targetParameter.Set(sourceParameter.AsString()); break;
+                    case StorageType.ElementId: copied = targetParameter.Set(sourceParameter.AsElementId()); break;
+                    default: copied = false; break;
                 }
+                if (!copied) errors.Add(source.SheetNumber + ": не перенесён параметр «" + sourceParameter.Definition.Name + "».");
             }
-            catch { }
+            catch (Exception ex) { errors.Add(source.SheetNumber + ": параметр «" + sourceParameter.Definition.Name + "»: " + ex.Message); }
         }
     }
 }

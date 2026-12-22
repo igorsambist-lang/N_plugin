@@ -13,6 +13,7 @@ namespace NPlugin.Services;
 public class ScheduleExportService
 {
     private readonly RevitActionRunner _runner;
+    private Document _loadedDocument;
 
     public ScheduleExportService(RevitActionRunner runner)
     {
@@ -21,8 +22,9 @@ public class ScheduleExportService
 
     public void Attach(ScheduleExportViewModel vm)
     {
-        _runner.Run(ui => Load(ui, vm));
-        vm.ExportRequested += settings => _runner.Run(ui => Export(ui, settings, vm));
+        _runner.Run(ui => { _loadedDocument = ui.ActiveUIDocument?.Document; Load(ui, vm); });
+        vm.ExportRequested += settings => _runner.RunForDocument(_loadedDocument, ui => Export(ui, settings, vm),
+            () => vm.Status = NPlugin.Core.Localization.Loc.Get("Common_RefreshList"));
     }
 
     private static void Load(UIApplication ui, ScheduleExportViewModel vm)
@@ -88,7 +90,7 @@ public class ScheduleExportService
 
     private static void WriteSchedule(XLWorkbook workbook, ViewSchedule schedule, string sheetName)
     {
-        try { schedule.RefreshData(); } catch { }
+        schedule.RefreshData();
         var worksheet = workbook.Worksheets.Add(sheetName);
         var table = schedule.GetTableData();
         var row = 1;
@@ -99,7 +101,8 @@ public class ScheduleExportService
             var section = table.GetSectionData(sectionType);
             if (section == null || section.NumberOfRows == 0 || section.NumberOfColumns == 0)
                 continue;
-            try { if (section.IsDataOutOfDate()) section.RefreshData(); } catch { }
+            if (section.IsDataOutOfDate()) section.RefreshData();
+            if (section.IsDataOutOfDate()) throw new InvalidOperationException("Данные спецификации не обновились: " + schedule.Name);
             maxColumns = Math.Max(maxColumns, section.NumberOfColumns);
             var firstRow = section.FirstRowNumber;
             var firstColumn = section.FirstColumnNumber;

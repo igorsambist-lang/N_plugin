@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.DB;
 
 using Loc = NPlugin.Core.Localization.Loc;
 
@@ -41,6 +42,16 @@ public class RevitActionRunner : IExternalEventHandler
             NPlugin.Core.Log.Warn(message);
             TaskDialog.Show("N Plugin", message);
         }
+    }
+
+    public void RunForDocument(Document document, Action<UIApplication> action, Action rejected)
+    {
+        Run(ui =>
+        {
+            if (document != null && ui.ActiveUIDocument?.Document?.Equals(document) == true)
+                action(ui);
+            else rejected();
+        });
     }
 
     public void Execute(UIApplication app)

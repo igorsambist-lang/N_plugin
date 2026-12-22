@@ -38,10 +38,14 @@ public class MepEditService
                     tx.Start();
                     try
                     {
+                        var existingConnections = CaptureConnections(new[] { source, target });
                         AlignConnector(doc, source, sourceConnector, targetConnector);
                         doc.Regenerate();
                         sourceConnector.ConnectTo(targetConnector);
-                        tx.Commit();
+                        doc.Regenerate();
+                        VerifyConnections(doc, existingConnections);
+                        if (!sourceConnector.IsConnectedTo(targetConnector)) throw new InvalidOperationException("Коннекторы не соединены.");
+                        if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Revit отменил соединение.");
                     }
                     catch
                     {
@@ -100,9 +104,12 @@ public class MepEditService
                             var ids = connected
                                 ? MepGeometry.ConnectedBranch(root, rootPivot, longitudinal)
                                 : new List<ElementId> { root.Id };
+                            var existingConnections = CaptureConnections(ids.Select(id => doc.GetElement(id)));
                             ElementTransformUtils.RotateElements(doc, ids, axis,
                                 (clockwise ? -1 : 1) * angle * Math.PI / 180.0);
-                            tx.Commit();
+                            doc.Regenerate();
+                            VerifyConnections(doc, existingConnections);
+                            if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Revit отменил вращение.");
                             rotated = true;
                             window.HasChanges = true;
                         }
@@ -155,8 +162,11 @@ public class MepEditService
                            byElevation ? "N Plugin — выровнять по высоте" : "N Plugin — выровнять MEP"))
                 {
                     tx.Start();
+                    var existingConnections = CaptureConnections(new[] { uidoc.Document.GetElement(targetReference.ElementId) });
                     ElementTransformUtils.MoveElement(uidoc.Document, targetReference.ElementId, delta);
-                    tx.Commit();
+                    uidoc.Document.Regenerate();
+                    VerifyConnections(uidoc.Document, existingConnections);
+                    if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Revit отменил выравнивание.");
                 }
             }
             catch (OperationCanceledException)
@@ -167,6 +177,34 @@ public class MepEditService
             {
                 TaskDialog.Show(byElevation ? "N Plugin — выровнять по высоте" : "N Plugin — выровнять MEP", ex.Message);
             }
+        }
+    }
+
+    private static List<(ElementId Owner, int Connector, ElementId OtherOwner, int OtherConnector)> CaptureConnections(IEnumerable<Element> elements)
+    {
+        var result = new List<(ElementId, int, ElementId, int)>();
+        foreach (var element in elements.Where(element => element != null))
+        foreach (var connector in MepGeometry.GetConnectors(element))
+        {
+            if (connector.ConnectorType == ConnectorType.Logical || !connector.IsConnected) continue;
+            foreach (Connector other in connector.AllRefs)
+            {
+                if (other?.Owner == null || other.Owner.Id == element.Id || other.ConnectorType == ConnectorType.Logical ||
+                    (!(other.Owner is MEPCurve) && !(other.Owner is FamilyInstance))) continue;
+                if (connector.IsConnectedTo(other)) result.Add((element.Id, connector.Id, other.Owner.Id, other.Id));
+            }
+        }
+        return result;
+    }
+
+    private static void VerifyConnections(Document doc, IEnumerable<(ElementId Owner, int Connector, ElementId OtherOwner, int OtherConnector)> connections)
+    {
+        foreach (var connection in connections)
+        {
+            var first = MepGeometry.GetConnectors(doc.GetElement(connection.Owner)).FirstOrDefault(c => c.Id == connection.Connector);
+            var second = MepGeometry.GetConnectors(doc.GetElement(connection.OtherOwner)).FirstOrDefault(c => c.Id == connection.OtherConnector);
+            if (first == null || second == null || !first.IsConnectedTo(second))
+                throw new InvalidOperationException("Операция разрывает существующее соединение элементов " + Ids.GetValue(connection.Owner) + " и " + Ids.GetValue(connection.OtherOwner) + ". Изменения отменены.");
         }
     }
 

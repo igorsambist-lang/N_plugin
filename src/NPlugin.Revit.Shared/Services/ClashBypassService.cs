@@ -55,7 +55,8 @@ public class ClashBypassService
                     try
                     {
                         BypassCurve(uidoc.Document, curve, obstacles, settings);
-                        tx.Commit();
+                        if (tx.Commit() != TransactionStatus.Committed)
+                            throw new InvalidOperationException("Revit отменил построение обхода.");
                         completed++;
                     }
                     catch (Exception ex)

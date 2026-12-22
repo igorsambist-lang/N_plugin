@@ -10,6 +10,7 @@ using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
 using NPlugin.Core;
 using NPlugin.Core.Documentation;
+using NPlugin.Core.Parametrization;
 using NPlugin.Services.Documentation;
 using NPlugin.Infrastructure;
 using NPlugin.Services;
@@ -42,12 +43,15 @@ public sealed class ModelAudit : IExternalApplication
             if (!equipmentOnly) Check("INDEX", CheckIndex);
             if (!equipmentOnly) Check("PRINT", () => CheckPrint(doc));
             if (!equipmentOnly) Check("NAVIS", () => CheckNavis(doc));
+            if (!equipmentOnly) Check("PARAM", () => CheckParametrization(doc));
             var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(view => !view.IsTemplate && (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.EngineeringPlan || view.ViewType == ViewType.CeilingPlan)).ToList();
             var requestedView = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PLAN");
             var selectedPlans = string.IsNullOrWhiteSpace(requestedView) ? plans.Take(24) : plans.Where(view => view.Name == requestedView);
             var plan = selectedPlans.Select(view => new { View = view, Count = new FilteredElementCollector(doc, view.Id).OfClass(typeof(MEPCurve)).GetElementCount() }).OrderByDescending(item => item.Count).FirstOrDefault();
             Log($"PLANS {plans.Count}, tested={plan?.View.Name}, curves={plan?.Count}");
-            if (plan != null) { Check("TAG", () => CheckTags(doc, plan.View)); Check("TAG CREATE", () => CheckTagCreation(doc, plan.View)); if (!equipmentOnly || Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_FINAL_DIMENSIONS") == "1") Check("DIM", () => CheckDimensions(doc, plan.View)); }
+            var resumeOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_RESUME_ONLY") == "1";
+            if (plan != null && resumeOnly) Check("DIM RESUME", () => CheckDimensionResume(doc, plan.View));
+            else if (plan != null) { Check("TAG", () => CheckTags(doc, plan.View)); Check("TAG CREATE", () => CheckTagCreation(doc, plan.View)); if (!equipmentOnly || Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_FINAL_DIMENSIONS") == "1") Check("DIM", () => CheckDimensions(doc, plan.View)); }
             Log("DONE");
         }
         catch (Exception ex) { Log("FATAL " + ex); }
@@ -112,9 +116,47 @@ public sealed class ModelAudit : IExternalApplication
         vm.NewName = "NPlugin audit NWC"; vm.HideLinks = true;
         Invoke(typeof(NavisworksViewService), "Create", null, doc, vm.CaptureSettings(), vm);
         var v = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(x => x.Name == vm.NewName);
+        if (v != null)
+        {
+            Invoke(typeof(NavisworksViewService), "Create", null, doc, vm.CaptureSettings(), vm);
+            var after = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().Where(x => x.Name.StartsWith(vm.NewName, StringComparison.Ordinal)).ToList();
+            if (after.Count != 1 || after[0].Id != v.Id) throw new InvalidOperationException("Navisworks view was duplicated on update.");
+            Log("NAVIS repeated update preserved view ID");
+        }
         if (v != null) Log($"NAVIS created={v.Name} visibleLinks={new FilteredElementCollector(doc, v.Id).OfClass(typeof(RevitLinkInstance)).GetElementCount()}");
         else Log("NAVIS failed " + vm.Status);
     }
+    private static void CheckParametrization(Document doc)
+    {
+        var pipe = new FilteredElementCollector(doc).OfClass(typeof(Autodesk.Revit.DB.Plumbing.Pipe)).Cast<Autodesk.Revit.DB.Plumbing.Pipe>()
+            .FirstOrDefault(p => p.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS) is { IsReadOnly: false });
+        if (pipe == null) { Log("PARAM SKIP no writable pipe comments"); return; }
+        using var group = new TransactionGroup(doc, "Parameter audit");
+        group.Start();
+        try
+        {
+            var comments = pipe.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
+            var marker = "NPLUGIN_AUDIT_" + Guid.NewGuid().ToString("N");
+            using (var tx = new Transaction(doc, "Audit seed")) { tx.Start(); comments.Set(marker); tx.Commit(); }
+            var config = new ParametrizationConfig { Scope = ParametrizationScope.Document, RollbackOnError = true };
+            var strategy = new ParametrizationStrategy { Categories = "OST_PipeCurves", ParameterFilter = "ALL_MODEL_INSTANCE_COMMENTS=" + marker };
+            strategy.Rules.Add(new ParametrizationRule { Formula = "$[ALL_MODEL_INSTANCE_COMMENTS]=\"NPLUGIN_AUDIT_RESULT\"" });
+            strategy.Rules.Add(new ParametrizationRule { Formula = "$[NPLUGIN_PARAMETER_DOES_NOT_EXIST]=1", ParameterFilter = "ALL_MODEL_INSTANCE_COMMENTS=NPLUGIN_AUDIT_RESULT" });
+            config.Strategies.Add(strategy);
+            var vm = new ParametrizationViewModel(); var uidoc = new UIDocument(doc);
+            Invoke(typeof(ParametrizationService), "Run", null, uidoc, config, false, vm);
+            if (comments.AsString() != marker) throw new InvalidOperationException("Atomic parameter rule failed to roll back.");
+            Log("PARAM atomic rollback preserved seed");
+            strategy.Rules.RemoveAt(1);
+            Invoke(typeof(ParametrizationService), "Run", null, uidoc, config, true, vm);
+            if (comments.AsString() != marker) throw new InvalidOperationException("Parameter check modified model.");
+            Invoke(typeof(ParametrizationService), "Run", null, uidoc, config, false, vm);
+            if (comments.AsString() != "NPLUGIN_AUDIT_RESULT") throw new InvalidOperationException("Parameter write failed: " + vm.Status);
+            Log("PARAM check/write passed");
+        }
+        finally { group.RollBack(); }
+    }
+
     private static void CheckTags(Document doc, ViewPlan plan)
     {
         var vm = new TagSolverViewModel(true) { UseActiveView = false };
@@ -158,6 +200,29 @@ public sealed class ModelAudit : IExternalApplication
             rollback.RollBack();
         }
     }
+    private static void CheckDimensionResume(Document doc, ViewPlan plan)
+    {
+        var sources = new List<DimensionSource> { new DimensionSource { Kind = DimensionSourceKind.Host, Priority = 30 } };
+        foreach (var link in new FilteredElementCollector(doc, plan.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().Where(v => v.GetLinkDocument() != null))
+            sources.Add(new DimensionSource { Link = link, Kind = DimensionSourceKind.OtherLink, Priority = 10 });
+        var settings = SmartDimensionSettings.CreateDefault();
+        settings.KeepCompletedOnCancel = true;
+        int Count() => new FilteredElementCollector(doc, plan.Id).OfClass(typeof(Dimension)).GetElementCount();
+        var before = Count();
+        var processed = 0; var timer = Stopwatch.StartNew(); SmartDimensionReport report = null;
+        SmartDimensionService.RunBatch(new[] { plan }, settings, sources, false, () => processed >= 12 || timer.Elapsed.TotalSeconds > 90,
+            (view, value) => report = value, (view, error) => throw new InvalidOperationException(error),
+            text => { }, (current, maximum) => processed = current);
+        var saved = Count() - before;
+        if (report == null || saved != report.Created || saved <= 0) throw new InvalidOperationException($"Cancel did not preserve created dimensions: {saved}/{report?.Created}.");
+        Log($"DIM RESUME saved={saved} processed={processed} elapsed={timer.Elapsed.TotalSeconds:F1}s");
+        processed = 0; timer.Restart(); report = null;
+        SmartDimensionService.RunBatch(new[] { plan }, settings, sources, false, () => processed >= 12 || timer.Elapsed.TotalSeconds > 90,
+            (view, value) => report = value, (view, error) => throw new InvalidOperationException(error), text => { }, (current, maximum) => processed = current);
+        Log($"DIM RESUME again created={report?.Created} duplicates={report?.Duplicates} total={Count() - before}");
+        if (report == null || report.Duplicates <= 0) throw new InvalidOperationException("Resume did not recognize prior native dimensions.");
+    }
+
     private static void CheckDimensions(Document doc, ViewPlan plan)
     {
         var sources = new List<DimensionSource> { new DimensionSource { Kind = DimensionSourceKind.Host, Priority = 30 } };

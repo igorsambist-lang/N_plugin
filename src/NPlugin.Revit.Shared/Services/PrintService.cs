@@ -284,7 +284,7 @@ public class PrintService
 
         if (settings.PrintEnabled && string.IsNullOrWhiteSpace(settings.PrinterName))
         {
-            vm.Status = "Выберите принтер.";
+            vm.Status = Loc.Get("Print_SelectPrinter");
             return;
         }
         var writesFiles = settings.Formats.Count > 0 || (settings.PrintEnabled && settings.PrintToFile);
@@ -411,7 +411,7 @@ public class PrintService
             }
 
             vm.ReportProgress(done, total, vm.CancellationRequested
-                ? $"Остановлено. Выполнено операций: {done} из {total}."
+                ? Loc.Format("Print_Stopped", done, total)
                 : Loc.Format("Print_CompletedSummary", sheets.Count, done, vm.Report.Count(r => r.Status == Loc.Get("Common_Error"))));
 
             if (settings.OpenAfter && writesFiles)

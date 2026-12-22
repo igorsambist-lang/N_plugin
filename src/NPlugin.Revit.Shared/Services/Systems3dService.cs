@@ -104,7 +104,8 @@ public class Systems3dService
                     vm.AddResult(Loc.Format("Navis_ViewCreatedWithElements", view.Name, elements.Count));
                 }
 
-                tx.Commit();
+                if (tx.Commit() != TransactionStatus.Committed)
+                    throw new InvalidOperationException("Revit отменил создание видов систем.");
             }
 
             vm.Status = Loc.Format("Systems3d_ViewsCreated", created);

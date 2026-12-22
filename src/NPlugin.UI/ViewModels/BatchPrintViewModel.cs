@@ -438,7 +438,7 @@ public class BatchPrintViewModel : ViewModelBase
         ClearSheetSetCommand = new RelayCommand(_ => SelectedSheetSet = null, _ => !Busy && SelectedSheetSet != null);
         ApplySheetSetCommand = new RelayCommand(_ => ApplySheetSet(), _ => !string.IsNullOrWhiteSpace(SelectedSheetSet));
         StartCommand = new RelayCommand(_ => Start(), _ => CanStart());
-        CancelCommand = new RelayCommand(_ => { CancellationRequested = true; Status = "Остановка после текущей операции…"; }, _ => Busy && !CancellationRequested);
+        CancelCommand = new RelayCommand(_ => { CancellationRequested = true; Status = Loc.Get("Print_Stopping"); }, _ => Busy && !CancellationRequested);
         LoadSettings();
     }
 

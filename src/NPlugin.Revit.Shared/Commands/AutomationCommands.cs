@@ -17,7 +17,7 @@ public class ParametrizationCommand : IExternalCommand
         NPluginApp.GetOrCreateWindow(() =>
         {
             var window = new ParametrizationWindow();
-            new ParametrizationService(new RevitActionRunner()).Attach(window.VM);
+            new ParametrizationService(new RevitActionRunner(), commandData.Application.ActiveUIDocument?.Document).Attach(window.VM);
             return window;
         });
         return Result.Succeeded;

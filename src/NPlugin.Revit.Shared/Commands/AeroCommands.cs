@@ -261,7 +261,14 @@ public class AeroCalculateCommand : IExternalCommand
         foreach (var system in aeroSystems.Where(s => s.Error))
             TaskDialog.Show("N Plugin", system.Name + ": " + system.ErrorText);
 
-        var calculator = new AeroCalculator(aeroSystems.Where(s => !s.Error).ToList(), vm.OutsideTemperature, vm.WindSpeed);
+        var validSystems = aeroSystems.Where(s => !s.Error).ToList();
+        if (validSystems.Count == 0)
+        {
+            if (vm.TextReport) new AeroWriterTxt(vm.ReportPath, aeroSystems).WriteErrorReport();
+            TaskDialog.Show("N Plugin", "Нет систем с полным расчётным путём.");
+            return Result.Cancelled;
+        }
+        var calculator = new AeroCalculator(validSystems, vm.OutsideTemperature, vm.WindSpeed);
         calculator.Run();
 
         var ok = true;
@@ -272,7 +279,7 @@ public class AeroCalculateCommand : IExternalCommand
             ok = new AeroWriterXlsx(vm.ReportPath, aeroSystems.Where(s => !s.Error).ToList(), detail: true, vm.FormulaResult).CreateDetail();
 
         if (vm.ExcelResult && ok)
-            new AeroWriterXlsx(vm.ReportPath, aeroSystems.Where(s => !s.Error).ToList(), detail: false, vm.FormulaResult).CreateSummary();
+            ok = new AeroWriterXlsx(vm.ReportPath, validSystems, detail: false, vm.FormulaResult).CreateSummary();
 
         if (vm.TextReport)
             new AeroWriterTxt(vm.ReportPath, aeroSystems).WriteErrorReport();
