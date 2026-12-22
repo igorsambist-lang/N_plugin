@@ -147,6 +147,7 @@ public class SheetCopyService
             }
             catch (Exception ex)
             {
+                var message = ex.Message;
                 if (isLegend && settings.DuplicateLegends)
                 {
                     try
@@ -155,9 +156,9 @@ public class SheetCopyService
                         errors.Add(source.SheetNumber + ": легенда «" + view.Name + "» размещена без дублирования; Revit отклонил отдельную копию.");
                         continue;
                     }
-                    catch (Exception fallback) { ex = fallback; }
+                    catch (Exception fallback) { message = fallback.Message; }
                 }
-                errors.Add(source.SheetNumber + ": вид «" + view.Name + "»: " + ex.Message);
+                errors.Add(source.SheetNumber + ": вид «" + view.Name + "»: " + message);
             }
         }
 
