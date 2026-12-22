@@ -248,10 +248,24 @@ public static class PrintExportEngine
                     ExportBaseQuantities = true,
                     SpaceBoundaryLevel = 0
                 };
-                if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), ifc))
-                    throw new IOException("Ошибка экспорта IFC.");
+                using (var transaction = new Transaction(doc, "N Plugin — экспорт IFC"))
+                {
+                    transaction.Start();
+                    try
+                    {
+                        if (!doc.Export(Path.GetDirectoryName(targetPath), Path.GetFileName(targetPath), ifc))
+                            throw new IOException("Ошибка экспорта IFC.");
+                    }
+                    finally
+                    {
+                        if (transaction.RollBack() != TransactionStatus.RolledBack)
+                            throw new InvalidOperationException("Не удалось отменить временные изменения IFC.");
+                    }
+                }
                 return targetPath + ".ifc";
             case "NWC":
+                if (!OptionalFunctionalityUtils.IsNavisworksExporterAvailable())
+                    throw new InvalidOperationException("Для этой версии Revit не установлен экспортер NWC.");
                 var nwc = new NavisworksExportOptions
                 {
                     ExportScope = NavisworksExportScope.View,
