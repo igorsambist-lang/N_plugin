@@ -71,4 +71,13 @@ public class VersioningTests
         Assert.Null(LocalVersion.Read(System.IO.Path.Combine(
             System.IO.Path.GetTempPath(), "nplugin_missing_" + System.Guid.NewGuid().ToString("N") + ".json")));
     }
+    [Theory]
+    [InlineData("1.0.0.0", "0.18.15", "0.18.15")]
+    [InlineData("0.18.16.0", "0.18.15", "0.18.16")]
+    [InlineData("1.0.0.0", null, null)]
+    [InlineData("1.0.0.0", "invalid", null)]
+    public void DisplayVersion_UsesLoadedBuildOrLegacyInstallation(string assembly, string installed, string expected)
+    {
+        Assert.Equal(expected, Versioning.DisplayVersion(new System.Version(assembly), installed));
+    }
 }

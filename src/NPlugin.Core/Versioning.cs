@@ -30,6 +30,16 @@ public static class Versioning
         return va.CompareTo(vb);
     }
 
+    /// <summary>Версия загруженной сборки. Для прежних пакетов без версии используется файл установки.</summary>
+    public static string DisplayVersion(Version assemblyVersion, string installedVersion)
+    {
+        if (assemblyVersion != null && assemblyVersion.Build >= 0 && (assemblyVersion.Major != 1 || assemblyVersion.Minor != 0 || assemblyVersion.Build > 0))
+            return assemblyVersion.ToString(3);
+        if (TryParse(installedVersion, out var installed) && installed.Build >= 0)
+            return installed.ToString(3);
+        return null;
+    }
+
     /// <summary>Есть ли на сервере версия новее локальной (или локальной ещё нет).</summary>
     public static bool IsNewer(string serverVersion, string localVersion)
     {
