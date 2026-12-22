@@ -181,6 +181,8 @@ public sealed class ModelAudit : IExternalApplication
             var copy = doc.GetElement(id) as ViewSheet;
             if (copy == null || copy.SheetNumber != number) throw new InvalidOperationException("Copied sheet missing or wrong number.");
             Log($"SHEET COPY created=True sourceViews={source.GetAllViewports().Count} copiedViews={copy.GetAllViewports().Count} warnings={warnings.Count}");
+            foreach (var warning in warnings) Log("SHEET COPY WARNING " + warning);
+            if (copy.GetAllViewports().Count != source.GetAllViewports().Count) throw new InvalidOperationException("Sheet copy omitted one or more viewports.");
         }
         finally { group.RollBack(); }
     }
