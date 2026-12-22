@@ -132,17 +132,25 @@ public class NavisworksViewService
         try
         {
             var existingNames = ViewUtils.GetViewNames(doc);
-            var viewName = ViewUtils.UniqueViewName(existingNames, settings.NewName);
+            var existing = settings.UpdateExisting ? new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
+                .FirstOrDefault(v => !v.IsTemplate && !v.IsPerspective && string.Equals(v.Name, settings.NewName, StringComparison.OrdinalIgnoreCase)) : null;
+            var viewName = existing?.Name ?? ViewUtils.UniqueViewName(existingNames, settings.NewName);
 
             using (var tx = new Transaction(doc, Loc.Get("Tx_NavisworksView")))
             {
                 tx.Start();
 
-                var view = CreateView(doc, settings.SourceViewId);
+                var view = existing ?? CreateView(doc, settings.SourceViewId);
                 view.Name = viewName;
+                var template = doc.GetElement(Ids.Of(settings.SourceViewId)) as View3D;
+                if (existing != null)
+                {
+                    view.ViewTemplateId = ElementId.InvalidElementId;
+                    if (template?.IsTemplate == true) view.ApplyViewTemplateParameters(template);
+                }
                 ApplyOptions(view, settings);
-
-                tx.Commit();
+                if (settings.AttachTemplate && template?.IsTemplate == true) view.ViewTemplateId = template.Id;
+                if (tx.Commit() != TransactionStatus.Committed) throw new InvalidOperationException(Loc.Get("PlanTag_TransactionFailed"));
                 created = view;
             }
 
@@ -155,7 +163,13 @@ public class NavisworksViewService
                     ViewId = created.Id,
                     Coordinates = NavisworksCoordinates.Shared
                 };
-                doc.Export(settings.NwcFolder, created.Name, options);
+                var path = NPlugin.Core.Export.ExportFilePublisher.Publish(System.IO.Path.Combine(settings.NwcFolder, created.Name), staged =>
+                {
+                    doc.Export(System.IO.Path.GetDirectoryName(staged), System.IO.Path.GetFileName(staged), options);
+                    return staged + ".nwc";
+                });
+                vm.Status = Loc.Format("Navis_ViewCreatedAndNwc", created.Name) + " — " + path;
+                return;
             }
 
             vm.Status = settings.ExportNwc

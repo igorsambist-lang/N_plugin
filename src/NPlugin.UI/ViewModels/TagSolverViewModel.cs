@@ -88,7 +88,7 @@ public class TagSolverSettings
     public TagLayoutMode LayoutMode { get; set; }
     public PlanTaggingMode PlanMode { get; set; }
     public bool AllowCrowded { get; set; }
-    public bool AutoSelectValidTagType { get; set; } = true;
+    public bool AutoSelectValidTagType { get; set; }
     public List<TagRowState> Rows { get; set; } = new List<TagRowState>();
     public bool CreateTags { get; set; } = true;
     public bool AllowDuplicateTags { get; set; }
@@ -130,7 +130,7 @@ public class TagSolverViewModel : ViewModelBase
     public PlanTaggingMode PlanMode { get => _planMode; set => SetProperty(ref _planMode, value); }
     private bool _allowCrowded;
     public bool AllowCrowded { get => _allowCrowded; set => SetProperty(ref _allowCrowded, value); }
-    private bool _autoSelectValidTagType = true;
+    private bool _autoSelectValidTagType;
     public bool AutoSelectValidTagType { get => _autoSelectValidTagType; set => SetProperty(ref _autoSelectValidTagType, value); }
     public ICollectionView FilteredViews { get; }
     private string _viewSearch = string.Empty;
@@ -425,7 +425,7 @@ public class TagSolverViewModel : ViewModelBase
         SelectNoneCommand = new RelayCommand(_ => SetAll(false));
         OkCommand = new RelayCommand(_ => { CancellationRequested = false; SolveRequested?.Invoke(CaptureSettings()); },
             _ => !Busy && Categories.Any());
-        CancelCommand = new RelayCommand(_ => { if (PlanOnly && Busy) { CancellationRequested = true; Status = Loc.Get("PlanTag_Stopping"); } else CloseRequested?.Invoke(); });
+        CancelCommand = new RelayCommand(_ => { if (Busy) { CancellationRequested = true; Status = Loc.Get("PlanTag_Stopping"); } else CloseRequested?.Invoke(); });
     }
 
     public void RequestLoad() => LoadRequested?.Invoke();

@@ -173,6 +173,12 @@ public class TagSolverService
             .Concat(roots.Where(g => g.HasChildren).SelectMany(g => g.Children))
             .ToList();
 
+    private void TagStepCancelable(string status)
+    {
+        _vm.TagStep(status);
+        if (_vm.CancellationRequested) throw new OperationCanceledException();
+    }
+
     private void Solve(Document doc, TagSolverSettings settings)
     {
         if (doc == null)
@@ -218,7 +224,7 @@ public class TagSolverService
         {
             foreach (var pair in _leavesByView)
             {
-                if (_vm.PlanOnly && _vm.CancellationRequested) break;
+                if (_vm.CancellationRequested) break;
                 var view = doc.GetElement(Ids.Of(pair.Key)) as View;
                 if (view == null || !SupportsView(view))
                 {
@@ -294,13 +300,13 @@ public class TagSolverService
                                 OnPipes = settings.ElevationOnPipes,
                                 TypeId = settings.ElevationMarkTypeId != 0 ? Ids.Of(settings.ElevationMarkTypeId) : null,
                             };
-                            viewElevationCreated = TagElevationMarks.Place(view, selected, elevationOptions, _vm.TagStep, newSpotIds);
+                            viewElevationCreated = TagElevationMarks.Place(view, selected, elevationOptions, TagStepCancelable, newSpotIds);
                         }
 
                         if (settings.CreateTags)
                         {
                             var placement = TagSolverEngine.TagAllElements(view, selected, pipeOptions, withLeaders,
-                                !_vm.PlanOnly && settings.AllowDuplicateTags, _vm.TagStep);
+                                !_vm.PlanOnly && settings.AllowDuplicateTags, TagStepCancelable);
                             viewCreated = placement.Created;
                             viewAlreadyTagged = placement.AlreadyTagged;
                             viewFailedMarks = placement.Failed;
@@ -309,10 +315,11 @@ public class TagSolverService
                         if (settings.SolveCollisions)
                         {
                             var fixedIds = _vm.PlanOnly || settings.CreateTags || settings.PlaceElevationMarks ? existing : null;
-                            viewMoved = TagSolverEngine.SolveTagOverlaps(doc, view, _vm.TagStep, settings.LayoutMode, fixedIds, pairs => viewOverlapPairs = pairs);
-                            TagSolverEngine.EnableLeaderLines(doc, view, _vm.TagStep, fixedIds);
+                            viewMoved = TagSolverEngine.SolveTagOverlaps(doc, view, TagStepCancelable, settings.LayoutMode, fixedIds, pairs => viewOverlapPairs = pairs);
+                            TagSolverEngine.EnableLeaderLines(doc, view, TagStepCancelable, fixedIds);
                         }
 
+                        if (_vm.CancellationRequested) throw new OperationCanceledException();
                         var layoutFailures = new TagLayoutFailures(newSpotIds);
                         var handling = tx.GetFailureHandlingOptions();
                         handling.SetFailuresPreprocessor(layoutFailures);
@@ -333,7 +340,7 @@ public class TagSolverService
                         moved += viewMoved;
                         overlapPairs += viewOverlapPairs;
                     }
-                    catch (OperationCanceledException) when (_vm.PlanOnly)
+                    catch (OperationCanceledException) when (_vm.CancellationRequested)
                     {
                         if (tx.GetStatus() == TransactionStatus.Started) tx.RollBack();
                         planReport.Add(view.Name + ": " + Loc.Get("PlanTag_Stopping"));
@@ -352,6 +359,12 @@ public class TagSolverService
                 _vm.ViewStep();
             }
 
+            if (_vm.CancellationRequested)
+            {
+                _vm.ShowResult(created, moved, elevationCreated, alreadyTagged, failedMarks, failedViews);
+                _vm.Status = Loc.Get("Tag_Stopped");
+                return;
+            }
             if (_vm.PlanOnly)
             {
                 var report = Path.Combine(Paths.LogsDir, "PlanTagging-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".txt");

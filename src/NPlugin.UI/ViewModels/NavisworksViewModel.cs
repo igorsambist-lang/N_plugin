@@ -24,6 +24,8 @@ public class NavisworksSettings
     public bool HideAnnotations { get; set; }
     public bool HideImports { get; set; }
     public bool HideLinks { get; set; } = true;
+    public bool UpdateExisting { get; set; } = true;
+    public bool AttachTemplate { get; set; }
     public bool FineDetail { get; set; }
     public bool ExportNwc { get; set; }
     public string NwcFolder { get; set; }
@@ -54,6 +56,10 @@ public class NavisworksViewModel : ViewModelBase
         set => SetProperty(ref _newName, value);
     }
 
+    private bool _updateExisting = true;
+    public bool UpdateExisting { get => _updateExisting; set => SetProperty(ref _updateExisting, value); }
+    private bool _attachTemplate;
+    public bool AttachTemplate { get => _attachTemplate; set => SetProperty(ref _attachTemplate, value); }
     private bool _hideLinks = true;
     public bool HideLinks { get => _hideLinks; set => SetProperty(ref _hideLinks, value); }
     private bool _hideAnnotations = true;
@@ -134,6 +140,8 @@ public class NavisworksViewModel : ViewModelBase
             HideAnnotations = HideAnnotations,
             HideImports = HideImports,
             HideLinks = HideLinks,
+            UpdateExisting = UpdateExisting,
+            AttachTemplate = AttachTemplate,
             FineDetail = FineDetail,
             ExportNwc = ExportNwc,
             NwcFolder = NwcFolder

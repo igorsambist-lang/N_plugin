@@ -80,7 +80,7 @@ public sealed class SmartDimensionService
                     _vm.Results.Add(view.Name + " — " + Loc.Get("DimensionMode_" + _vm.Settings.Mode) + ": " + report.Created + "/" + report.Elements);
                 foreach (var issue in report.Issues) _vm.Results.Add(issue);
             }, (view, error) => _vm.Results.Add(view.Name + ": " + error), text => { _vm.Status = text; if (uiUpdate.ElapsedMilliseconds >= 100) { Pump(); uiUpdate.Restart(); } }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
-            _vm.Status = Loc.Format("Dimension_Completed", done, views.Length);
+            _vm.Status = _vm.CancelRequested ? Loc.Get(_vm.Settings.KeepCompletedOnCancel && !analysis ? "Dimension_StoppedSaved" : "Dimension_StoppedRolledBack") : Loc.Format("Dimension_Completed", done, views.Length);
             _vm.ActiveTab = 6;
         }
         finally { _vm.Busy = false; }
@@ -102,9 +102,14 @@ public sealed class SmartDimensionService
                 {
                     batch.Start();
                     var report = SmartDimensionEngine.Run(view, settings, selectedSources, analysis, shouldCancel, progress, progressCount);
-                    if (analysis || shouldCancel?.Invoke() == true) batch.RollBack();
+                    var canceled = shouldCancel?.Invoke() == true;
+                    if (analysis || (canceled && !settings.KeepCompletedOnCancel)) batch.RollBack();
                     else if (batch.Assimilate() != TransactionStatus.Committed) { failed?.Invoke(view, Loc.Get("PlanTag_TransactionFailed")); continue; }
-                    if (shouldCancel?.Invoke() == true) break;
+                    if (canceled)
+                    {
+                        if (!analysis && settings.KeepCompletedOnCancel) completed?.Invoke(view, report);
+                        break;
+                    }
                     completed?.Invoke(view, report);
                     done++;
                 }

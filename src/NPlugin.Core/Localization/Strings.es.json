@@ -1468,5 +1468,18 @@
     "Tag_NoLoadedFamily":"tag family not loaded",
     "Dimension_FindingPosition":"Finding dimension position",
     "Dimension_BatchProgress":"Processing batch {0} of {1}",
-    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}"
+    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}",
+  "Dimension_KeepCompletedOnCancel": "Conservar las cotas terminadas al cancelar",
+  "Dimension_StoppedSaved": "Detenido. Se conservan las cotas terminadas.",
+  "Dimension_StoppedRolledBack": "Detenido. Se han revertido los cambios de la vista actual.",
+  "Tag_ReviewRefreshedCategories": "Categorías actualizadas. Revise los tipos de etiqueta y vuelva a ejecutar.",
+  "Tag_Stopped": "Detenido. Se han revertido los cambios de la vista actual.",
+  "Navis_UpdateExisting": "Actualizar la vista existente con el mismo nombre",
+  "Navis_AttachTemplate": "Asignar plantilla de vista (los parámetros controlados siguen la plantilla)",
+  "Parametrization_UnitsHint": "Las expresiones numéricas usan las unidades internas de Revit. Para unidades del proyecto use una cadena.",
+  "Parametrization_RollbackOnError": "Revertir todos los cambios si falla alguna regla",
+  "Parametrization_RolledBack": "Cambios revertidos por errores en las reglas. Consulte el informe.",
+  "Print_SelectPrinter": "Seleccione una impresora.",
+  "Print_Stopping": "Deteniendo después de la operación actual…",
+  "Print_Stopped": "Detenido. Operaciones completadas: {0} de {1}."
 }

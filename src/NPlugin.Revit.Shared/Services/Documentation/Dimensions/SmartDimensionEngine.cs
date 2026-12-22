@@ -40,6 +40,9 @@ public static class SmartDimensionEngine
         var pending = new List<PendingParallel>();
         var existingDimensions = DimensionsOfView(view).Where(d => !(d is SpotDimension)).ToList();
         var existingTargets = new HashSet<ElementId>(existingDimensions.SelectMany(LocalReferences));
+        var dimensionsByTarget = existingDimensions.SelectMany(dimension => LocalReferences(dimension)
+            .Select(id => new { Target = HostId(document.GetElement(id)), Dimension = dimension }))
+            .Where(item => item.Target != null).ToLookup(item => item.Target, item => item.Dimension);
         var angle = Math.Cos(settings.AngularToleranceDegrees * Math.PI / 180);
         var planCutElevation = NativeDimensionReferences.PlanCutElevation(view);
         var crop = new PlanCropGeometry(view);
@@ -75,7 +78,7 @@ public static class SmartDimensionEngine
             if (target.Element is MEPCurve && runByMember.TryGetValue(target.Element.Id, out var run))
             {
                 if (run.Representative.Id != target.Element.Id) continue;
-                if ((settings.Mode == DimensionRunMode.AddMissing || settings.Mode == DimensionRunMode.SkipDimensioned) && HasRunMountingDimension(run, existingDimensions, angle)) { report.Duplicates++; continue; }
+                if ((settings.Mode == DimensionRunMode.AddMissing || settings.Mode == DimensionRunMode.SkipDimensioned) && HasRunMountingDimension(run, run.Members.SelectMany(member => dimensionsByTarget[member.Id]).Distinct(), angle)) { report.Duplicates++; continue; }
             }
             var point = target.Element.GetVisibleLocationPoint(view);
             if (point == null || !crop.AcceptsAnchor(point)) continue;
@@ -116,7 +119,7 @@ public static class SmartDimensionEngine
             var chosenNormals = new List<XYZ>();
             if (!(target.Element is MEPCurve) && settings.Mode == DimensionRunMode.AddMissing)
             {
-                foreach (var dimension in existingDimensions)
+                foreach (var dimension in dimensionsByTarget[target.Element.Id])
                 {
                     try
                     {
@@ -133,9 +136,10 @@ public static class SmartDimensionEngine
             }
             var candidates = refs.SelectMany(reference => supportReferences.Where(support => support.LinkId != null || support.ElementId != target.Element.Id)
                 .Where(support => rule.Support == DimensionSupport.Any || support.Support == rule.Support)
-                .Where(support => reference.IsParallel(support, angle) && support.Covers(point, settings.LinearToleranceMm / 304.8, support.Support == DimensionSupport.Wall ? planCutElevation : null))
+                .Where(support => reference.IsParallel(support, angle))
                 .Select(support => new { Target = reference, Support = support, Distance = reference.DistanceTo(support) }))
                 .Where(candidate => settings.AcceptDistance(candidate.Distance.FeetToMillimeters(), rule))
+                .Where(candidate => candidate.Support.Covers(point, settings.LinearToleranceMm / 304.8, candidate.Support.Support == DimensionSupport.Wall ? planCutElevation : null))
                 .ToList();
             var ordered = candidates.GroupBy(candidate => new { candidate.Support.LinkId, candidate.Support.ElementId })
                 .OrderBy(group => group.Min(candidate => candidate.Support.Priority)).ThenBy(group => group.Min(candidate => candidate.Support.Support))
@@ -514,7 +518,7 @@ public static class SmartDimensionEngine
         catch { return null; }
     }
 
-    private static bool HasRunMountingDimension(MepRun run, List<Dimension> dimensions, double cosine)
+    private static bool HasRunMountingDimension(MepRun run, IEnumerable<Dimension> dimensions, double cosine)
     {
         var members = new HashSet<ElementId>(run.Members.Select(element => element.Id));
         if (!(run.Representative.Location is LocationCurve location) || !(location.Curve is Line axis)) return false;

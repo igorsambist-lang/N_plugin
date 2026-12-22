@@ -1468,5 +1468,18 @@
     "Tag_NoLoadedFamily":"tag family not loaded",
     "Dimension_FindingPosition":"Finding dimension position",
     "Dimension_BatchProgress":"Processing batch {0} of {1}",
-    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}"
+    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}",
+  "Dimension_KeepCompletedOnCancel": "Keep completed dimensions on cancellation",
+  "Dimension_StoppedSaved": "Stopped. Completed dimensions saved; Add Missing resumes the work.",
+  "Dimension_StoppedRolledBack": "Stopped. Changes to the current view were rolled back.",
+  "Tag_ReviewRefreshedCategories": "Categories refreshed. Review tag types and run again.",
+  "Tag_Stopped": "Stopped. Changes to the current view were rolled back.",
+  "Navis_UpdateExisting": "Update an existing view with the same name",
+  "Navis_AttachTemplate": "Assign view template (controlled settings follow template)",
+  "Parametrization_UnitsHint": "Numeric expressions use Revit internal units. To enter project units, use a string, e.g. \"1000 mm\".",
+  "Parametrization_RollbackOnError": "Roll back all changes if any rule fails",
+  "Parametrization_RolledBack": "Changes rolled back because one or more rules failed. See the report.",
+  "Print_SelectPrinter": "Select a printer.",
+  "Print_Stopping": "Stopping after the current operation…",
+  "Print_Stopped": "Stopped. Completed operations: {0} of {1}."
 }

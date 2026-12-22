@@ -1468,5 +1468,18 @@
     "Tag_NoLoadedFamily":"tag family not loaded",
     "Dimension_FindingPosition":"Finding dimension position",
     "Dimension_BatchProgress":"Processing batch {0} of {1}",
-    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}"
+    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}",
+  "Dimension_KeepCompletedOnCancel": "Conserver les cotes terminées en cas d’annulation",
+  "Dimension_StoppedSaved": "Arrêté. Les cotes terminées sont conservées.",
+  "Dimension_StoppedRolledBack": "Arrêté. Les modifications de la vue actuelle ont été annulées.",
+  "Tag_ReviewRefreshedCategories": "Catégories actualisées. Vérifiez les types d’étiquettes et relancez.",
+  "Tag_Stopped": "Arrêté. Les modifications de la vue actuelle ont été annulées.",
+  "Navis_UpdateExisting": "Mettre à jour la vue du même nom",
+  "Navis_AttachTemplate": "Affecter le gabarit de vue (les paramètres contrôlés suivent le gabarit)",
+  "Parametrization_UnitsHint": "Les expressions numériques utilisent les unités internes de Revit. Pour saisir les unités du projet, utilisez une chaîne.",
+  "Parametrization_RollbackOnError": "Annuler toutes les modifications si une règle échoue",
+  "Parametrization_RolledBack": "Modifications annulées en raison des erreurs de règles. Consultez le rapport.",
+  "Print_SelectPrinter": "Sélectionnez une imprimante.",
+  "Print_Stopping": "Arrêt après l’opération en cours…",
+  "Print_Stopped": "Arrêté. Opérations terminées : {0} sur {1}."
 }

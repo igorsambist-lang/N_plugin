@@ -1468,5 +1468,18 @@
     "Tag_NoLoadedFamily":"tag family not loaded",
     "Dimension_FindingPosition":"Finding dimension position",
     "Dimension_BatchProgress":"Processing batch {0} of {1}",
-    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}"
+    "PlanTag_AutoSelectValidType":"Try another tag type when text is empty", "PlanTag_TryingType":"Checking tag type", "PlanTag_AlternativeType":"Selected alternative tag type: {0} — {1}",
+  "Dimension_KeepCompletedOnCancel": "الاحتفاظ بالأبعاد المكتملة عند الإلغاء",
+  "Dimension_StoppedSaved": "تم الإيقاف. تم حفظ الأبعاد المكتملة.",
+  "Dimension_StoppedRolledBack": "تم الإيقاف والتراجع عن تغييرات العرض الحالي.",
+  "Tag_ReviewRefreshedCategories": "تم تحديث الفئات. راجع أنواع العلامات وأعد التشغيل.",
+  "Tag_Stopped": "تم الإيقاف والتراجع عن تغييرات العرض الحالي.",
+  "Navis_UpdateExisting": "تحديث العرض الموجود بالاسم نفسه",
+  "Navis_AttachTemplate": "تعيين قالب العرض (تتبع الإعدادات القالب)",
+  "Parametrization_UnitsHint": "تستخدم التعبيرات الرقمية وحدات Revit الداخلية. لإدخال وحدات المشروع استخدم نصاً.",
+  "Parametrization_RollbackOnError": "التراجع عن جميع التغييرات إذا فشلت أي قاعدة",
+  "Parametrization_RolledBack": "تم التراجع عن التغييرات بسبب أخطاء القواعد. راجع التقرير.",
+  "Print_SelectPrinter": "حدد طابعة.",
+  "Print_Stopping": "إيقاف بعد العملية الحالية…",
+  "Print_Stopped": "تم الإيقاف. العمليات المكتملة: {0} من {1}."
 }

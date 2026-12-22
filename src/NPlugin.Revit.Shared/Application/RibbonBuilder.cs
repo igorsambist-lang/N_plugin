@@ -86,9 +86,9 @@ public static class RibbonBuilder
         var dimensions = CreateButtonData("npl_smartdimension", "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip",
             "NPlugin.Commands.SmartDimensionCommand", "dimension");
         var documentation = tagging.AddStackedItems(tag3d, tagPlan, dimensions);
-        LocalizeButton((PushButton)documentation[0], "Ribbon_TagOnView", "Ribbon_TagOnViewTip", "tag3d");
-        LocalizeButton((PushButton)documentation[1], "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip", "tagplan");
-        LocalizeButton((PushButton)documentation[2], "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip", "dimension");
+        LocalizeIconButton((PushButton)documentation[0], "Ribbon_TagOnView", "Ribbon_TagOnViewTip", "tag3d");
+        LocalizeIconButton((PushButton)documentation[1], "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip", "tagplan");
+        LocalizeIconButton((PushButton)documentation[2], "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip", "dimension");
 
         var worksets = CreatePanel(app, PluginSection.Model, "Ribbon_PanelWorksets");
         AddButton(worksets, "npl_worksets", "Ribbon_Worksets", "Ribbon_WorksetsTip",
@@ -195,6 +195,21 @@ public static class RibbonBuilder
             item.ToolTip = Loc.Get(tipKey);
             item.Image = LoadIcon(icon + "16.png");
             item.LargeImage = LoadIcon(icon + "32.png");
+        });
+    }
+
+    private static void LocalizeIconButton(PushButton item, string textKey, string tipKey, string icon)
+    {
+        RibbonSectionManager.RegisterLocalizer(() =>
+        {
+            // Keep the full command name in the tooltip. A stacked button with a
+            // hidden text label matches the compact icon-only Revit ribbon controls.
+            item.ItemText = Loc.Get(textKey);
+            item.ToolTip = Loc.Get(textKey);
+            item.LongDescription = Loc.Get(tipKey);
+            item.Image = LoadIcon(icon + "16.png");
+            item.LargeImage = LoadIcon(icon + "32.png");
+            RibbonIconLayout.HideLabel(TabName, item.Name);
         });
     }
 

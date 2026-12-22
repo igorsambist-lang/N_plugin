@@ -32,6 +32,7 @@ public sealed class SmartDimensionSettings
 {
     public Guid PresetId { get; set; } = Guid.NewGuid();
     public DimensionRunMode Mode { get; set; }
+    public bool KeepCompletedOnCancel { get; set; } = true;
     public bool EnableMinimumDistance { get; set; } = true;
     public double MinimumDistanceMm { get; set; } = 50;
     public double SearchRadiusMm { get; set; } = 5000;

@@ -61,6 +61,7 @@
                     </DataGrid>
                     <TextBlock Text="{infra:Tr PlanTag_ProcessingMode}" Margin="0,12,0,4"/>
                     <ComboBox ItemsSource="{Binding RunModes}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Settings.Mode}" Width="300" HorizontalAlignment="Left"/>
+                    <CheckBox Content="{infra:Tr Dimension_KeepCompletedOnCancel}" IsChecked="{Binding Settings.KeepCompletedOnCancel}" Margin="0,8,0,0"/>
                     <TextBlock Text="{infra:Tr Dimension_WallAnchor}" Margin="0,12,0,4"/>
                     <ComboBox ItemsSource="{Binding WallAnchors}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Settings.WallAnchor}" Width="300" HorizontalAlignment="Left"/>
                     <CheckBox Content="{infra:Tr Dimension_ColumnCenter}" IsChecked="{Binding Settings.ColumnCenter}" Margin="0,10,0,0"/><WrapPanel Margin="0,16,0,0"><Button Content="{infra:Tr PlanTag_SavePreset}" Command="{Binding SavePresetCommand}" Margin="0,0,8,0"/><Button Content="{infra:Tr PlanTag_LoadPreset}" Command="{Binding LoadPresetCommand}"/></WrapPanel>
