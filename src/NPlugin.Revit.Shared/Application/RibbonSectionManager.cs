@@ -82,9 +82,9 @@ public static class RibbonSectionManager
     {
         switch (section)
         {
-            case PluginSection.General: return "general";
-            case PluginSection.Calculations: return "calc";
-            default: return "model";
+            case PluginSection.General: return "sectiongeneral";
+            case PluginSection.Calculations: return "sectioncalc";
+            default: return "sectionmodel";
         }
     }
 

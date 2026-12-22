@@ -35,9 +35,9 @@ public static class RibbonBuilder
 
         var generalAutomation = CreatePanel(app, PluginSection.General, "Ribbon_PanelGeneralAutomation");
         AddButton(generalAutomation, "npl_parametrization", "Ribbon_Parametrization", "Ribbon_ParametrizationTip",
-            "NPlugin.Commands.ParametrizationCommand", "general");
+            "NPlugin.Commands.ParametrizationCommand", "parametrize");
         AddButton(generalAutomation, "npl_rename", "Ribbon_Rename", "Ribbon_RenameTip",
-            "NPlugin.Commands.RenameCommand", "tag");
+            "NPlugin.Commands.RenameCommand", "rename");
 
         // Раздел «Модель»
         var printExport = CreatePanel(app, PluginSection.Model, "Ribbon_PanelPrintExport");
@@ -56,35 +56,39 @@ public static class RibbonBuilder
 
         var mep = CreatePanel(app, PluginSection.Model, "Ribbon_PanelMep");
         AddButton(mep, "npl_connect", "Ribbon_ConnectConnectors", "Ribbon_ConnectConnectorsTip",
-            "NPlugin.Commands.ConnectConnectorsCommand", "systems");
+            "NPlugin.Commands.ConnectConnectorsCommand", "connect");
         AddButton(mep, "npl_rotate", "Ribbon_RotateMep", "Ribbon_RotateMepTip",
-            "NPlugin.Commands.RotateMepCommand", "aero");
+            "NPlugin.Commands.RotateMepCommand", "rotate");
         AddButton(mep, "npl_align", "Ribbon_AlignMep", "Ribbon_AlignMepTip",
-            "NPlugin.Commands.AlignMepCommand", "model");
+            "NPlugin.Commands.AlignMepCommand", "align");
         AddButton(mep, "npl_align_elevation", "Ribbon_AlignMepElevation", "Ribbon_AlignMepElevationTip",
-            "NPlugin.Commands.AlignMepElevationCommand", "model");
+            "NPlugin.Commands.AlignMepElevationCommand", "elevation");
         AddButton(mep, "npl_bypass", "Ribbon_ClashBypass", "Ribbon_ClashBypassTip",
-            "NPlugin.Commands.ClashBypassCommand", "clash");
+            "NPlugin.Commands.ClashBypassCommand", "bypass");
 
         var views = CreatePanel(app, PluginSection.Model, "Ribbon_PanelViews");
         AddButton(views, "npl_copy_views", "Ribbon_CopyViews", "Ribbon_CopyViewsTip",
-            "NPlugin.Commands.CopyViewsCommand", "model");
+            "NPlugin.Commands.CopyViewsCommand", "copyview");
         AddButton(views, "npl_copy_sheets", "Ribbon_CopySheets", "Ribbon_CopySheetsTip",
-            "NPlugin.Commands.CopySheetsCommand", "print");
+            "NPlugin.Commands.CopySheetsCommand", "copysheet");
 
         var tables = CreatePanel(app, PluginSection.Model, "Ribbon_PanelTables");
         AddButton(tables, "npl_export_tables", "Ribbon_ExportTables", "Ribbon_ExportTablesTip",
-            "NPlugin.Commands.ExportTablesCommand", "export");
+            "NPlugin.Commands.ExportTablesCommand", "tableexport");
         AddButton(tables, "npl_import_tables", "Ribbon_ImportTables", "Ribbon_ImportTablesTip",
-            "NPlugin.Commands.ImportTablesCommand", "export");
+            "NPlugin.Commands.ImportTablesCommand", "tableimport");
 
         var tagging = CreatePanel(app, PluginSection.Model, "Ribbon_PanelTagging");
-        AddButton(tagging, "npl_tagview", "Ribbon_TagOnView", "Ribbon_TagOnViewTip",
-            "NPlugin.Commands.TagOnViewCommand", "tag");
-        AddButton(tagging, "npl_plantag", "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip",
-            "NPlugin.Commands.PlanTaggingCommand", "model");
-        AddButton(tagging, "npl_smartdimension", "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip",
-            "NPlugin.Commands.SmartDimensionCommand", "calc");
+        var tag3d = CreateButtonData("npl_tagview", "Ribbon_TagOnView", "Ribbon_TagOnViewTip",
+            "NPlugin.Commands.TagOnViewCommand", "tag3d");
+        var tagPlan = CreateButtonData("npl_plantag", "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip",
+            "NPlugin.Commands.PlanTaggingCommand", "tagplan");
+        var dimensions = CreateButtonData("npl_smartdimension", "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip",
+            "NPlugin.Commands.SmartDimensionCommand", "dimension");
+        var documentation = tagging.AddStackedItems(tag3d, tagPlan, dimensions);
+        LocalizeButton((PushButton)documentation[0], "Ribbon_TagOnView", "Ribbon_TagOnViewTip", "tag3d");
+        LocalizeButton((PushButton)documentation[1], "Ribbon_PlanTagging", "Ribbon_PlanTaggingTip", "tagplan");
+        LocalizeButton((PushButton)documentation[2], "Ribbon_SmartDimension", "Ribbon_SmartDimensionTip", "dimension");
 
         var worksets = CreatePanel(app, PluginSection.Model, "Ribbon_PanelWorksets");
         AddButton(worksets, "npl_worksets", "Ribbon_Worksets", "Ribbon_WorksetsTip",
@@ -101,13 +105,13 @@ public static class RibbonBuilder
 
         var aero = CreatePanel(app, PluginSection.Calculations, "Ribbon_PanelAero");
         AddButton(aero, "npl_aeroparams", "Ribbon_AeroParams", "Ribbon_AeroParamsTip",
-            "NPlugin.Commands.AeroAddParametersCommand", "aero");
+            "NPlugin.Commands.AeroAddParametersCommand", "aeroparams");
         AddButton(aero, "npl_aerocheck", "Ribbon_AeroCheck", "Ribbon_AeroCheckTip",
-            "NPlugin.Commands.AeroCheckParametersCommand", "aero");
+            "NPlugin.Commands.AeroCheckParametersCommand", "aerocheck");
         AddButton(aero, "npl_aerocalc", "Ribbon_AeroCalc", "Ribbon_AeroCalcTip",
-            "NPlugin.Commands.AeroCalculateCommand", "aero");
+            "NPlugin.Commands.AeroCalculateCommand", "aerocalc");
         AddButton(aero, "npl_aeroclean", "Ribbon_AeroClean", "Ribbon_AeroCleanTip",
-            "NPlugin.Commands.AeroCleanViewCommand", "aero");
+            "NPlugin.Commands.AeroCleanViewCommand", "aeroclean");
 
         var saved = RibbonSectionConfig.Load(Paths.RibbonSectionConfigPath);
         RibbonSectionManager.ApplySection(RibbonSectionConfig.ParseSection(saved.Section), persist: false);
@@ -123,18 +127,18 @@ public static class RibbonBuilder
         var data = new PulldownButtonData("npl_section_switcher", loc.Get("Ribbon_Model"))
         {
             ToolTip = loc.Get("Ribbon_SectionSwitchTip"),
-            Image = LoadIcon("model16.png"),
-            LargeImage = LoadIcon("model32.png"),
+            Image = LoadIcon("sectionmodel16.png"),
+            LargeImage = LoadIcon("sectionmodel32.png"),
         };
         var switcher = (PulldownButton)panel.AddItem(data);
         RibbonSectionManager.SetSwitcher(switcher);
 
         AddSwitcherItem(switcher, "npl_sec_general", "Ribbon_General", "Ribbon_GeneralTip",
-            "NPlugin.Commands.ShowGeneralSectionCommand", "general");
+            "NPlugin.Commands.ShowGeneralSectionCommand", "sectiongeneral");
         AddSwitcherItem(switcher, "npl_sec_model", "Ribbon_Model", "Ribbon_ModelTip",
-            "NPlugin.Commands.ShowModelSectionCommand", "model");
+            "NPlugin.Commands.ShowModelSectionCommand", "sectionmodel");
         AddSwitcherItem(switcher, "npl_sec_calcs", "Ribbon_Calculations", "Ribbon_CalculationsTip",
-            "NPlugin.Commands.ShowCalculationsSectionCommand", "calc");
+            "NPlugin.Commands.ShowCalculationsSectionCommand", "sectioncalc");
     }
 
     private static void AddSwitcherItem(PulldownButton switcher, string name, string textKey, string tipKey, string className, string icon)
@@ -164,7 +168,7 @@ public static class RibbonBuilder
         return panel;
     }
 
-    private static void AddButton(RibbonPanel panel, string name, string textKey, string tipKey, string className, string icon)
+    private static PushButtonData CreateButtonData(string name, string textKey, string tipKey, string className, string icon)
     {
         var data = new PushButtonData(name, Loc.Get(textKey), Assembly.GetExecutingAssembly().Location, className)
         {
@@ -174,7 +178,17 @@ public static class RibbonBuilder
         };
         if (IndependentCommands.Contains(className))
             data.AvailabilityClassName = typeof(IndependentCommandAvailability).FullName;
-        var item = (PushButton)panel.AddItem(data);
+        return data;
+    }
+
+    private static void AddButton(RibbonPanel panel, string name, string textKey, string tipKey, string className, string icon)
+    {
+        var item = (PushButton)panel.AddItem(CreateButtonData(name, textKey, tipKey, className, icon));
+        LocalizeButton(item, textKey, tipKey, icon);
+    }
+
+    private static void LocalizeButton(PushButton item, string textKey, string tipKey, string icon)
+    {
         RibbonSectionManager.RegisterLocalizer(() =>
         {
             item.ItemText = Loc.Get(textKey);

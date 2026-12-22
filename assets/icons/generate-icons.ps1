@@ -183,6 +183,35 @@ $glyphs = @{
     }
 }
 
+# Distinct silhouettes for ribbon commands. Draw in the same 24x24 coordinate system.
+function Draw-Stroke($g, $pen, [float[]]$coords) {
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    Add-Poly $path $coords $false
+    $g.DrawPath($pen, $path)
+    $path.Dispose()
+}
+$glyphs['parametrize'] = { param($g,$p,$b) $g.DrawRectangle($p,3,3,18,18); $g.DrawLine($p,3,9,21,9); $g.DrawLine($p,10,9,10,21); $g.DrawLine($p,13,14,18,14); $g.DrawLine($p,15.5,11.5,15.5,16.5) }
+$glyphs['rename'] = { param($g,$p,$b) $g.DrawRectangle($p,3,5,18,14); Draw-Stroke $g $p @(6,15,9,8,12,15); $g.DrawLine($p,7,12,11,12); $g.DrawLine($p,16,8,16,16); $g.DrawLine($p,14,8,18,8); $g.DrawLine($p,14,16,18,16) }
+$glyphs['connect'] = { param($g,$p,$b) Draw-Stroke $g $p @(2,8,8,8,8,16,2,16); Draw-Stroke $g $p @(22,8,16,8,16,16,22,16); $g.DrawLine($p,8,10,16,10); $g.DrawLine($p,8,14,16,14) }
+$glyphs['rotate'] = { param($g,$p,$b) $g.DrawArc($p,3,3,18,18,45,290); Draw-Stroke $g $p @(19,3,21,9,15,8); $g.DrawRectangle($p,9,9,7,7) }
+$glyphs['align'] = { param($g,$p,$b) $g.DrawLine($p,4,3,4,21); $g.DrawRectangle($p,7,5,12,5); $g.DrawRectangle($p,7,14,8,5); $g.DrawLine($p,2,12,22,12) }
+$glyphs['elevation'] = { param($g,$p,$b) $g.DrawLine($p,3,19,21,19); $g.DrawRectangle($p,5,12,7,5); $g.DrawLine($p,18,4,18,17); Draw-Stroke $g $p @(15,7,18,4,21,7); Draw-Stroke $g $p @(15,14,18,17,21,14) }
+$glyphs['bypass'] = { param($g,$p,$b) $g.DrawRectangle($p,8,10,8,8); Draw-Stroke $g $p @(2,14,5,14,5,5,19,5,19,14,22,14) }
+$glyphs['copyview'] = { param($g,$p,$b) Draw-Stroke $g $p @(4,17,4,4,17,4,17,8); $g.DrawRectangle($p,8,8,13,13); $g.DrawLine($p,9,19,14,12); $g.DrawLine($p,14,12,20,19); $g.DrawEllipse($p,16,10,2,2) }
+$glyphs['copysheet'] = { param($g,$p,$b) Draw-Stroke $g $p @(3,18,3,3,16,3,16,6); $g.DrawRectangle($p,7,7,14,14); $g.DrawRectangle($p,10,10,8,7); $g.DrawLine($p,10,19,18,19) }
+$glyphs['tableexport'] = { param($g,$p,$b) $g.DrawRectangle($p,2,4,12,16); $g.DrawLine($p,2,9,14,9); $g.DrawLine($p,2,14,14,14); $g.DrawLine($p,8,4,8,20); Draw-Stroke $g $p @(15,8,21,12,15,16); $g.DrawLine($p,13,12,21,12) }
+$glyphs['tableimport'] = { param($g,$p,$b) $g.DrawRectangle($p,10,4,12,16); $g.DrawLine($p,10,9,22,9); $g.DrawLine($p,10,14,22,14); $g.DrawLine($p,16,4,16,20); Draw-Stroke $g $p @(5,8,10,12,5,16); $g.DrawLine($p,2,12,10,12) }
+$glyphs['tag3d'] = { param($g,$p,$b) Draw-Stroke $g $p @(3,10,9,7,15,10,15,17,9,21,3,17,3,10,9,14,15,10); $g.DrawLine($p,9,14,9,21); $g.DrawRectangle($p,15,3,7,5); $g.DrawLine($p,15,8,12,11) }
+$glyphs['tagplan'] = { param($g,$p,$b) $g.DrawRectangle($p,3,3,13,18); Draw-Stroke $g $p @(3,12,9,12,9,21); $g.DrawLine($p,9,8,16,8); $g.DrawRectangle($p,16,13,6,5); $g.DrawLine($p,16,15,11,15) }
+$glyphs['dimension'] = { param($g,$p,$b) $g.DrawLine($p,4,4,4,20); $g.DrawLine($p,20,4,20,20); $g.DrawLine($p,4,12,20,12); Draw-Stroke $g $p @(7,9,4,12,7,15); Draw-Stroke $g $p @(17,9,20,12,17,15); $g.DrawLine($p,10,6,14,6) }
+$glyphs['aeroparams'] = { param($g,$p,$b) $g.DrawRectangle($p,3,5,12,14); $g.DrawLine($p,5,9,12,9); $g.DrawLine($p,5,13,10,13); $g.DrawLine($p,16,15,22,15); $g.DrawLine($p,19,12,19,18) }
+$glyphs['aerocheck'] = { param($g,$p,$b) $g.DrawRectangle($p,3,4,14,16); $g.DrawLine($p,6,8,13,8); $g.DrawLine($p,6,12,10,12); Draw-Stroke $g $p @(12,16,16,20,22,12) }
+$glyphs['aerocalc'] = { param($g,$p,$b) $g.DrawRectangle($p,2,8,20,8); Draw-Stroke $g $p @(5,12,10,12,8,10,10,12,8,14); Draw-Stroke $g $p @(14,4,18,4,18,8); $g.DrawLine($p,14,20,20,20) }
+$glyphs['aeroclean'] = { param($g,$p,$b) Draw-Stroke $g $p @(16,3,21,8,10,19,3,19,3,16,16,3); $g.DrawLine($p,8,11,15,18); $g.DrawLine($p,13,21,22,21) }
+$glyphs['sectiongeneral'] = { param($g,$p,$b) $g.DrawEllipse($p,3,3,18,18); $g.DrawEllipse($p,9,9,6,6); foreach($a in @(0,90,180,270)){ $rad=$a*[Math]::PI/180; $g.DrawLine($p,[float](12+6*[Math]::Cos($rad)),[float](12+6*[Math]::Sin($rad)),[float](12+10*[Math]::Cos($rad)),[float](12+10*[Math]::Sin($rad))) } }
+$glyphs['sectionmodel'] = { param($g,$p,$b) Draw-Stroke $g $p @(3,21,3,9,8,9,8,3,16,3,16,12,21,12,21,21,3,21); $g.DrawLine($p,11,7,13,7); $g.DrawLine($p,11,11,13,11); $g.DrawLine($p,6,15,6,18); $g.DrawLine($p,18,15,18,18) }
+$glyphs['sectioncalc'] = { param($g,$p,$b) Draw-Stroke $g $p @(20,4,5,4,12,12,5,20,20,20); $g.DrawLine($p,17,9,21,9); $g.DrawLine($p,19,7,19,11) }
+
 function Render-Icon([string]$name, [int]$size, [string]$outPath) {
     $ss = 4
     $big = $size * $ss
