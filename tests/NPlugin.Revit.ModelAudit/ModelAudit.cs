@@ -36,13 +36,16 @@ public sealed class ModelAudit : IExternalApplication
             if (BasicFileInfo.Extract(path).IsWorkshared) options.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
             doc = ui.Application.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(path), options);
             Log("MODEL " + doc.Title);
-            Check("INDEX", CheckIndex);
-            Check("PRINT", () => CheckPrint(doc));
-            Check("NAVIS", () => CheckNavis(doc));
+            var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
+            if (!equipmentOnly) Check("INDEX", CheckIndex);
+            if (!equipmentOnly) Check("PRINT", () => CheckPrint(doc));
+            if (!equipmentOnly) Check("NAVIS", () => CheckNavis(doc));
             var plans = new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(view => !view.IsTemplate && (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.EngineeringPlan || view.ViewType == ViewType.CeilingPlan)).ToList();
-            var plan = plans.Take(24).Select(view => new { View = view, Count = new FilteredElementCollector(doc, view.Id).OfClass(typeof(MEPCurve)).GetElementCount() }).OrderByDescending(item => item.Count).FirstOrDefault();
+            var requestedView = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_PLAN");
+            var selectedPlans = string.IsNullOrWhiteSpace(requestedView) ? plans.Take(24) : plans.Where(view => view.Name == requestedView);
+            var plan = selectedPlans.Select(view => new { View = view, Count = new FilteredElementCollector(doc, view.Id).OfClass(typeof(MEPCurve)).GetElementCount() }).OrderByDescending(item => item.Count).FirstOrDefault();
             Log($"PLANS {plans.Count}, tested={plan?.View.Name}, curves={plan?.Count}");
-            if (plan != null) { Check("TAG", () => CheckTags(doc, plan.View)); Check("TAG CREATE", () => CheckTagCreation(doc, plan.View)); Check("DIM", () => CheckDimensions(doc, plan.View)); }
+            if (plan != null) { Check("TAG", () => CheckTags(doc, plan.View)); Check("TAG CREATE", () => CheckTagCreation(doc, plan.View)); if (!equipmentOnly || Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_FINAL_DIMENSIONS") == "1") Check("DIM", () => CheckDimensions(doc, plan.View)); }
             Log("DONE");
         }
         catch (Exception ex) { Log("FATAL " + ex); }
@@ -127,8 +130,10 @@ public sealed class ModelAudit : IExternalApplication
             }
             var service = new TagSolverService(null, new TagSolverViewModel(true));
             var roots = (List<TagGroup>)Invoke(typeof(TagSolverService), "BuildGroups", service, doc, new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType().ToElements());
+            var equipmentOnly = Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_EQUIPMENT_ONLY") == "1";
             foreach (var root in roots)
             {
+                if (equipmentOnly && root.Key != "CAT:OST_MechanicalEquipment") continue;
                 if (root.TagSymbols.Count == 0) { Log("TAG CREATE missing family " + root.Name); continue; }
                 var sample = root.Elements.Take(2).ToList(); root.Elements = sample;
                 using (var tx = new Transaction(doc, "Audit category " + root.Name))
@@ -137,6 +142,7 @@ public sealed class ModelAudit : IExternalApplication
                     var report = PlanTaggingEngine.Apply(view, new List<TagGroup> { root }, new PipeTaggingOptions { PipeIsSegment = true, TagVerticalPipes = true }, PlanTaggingMode.AddMissing, true, false, true);
                     Log($"TAG CREATE {root.Name} sample={sample.Count} created={report.Created} failed={report.Failed} issues={report.Issues.Count}");
                     foreach (var issue in report.Issues.Take(2)) Log("TAG ISSUE " + issue);
+                    foreach (var tag in new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).Cast<IndependentTag>().Where(t => t.OwnerViewId == view.Id)) Log($"TAG NATIVE {root.Name} text={tag.TagText} type={doc.GetElement(tag.GetTypeId())?.Name}");
                     tx.RollBack();
                 }
             }
@@ -148,10 +154,12 @@ public sealed class ModelAudit : IExternalApplication
         var sources = new List<DimensionSource> { new DimensionSource { Kind = DimensionSourceKind.Host, Priority = 30 } };
         foreach (var link in new FilteredElementCollector(doc, plan.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().Where(v => v.GetLinkDocument() != null)) sources.Add(new DimensionSource { Link = link, Kind = DimensionSourceKind.OtherLink, Priority = 10 });
         var settings = SmartDimensionSettings.CreateDefault(); var timer = Stopwatch.StartNew(); var ticks = 0; var processed = 0;
+        var maxSeconds = int.TryParse(Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_SECONDS"), out var seconds) ? seconds : 90;
+        var maxTargets = int.TryParse(Environment.GetEnvironmentVariable("NPLUGIN_MODEL_AUDIT_TARGETS"), out var targets) ? targets : 30;
         using (var tx = new TransactionGroup(doc, "Audit dimension iteration"))
         {
-            tx.Start(); var result = SmartDimensionEngine.Run(plan, settings, sources, false, () => timer.Elapsed.TotalSeconds >= 90 || processed >= 30, text => { if (++ticks % 10 == 1) Log("DIM phase " + text); }, (done,total) => { processed = done; if (done % 5 == 0) Log($"DIM {done}/{total}"); });
-            tx.RollBack(); Log($"DIM bounded progress={processed} callbacks={ticks} created={result.Created} elapsed={timer.Elapsed.TotalSeconds:F1}s cancelled={timer.Elapsed.TotalSeconds>=90 || processed>=30}");
+            tx.Start(); var result = SmartDimensionEngine.Run(plan, settings, sources, false, () => timer.Elapsed.TotalSeconds >= maxSeconds || processed >= maxTargets, text => { if (++ticks % 10 == 1) Log("DIM phase " + text); }, (done,total) => { processed = done; if (done % 5 == 0) Log($"DIM {done}/{total} elapsed={timer.Elapsed.TotalSeconds:F1}s"); });
+            tx.RollBack(); Log($"DIM bounded progress={processed} callbacks={ticks} created={result.Created} elapsed={timer.Elapsed.TotalSeconds:F1}s cancelled={timer.Elapsed.TotalSeconds>=maxSeconds || processed>=maxTargets}");
         }
     }
 }
