@@ -56,4 +56,19 @@ public class CoordinationTaskStoreTests
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+    [Fact]
+    public void ConcurrentStoreInstancesDoNotLoseTasks()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "NPluginMultiStore_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(root, "tasks.json");
+            System.Threading.Tasks.Parallel.For(0, 40, index =>
+            {
+                new CoordinationTaskStore(path).Save(new CoordinationTask { TaskId = "Task-" + index });
+            });
+            Assert.Equal(40, new CoordinationTaskStore(path).Load().Count);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
 }

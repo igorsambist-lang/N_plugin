@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
 
 namespace NPlugin.Core.Coordination;
 
@@ -9,18 +12,23 @@ public sealed class CoordinationTaskStore
 {
     private readonly string _path;
     private readonly object _gate = new object();
+    private readonly string _mutexName;
 
     public static CoordinationTaskStore Default { get; } = new CoordinationTaskStore(Paths.CoordinationTasksPath);
 
     public CoordinationTaskStore(string path)
     {
-        _path = path ?? throw new ArgumentNullException(nameof(path));
+        _path = Path.GetFullPath(path ?? throw new ArgumentNullException(nameof(path)));
+        using var sha = SHA256.Create();
+        var hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(_path.ToUpperInvariant()))).Replace("-", "");
+        _mutexName = "NPlugin.CoordinationTaskStore." + hash;
     }
 
     public List<CoordinationTask> Load()
     {
         lock (_gate)
         {
+            using var fileLock = AcquireLock();
             var backup = _path + ".bak";
             var source = File.Exists(_path) ? _path : backup;
             if (!File.Exists(source)) return new List<CoordinationTask>();
@@ -48,6 +56,7 @@ public sealed class CoordinationTaskStore
         Normalize(task);
         lock (_gate)
         {
+            using var fileLock = AcquireLock();
             var tasks = Load();
             var index = tasks.FindIndex(item => item.TaskId == task.TaskId);
             if (index >= 0) tasks[index] = task;
@@ -60,10 +69,33 @@ public sealed class CoordinationTaskStore
     {
         lock (_gate)
         {
+            using var fileLock = AcquireLock();
             var tasks = Load();
             if (tasks.RemoveAll(task => task.TaskId == taskId) == 0) return;
             WriteTasks(tasks);
         }
+    }
+
+    private IDisposable AcquireLock()
+    {
+        var mutex = new Mutex(false, _mutexName);
+        try
+        {
+            try
+            {
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(30))) throw new IOException("Хранилище задач занято другим процессом.");
+            }
+            catch (AbandonedMutexException) { /* Previous process exited; this thread now owns the mutex. */ }
+            return new MutexLease(mutex);
+        }
+        catch { mutex.Dispose(); throw; }
+    }
+
+    private sealed class MutexLease : IDisposable
+    {
+        private readonly Mutex _mutex;
+        public MutexLease(Mutex mutex) => _mutex = mutex;
+        public void Dispose() { _mutex.ReleaseMutex(); _mutex.Dispose(); }
     }
 
     private static List<CoordinationTask> ReadTasks(string path) =>
