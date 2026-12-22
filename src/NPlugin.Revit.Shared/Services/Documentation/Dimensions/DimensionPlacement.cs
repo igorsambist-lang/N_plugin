@@ -36,7 +36,15 @@ internal sealed class DimensionPlacement
     private readonly bool _dense;
     private readonly bool _strictDenseText;
     public bool IsDense => _dense;
-    public ElementId IgnoredDimension { get; set; }
+    private ElementId _ignoredDimension;
+    private OutlineSpatialIndex _reservedPrimaryIndex, _reservedCompleteIndex, _reservedWitnessIndex, _reservedTextIndex;
+    public ElementId IgnoredDimension { get => _ignoredDimension; set { if (_ignoredDimension != value) { _ignoredDimension = value; InvalidateReservedIndexes(); } } }
+    private double IndexCellSize => Math.Max(1, _unit * 40);
+    private OutlineSpatialIndex ReservedPrimaryIndex => _reservedPrimaryIndex ?? (_reservedPrimaryIndex = new OutlineSpatialIndex(ReservedDimensions.SelectMany(Primary), IndexCellSize));
+    private OutlineSpatialIndex ReservedCompleteIndex => _reservedCompleteIndex ?? (_reservedCompleteIndex = new OutlineSpatialIndex(ReservedDimensions.SelectMany(Primary).Concat(ReservedWitnesses), IndexCellSize));
+    private OutlineSpatialIndex ReservedWitnessIndex => _reservedWitnessIndex ?? (_reservedWitnessIndex = new OutlineSpatialIndex(ReservedWitnesses, IndexCellSize));
+    private OutlineSpatialIndex ReservedTextIndex => _reservedTextIndex ?? (_reservedTextIndex = new OutlineSpatialIndex(ReservedText, IndexCellSize));
+    private void InvalidateReservedIndexes() { _reservedPrimaryIndex = _reservedCompleteIndex = _reservedWitnessIndex = _reservedTextIndex = null; }
     private IEnumerable<DimensionFootprint> ReservedDimensions => _dimensions.Where(pair => pair.Key != IgnoredDimension).Select(pair => pair.Value).Concat(_analysisDimensions);
     private IEnumerable<OutlineUV> Primary(DimensionFootprint footprint) => _dense ? footprint.Primary : footprint.Primary.Concat(footprint.Leaders);
     private IEnumerable<OutlineUV> Obstacles => _obstacles.Concat(ReservedDimensions.SelectMany(Primary));
@@ -346,18 +354,16 @@ internal sealed class DimensionPlacement
         if (IgnoredDimension != null) _dimensions.Remove(IgnoredDimension);
         if (analysis) _analysisDimensions.Add(boxes);
         else _dimensions[id] = boxes;
+        InvalidateReservedIndexes();
     }
 
     public bool AcceptsNative(DimensionFootprint footprint)
     {
-        var obstacles = Obstacles.ToList();
-        var witnesses = ReservedWitnesses.ToList();
-        var texts = ReservedText.ToList();
-        if (!Primary(footprint).All(box => _crop.AcceptsAnnotation(box) && !obstacles.Any(item => item.Intersects(box)))) return false;
+        if (!Primary(footprint).All(box => _crop.AcceptsAnnotation(box) && !_annotationIndex.Intersects(box) && !ReservedPrimaryIndex.Intersects(box))) return false;
         if (!_dense) return true;
-        return !footprint.Text.Any(box => witnesses.Concat(footprint.Witnesses).Any(item => item.Intersects(box))) &&
+        return !footprint.Text.Any(box => (ReservedWitnessIndex.Intersects(box) || footprint.Witnesses.Any(item => item.Intersects(box)))) &&
             (!_strictDenseText || !footprint.Text.Any(box => (_modelIndex.Intersects(box) || _referenceIndex.Intersects(box)))) &&
-            !footprint.Extensions.Any(box => texts.Any(item => item.Intersects(box))) &&
+            !footprint.Extensions.Any(box => ReservedTextIndex.Intersects(box)) &&
             !footprint.Text.SelectMany((box, index) => footprint.Text.Skip(index + 1).Where(other => other.Intersects(box))).Any();
     }
 
@@ -401,11 +407,10 @@ internal sealed class DimensionPlacement
         var tangent = line.Direction;
         var normal = XYZ.BasisZ.CrossProduct(tangent);
         var value = Math.Round(line.Length * 304.8).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var obstacles = ReservedDimensions.SelectMany(Primary).Concat(ReservedWitnesses).ToList();
         bool Clear(XYZ center)
         {
             var box = DimensionTextBox(center, tangent, value, 2.5 * _unit);
-            return _crop.AcceptsAnnotation(box) && !_annotationIndex.Intersects(box) && !_modelIndex.Intersects(box) && !_referenceIndex.Intersects(box) && !obstacles.Any(item => item.Intersects(box));
+            return _crop.AcceptsAnnotation(box) && !_annotationIndex.Intersects(box) && !_modelIndex.Intersects(box) && !_referenceIndex.Intersects(box) && !ReservedCompleteIndex.Intersects(box);
         }
         if (Clear(midpoint + normal * (3 * _unit)) || Clear(midpoint - normal * (3 * _unit))) return 0;
         foreach (var endpoint in new[] { line.GetEndPoint(0) - tangent * (4 * _unit), line.GetEndPoint(1) + tangent * (4 * _unit) })
@@ -427,7 +432,7 @@ internal sealed class DimensionPlacement
     public bool Accepts(Line line)
     {
         foreach (var box in Boxes(line))
-            if (!_crop.AcceptsAnnotation(box) || (_annotationIndex.Intersects(box) || ReservedDimensions.SelectMany(Primary).Any(obstacle => obstacle.Intersects(box)))) return false;
+            if (!_crop.AcceptsAnnotation(box) || (_annotationIndex.Intersects(box) || ReservedPrimaryIndex.Intersects(box))) return false;
         return true;
     }
 
