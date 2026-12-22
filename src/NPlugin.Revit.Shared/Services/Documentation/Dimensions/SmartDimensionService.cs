@@ -70,6 +70,8 @@ public sealed class SmartDimensionService
             var views = _vm.ActiveView ? new[] { doc.ActiveView } : _vm.Views.Where(v => v.IsSelected).Select(v => doc.GetElement(Ids.Of(v.Id)) as View).Where(v => v != null).ToArray();
             if (views.Length == 0 || views.Any(v => !Supported(v))) { _vm.Status = Loc.Get("Tag_OnlyPlans"); return; }
             if (analysis) _vm.Results.Add(Loc.Get("PlanTag_AnalysisOnly"));
+            var uiUpdate = System.Diagnostics.Stopwatch.StartNew();
+            Pump();
             var done = RunBatch(views.Cast<ViewPlan>(), _vm.Settings, sources, analysis, () => _vm.CancelRequested, (view, report) =>
             {
                 if (analysis || _vm.Settings.Mode == DimensionRunMode.AddMissing || _vm.Settings.Mode == DimensionRunMode.SkipDimensioned)
@@ -77,7 +79,7 @@ public sealed class SmartDimensionService
                 else
                     _vm.Results.Add(view.Name + " — " + Loc.Get("DimensionMode_" + _vm.Settings.Mode) + ": " + report.Created + "/" + report.Elements);
                 foreach (var issue in report.Issues) _vm.Results.Add(issue);
-            }, (view, error) => _vm.Results.Add(view.Name + ": " + error), text => { _vm.Status = text; Pump(); }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
+            }, (view, error) => _vm.Results.Add(view.Name + ": " + error), text => { _vm.Status = text; if (uiUpdate.ElapsedMilliseconds >= 100) { Pump(); uiUpdate.Restart(); } }, (current, maximum) => { _vm.ProgressMaximum = maximum; _vm.ProgressCurrent = current; });
             _vm.Status = Loc.Format("Dimension_Completed", done, views.Length);
             _vm.ActiveTab = 6;
         }

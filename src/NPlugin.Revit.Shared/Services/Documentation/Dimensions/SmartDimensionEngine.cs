@@ -32,7 +32,9 @@ public static class SmartDimensionEngine
         settings.Validate();
         var document = view.Document;
         var report = new SmartDimensionReport();
-        var supportReferences = CollectSupports(view, sources, settings.WallAnchor, settings.ColumnCenter, report);
+        progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingSupports"));
+        var supportReferences = CollectSupports(view, sources, settings.WallAnchor, settings.ColumnCenter, report, shouldCancel, progress);
+        if (shouldCancel?.Invoke() == true) return report;
         var existing = ExistingPairs(view);
         var runId = Guid.NewGuid();
         var pending = new List<PendingParallel>();
@@ -45,8 +47,13 @@ public static class SmartDimensionEngine
         var rules = settings.Categories.Where(r => r.Enabled).ToDictionary(r => r.Category);
         var targets = visible.Select(e => new { Element = e, Kind = Classify(e) }).Where(x => x.Kind.HasValue && rules.ContainsKey(x.Kind.Value))
             .Where(x => MatchesFilter(x.Element, rules[x.Kind.Value])).OrderBy(x => rules[x.Kind.Value].Priority).ThenBy(x => Ids.GetValue(x.Element.Id)).ToList();
-        var densePlan = view.Scale >= 100 && (targets.Count >= 90 || existingDimensions.Count >= 60);
-        var placement = new DimensionPlacement(view, settings.AvoidModelText, settings.StrictDenseText, densePlan);
+        var largePlan = targets.Count >= 90 || existingDimensions.Count >= 60;
+        var densePlan = view.Scale >= 100 && largePlan;
+        progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingPlacement"));
+        var preparingPlacement = true;
+        var placement = new DimensionPlacement(view, settings.AvoidModelText, settings.StrictDenseText, densePlan, shouldCancel, () => progress?.Invoke(view.Name + " — " + Loc.Get(preparingPlacement ? "Dimension_PreparingPlacement" : "Dimension_FindingPosition")));
+        preparingPlacement = false;
+        if (shouldCancel?.Invoke() == true) return report;
         if (settings.Mode == DimensionRunMode.UpdateOwned || settings.Mode == DimensionRunMode.RecreateOwned)
             return RefreshOwned(view, settings, existingDimensions, sources, analyzeOnly, shouldCancel, progress, progressCount, report, runId, placement);
         report.Elements = targets.Count;
@@ -58,6 +65,7 @@ public static class SmartDimensionEngine
         foreach (var target in targets)
         {
             if (shouldCancel?.Invoke() == true) break;
+            if (processed % 25 == 0) progress?.Invoke(view.Name + " — " + Loc.Format("Dimension_BatchProgress", processed / 25 + 1, (targets.Count + 24) / 25));
             progressCount?.Invoke(++processed, targets.Count);
             progress?.Invoke(view.Name + ": " + Ids.GetValue(target.Element.Id));
             var rule = rules[target.Kind.Value];
@@ -133,10 +141,16 @@ public static class SmartDimensionEngine
                 .OrderBy(group => group.Min(candidate => candidate.Support.Priority)).ThenBy(group => group.Min(candidate => candidate.Support.Support))
                 .ThenBy(group => group.Min(candidate => candidate.Distance)).ThenBy(group => group.Key.LinkId == null ? 0 : Ids.GetValue(group.Key.LinkId)).ThenBy(group => Ids.GetValue(group.Key.ElementId))
                 .SelectMany(group => group.OrderBy(candidate => rule.Anchor == DimensionAnchor.FarEdge || settings.WallAnchor == WallAnchor.FarFace ? -candidate.Distance : candidate.Distance).ThenBy(candidate => Pair(document, candidate.Target.Reference, candidate.Support.Reference), StringComparer.Ordinal));
+            var attempted = 0;
+            var targetTimer = System.Diagnostics.Stopwatch.StartNew();
+            bool StopTarget() => shouldCancel?.Invoke() == true || (largePlan && targetTimer.Elapsed.TotalSeconds >= 15);
             foreach (var candidate in ordered)
             {
+                if (shouldCancel?.Invoke() == true) break;
                 // Two independent mounting directions must be perpendicular within the configured angular tolerance.
                 if (chosenNormals.Any(normal => Math.Abs(normal.DotProduct(candidate.Target.Normal)) > Math.Sin(settings.AngularToleranceDegrees * Math.PI / 180))) continue;
+                if (++attempted % 8 == 0) progress?.Invoke(view.Name + ": " + Ids.GetValue(target.Element.Id) + " / " + attempted);
+                if (largePlan && (attempted > 48 || targetTimer.Elapsed.TotalSeconds >= 15)) { report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {Loc.Get("Dimension_CandidateLimit")}"); break; }
                 var key = Pair(document, candidate.Target.Reference, candidate.Support.Reference);
                 if (key == null) continue;
                 if (existing.ContainsKey(key))
@@ -147,7 +161,7 @@ public static class SmartDimensionEngine
                 else
                 {
                     var normal = candidate.Target.Normal;
-                    var lines = placement.FindCandidates(point, normal, candidate.Target.Point, candidate.Support.Point, settings.PaperOffsetMm).Take(placement.IsDense ? 16 : 6).ToList();
+                    var lines = placement.FindCandidates(point, normal, candidate.Target.Point, candidate.Support.Point, settings.PaperOffsetMm, shouldStop: StopTarget).Take(placement.IsDense ? 16 : 6).ToList();
                     if (lines.Count == 0) { report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {Loc.Get("Dimension_NoClearance")}"); continue; }
                     report.Potential++;
                     if (rule.CombineParallel && target.Element is MEPCurve && settings.Mode == DimensionRunMode.AddMissing)
@@ -157,7 +171,7 @@ public static class SmartDimensionEngine
                         {
                             var created = Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, true, out var issue, settings, runId, rule.Anchor, candidate.Support.Support, placement: placement, reserveText: false);
                             return (created, issue);
-                        }, out var validationFailure))
+                        }, out var validationFailure, StopTarget))
                         {
                             report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {validationFailure}");
                             continue;
@@ -170,7 +184,7 @@ public static class SmartDimensionEngine
                     {
                         var created = Create(view, line, new[] { candidate.Target.Reference, candidate.Support.Reference }, candidate.Distance, rule.DimensionTypeName, analyzeOnly, out var issue, settings, runId, rule.Anchor, candidate.Support.Support, placement: placement);
                         return (created, issue);
-                    }, out var failure))
+                    }, out var failure, StopTarget))
                     {
                         report.Issues.Add($"{Ids.GetValue(target.Element.Id)}: {failure}");
                         continue;
@@ -184,8 +198,9 @@ public static class SmartDimensionEngine
             if (chosenNormals.Count < (target.Element is MEPCurve ? 1 : rule.Directions))
                 Exclude(report, target.Element, Loc.Get("Dimension_Incomplete"));
         }
-        if (pending.Count > 0 && shouldCancel?.Invoke() != true) CreateParallelChains(view, settings, pending, analyzeOnly, report, runId, placement);
-        if (settings.IncludeGridDimensions && shouldCancel?.Invoke() != true) CreateGridChains(view, settings, supportReferences, analyzeOnly, report, runId, placement);
+        if (pending.Count > 0 && shouldCancel?.Invoke() != true) progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingChains"));
+        if (pending.Count > 0 && shouldCancel?.Invoke() != true) CreateParallelChains(view, settings, pending, analyzeOnly, report, runId, placement, shouldCancel, progress);
+        if (settings.IncludeGridDimensions && shouldCancel?.Invoke() != true) CreateGridChains(view, settings, supportReferences, analyzeOnly, report, runId, placement, shouldCancel, progress);
         return report;
     }
 
@@ -257,11 +272,12 @@ public static class SmartDimensionEngine
         return report;
     }
 
-    private static bool TryPositions(IEnumerable<Line> lines, Func<Line, (bool Created, string Reason)> attempt, out string reason)
+    private static bool TryPositions(IEnumerable<Line> lines, Func<Line, (bool Created, string Reason)> attempt, out string reason, Func<bool> shouldStop = null)
     {
         reason = Loc.Get("Dimension_NoClearance");
         foreach (var line in lines)
         {
+            if (shouldStop?.Invoke() == true) { reason = Loc.Get("Dimension_CandidateLimit"); break; }
             var result = attempt(line);
             reason = result.Reason;
             if (result.Created) return true;
@@ -281,7 +297,7 @@ public static class SmartDimensionEngine
     }
 
     private static void CreateParallelChains(ViewPlan view, SmartDimensionSettings settings, List<PendingParallel> pending, bool analysis,
-        SmartDimensionReport report, Guid runId, DimensionPlacement placement)
+        SmartDimensionReport report, Guid runId, DimensionPlacement placement, Func<bool> shouldCancel, Action<string> progress)
     {
         var doc = view.Document;
         var groups = pending.GroupBy(item => new
@@ -293,6 +309,8 @@ public static class SmartDimensionEngine
         });
         foreach (var group in groups)
         {
+            if (shouldCancel?.Invoke() == true) return;
+            progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingChains"));
             var candidates = group.OrderBy(item => item.Distance).ToList();
             var normal = candidates[0].Support.Normal;
             var direction = XYZ.BasisZ.CrossProduct(normal);
@@ -302,6 +320,8 @@ public static class SmartDimensionEngine
             var remaining = new List<PendingParallel>(candidates);
             while (remaining.Count > 1)
             {
+                if (shouldCancel?.Invoke() == true) return;
+                progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingChains") + " " + remaining.Count);
                 // Sweep interval starts to find the largest compatible subset. An unrelated short run must not block an otherwise valid chain.
                 var unique = remaining.Select(MinAlong).Distinct().Select(position =>
                 {
@@ -341,6 +361,8 @@ public static class SmartDimensionEngine
             }
             foreach (var item in remaining)
             {
+                if (shouldCancel?.Invoke() == true) return;
+                progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingChains"));
                 var lines = placement.FindCandidates(item.Anchor, item.Target.Normal, item.Target.Point, item.Support.Point, settings.PaperOffsetMm).Take(placement.IsDense ? 16 : 6).ToList();
                 if (!TryPositions(lines, line =>
                 {
@@ -351,7 +373,7 @@ public static class SmartDimensionEngine
             }
         }
     }
-    private static void CreateGridChains(ViewPlan view, SmartDimensionSettings settings, List<NativeDimensionReference> supports, bool analysis, SmartDimensionReport report, Guid runId, DimensionPlacement placement)
+    private static void CreateGridChains(ViewPlan view, SmartDimensionSettings settings, List<NativeDimensionReference> supports, bool analysis, SmartDimensionReport report, Guid runId, DimensionPlacement placement, Func<bool> shouldCancel, Action<string> progress)
     {
         var document = view.Document;
         var crop = new PlanCropGeometry(view);
@@ -366,6 +388,8 @@ public static class SmartDimensionEngine
         var cosine = Math.Cos(settings.AngularToleranceDegrees * Math.PI / 180);
         foreach (var first in grids)
         {
+            if (shouldCancel?.Invoke() == true) return;
+            progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingChains"));
             if (!visited.Add(first)) continue;
             var parallel = grids.Where(item => item.IsParallel(first, cosine)).ToList();
             foreach (var item in parallel) visited.Add(item);
@@ -451,17 +475,24 @@ public static class SmartDimensionEngine
         }
     }
 
-    private static List<NativeDimensionReference> CollectSupports(ViewPlan view, IReadOnlyList<DimensionSource> sources, WallAnchor wallAnchor, bool columnCenter, SmartDimensionReport report)
+    private static List<NativeDimensionReference> CollectSupports(ViewPlan view, IReadOnlyList<DimensionSource> sources, WallAnchor wallAnchor, bool columnCenter, SmartDimensionReport report, Func<bool> shouldCancel, Action<string> progress)
     {
         var result = new List<NativeDimensionReference>();
         foreach (var source in sources)
         {
+            if (shouldCancel?.Invoke() == true) break;
+            progress?.Invoke(view.Name + " — " + (source.Link?.Name ?? Loc.Get("DimensionSource_Host")));
             var document = source.Document(view.Document);
             if (document == null) { report.Issues.Add(Loc.Get("Dimension_UnloadedLink") + ": " + source.Link?.Name); continue; }
             FilteredElementCollector Collector() => source.Link == null ? new FilteredElementCollector(document, view.Id) : new FilteredElementCollector(document);
+            var count = 0;
             foreach (var wall in Collector().OfClass(typeof(Wall)).Cast<Wall>())
+            {
+                if (shouldCancel?.Invoke() == true) return result;
+                if (++count % 25 == 0) progress?.Invoke(view.Name + " — " + Loc.Get("Dimension_PreparingSupports") + " " + count);
                 try { result.AddRange(NativeDimensionReferences.Wall(wall, source, wallAnchor)); }
                 catch (Exception ex) { report.Issues.Add($"Wall {Ids.GetValue(wall.Id)}: {ex.Message}"); }
+            }
             var columns = new ElementMulticategoryFilter(new[] { BuiltInCategory.OST_Columns, BuiltInCategory.OST_StructuralColumns });
             foreach (var column in Collector().WherePasses(columns).WhereElementIsNotElementType())
                 try { result.AddRange(columnCenter ? NativeDimensionReferences.Center(column, source).Select(reference => { reference.Support = DimensionSupport.Column; return reference; }) : NativeDimensionReferences.Sides(column, source, DimensionSupport.Column)); }
@@ -637,7 +668,7 @@ public static class SmartDimensionEngine
                     reason = Loc.Get("PlanTag_TransactionFailed");
                     return false;
                 }
-                if (document.GetElement(newId) == null || !new FilteredElementCollector(document, view.Id).OfClass(typeof(Dimension)).ToElementIds().Contains(newId))
+                if (document.GetElement(newId) == null || new FilteredElementCollector(document, view.Id).WherePasses(new ElementIdSetFilter(new[] { newId })).FirstElementId() != newId)
                 {
                     group.RollBack();
                     reason = Loc.Get("Dimension_NotVisible");

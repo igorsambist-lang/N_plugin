@@ -19,12 +19,17 @@ internal sealed class DimensionFootprint
 internal sealed class DimensionPlacement
 {
     private readonly ViewPlan _view;
+    private readonly Func<bool> _shouldCancel;
+    private readonly Action _checkpoint;
     private readonly Plane _plane;
     private readonly PlanCropGeometry _crop;
     private readonly List<OutlineUV> _obstacles = new List<OutlineUV>();
     private readonly List<OutlineUV> _annotationText = new List<OutlineUV>();
     private readonly List<OutlineUV> _modelObstacles = new List<OutlineUV>();
     private readonly List<OutlineUV> _referenceTextObstacles = new List<OutlineUV>();
+    private readonly OutlineSpatialIndex _modelIndex;
+    private readonly OutlineSpatialIndex _referenceIndex;
+    private readonly OutlineSpatialIndex _annotationIndex;
     private readonly Dictionary<ElementId, DimensionFootprint> _dimensions = new Dictionary<ElementId, DimensionFootprint>();
     private readonly List<DimensionFootprint> _analysisDimensions = new List<DimensionFootprint>();
     private readonly double _unit;
@@ -42,16 +47,23 @@ internal sealed class DimensionPlacement
 
     public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText) : this(view, avoidModelText, strictDenseText, false) { }
 
-    public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText, bool densePlan)
+    public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText, bool densePlan) : this(view, avoidModelText, strictDenseText, densePlan, null, null) { }
+
+    public DimensionPlacement(ViewPlan view, bool avoidModelText, bool strictDenseText, bool densePlan, Func<bool> shouldCancel, Action checkpoint)
     {
         _view = view;
+        _shouldCancel = shouldCancel;
+        _checkpoint = checkpoint;
         _plane = view.GetAnnotationPlane();
         _crop = new PlanCropGeometry(view);
         _unit = Math.Max(1, view.Scale) / 304.8;
         _dense = view.Scale >= 150 || densePlan;
         _strictDenseText = _dense && strictDenseText;
+        var collected = 0;
         foreach (var element in new FilteredElementCollector(view.Document, view.Id).WhereElementIsNotElementType())
         {
+            if (shouldCancel?.Invoke() == true) break;
+            if (++collected % 50 == 0) checkpoint?.Invoke();
             if (avoidModelText && element is MEPCurve curve) AddModelCurve(curve);
             else if (avoidModelText && element is FamilyInstance family && family.Category?.CategoryType == CategoryType.Model)
             {
@@ -113,6 +125,10 @@ internal sealed class DimensionPlacement
             }
             catch { }
         }
+        var cellSize = Math.Max(1, _unit * 40);
+        _modelIndex = new OutlineSpatialIndex(_modelObstacles, cellSize);
+        _referenceIndex = new OutlineSpatialIndex(_referenceTextObstacles, cellSize);
+        _annotationIndex = new OutlineSpatialIndex(_obstacles, cellSize);
     }
 
     private void AddReferenceLine(Line line, Transform transform, double width)
@@ -205,12 +221,12 @@ internal sealed class DimensionPlacement
                 foreach (var displacement in _dense ? new[] { 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0 } : new[] { 2.0, 4.0, 6.0, 8.0, 10.0, 12.0 })
                     foreach (var axis in _dense ? new[] { across, -across, direction, -direction, (direction + across).Normalize(), (direction - across).Normalize(), (-direction + across).Normalize(), (-direction - across).Normalize() } : new[] { direction, -direction, across, -across }) candidates.Add(origin + axis * (displacement * _unit));
             var ranked = candidates.Select(position => new { Position = position, Text = DimensionTextBox(position, direction, value, height) });
-            if (_dense) ranked = ranked.OrderBy(item => _referenceTextObstacles.Any(box => box.Intersects(item.Text)) ? 1 : 0).ThenBy(item => item.Position.IsAlmostEqualTo(origin) ? 0 : own.Lines.Any(box => box.Intersects(item.Text)) ? 2 : 1).ThenBy(item => item.Position.DistanceTo(origin));
+            if (_dense) ranked = ranked.OrderBy(item => _referenceIndex.Intersects(item.Text) ? 1 : 0).ThenBy(item => item.Position.IsAlmostEqualTo(origin) ? 0 : own.Lines.Any(box => box.Intersects(item.Text)) ? 2 : 1).ThenBy(item => item.Position.DistanceTo(origin));
             foreach (var item in ranked)
             {
                 var candidate = item.Position;
                 var text = item.Text;
-                if (!_crop.AcceptsAnnotation(text) || obstacles.Any(box => box.Intersects(text)) || witnessObstacles.Any(box => box.Intersects(text)) || _modelObstacles.Any(box => box.Intersects(text)) || _strictDenseText && _referenceTextObstacles.Any(box => box.Intersects(text)) || placed.Any(box => box.Intersects(text)) || placedLeaders.Any(box => box.Intersects(text))) continue;
+                if (!_crop.AcceptsAnnotation(text) || obstacles.Any(box => box.Intersects(text)) || witnessObstacles.Any(box => box.Intersects(text)) || _modelIndex.Intersects(text) || _strictDenseText && _referenceIndex.Intersects(text) || placed.Any(box => box.Intersects(text)) || placedLeaders.Any(box => box.Intersects(text))) continue;
                 // A moved value may gain a native leader. Reject routes through other readable values.
                 if (!candidate.IsAlmostEqualTo(origin))
                 {
@@ -340,7 +356,7 @@ internal sealed class DimensionPlacement
         if (!Primary(footprint).All(box => _crop.AcceptsAnnotation(box) && !obstacles.Any(item => item.Intersects(box)))) return false;
         if (!_dense) return true;
         return !footprint.Text.Any(box => witnesses.Concat(footprint.Witnesses).Any(item => item.Intersects(box))) &&
-            (!_strictDenseText || !footprint.Text.Any(box => _modelObstacles.Concat(_referenceTextObstacles).Any(item => item.Intersects(box)))) &&
+            (!_strictDenseText || !footprint.Text.Any(box => (_modelIndex.Intersects(box) || _referenceIndex.Intersects(box)))) &&
             !footprint.Extensions.Any(box => texts.Any(item => item.Intersects(box))) &&
             !footprint.Text.SelectMany((box, index) => footprint.Text.Skip(index + 1).Where(other => other.Intersects(box))).Any();
     }
@@ -355,7 +371,7 @@ internal sealed class DimensionPlacement
     public Line Find(XYZ point, XYZ normal, XYZ target, XYZ support, double paperOffset, double minAlong = double.NegativeInfinity, double maxAlong = double.PositiveInfinity)
         => FindCandidates(point, normal, target, support, paperOffset, minAlong, maxAlong).FirstOrDefault();
 
-    public IEnumerable<Line> FindCandidates(XYZ point, XYZ normal, XYZ target, XYZ support, double paperOffset, double minAlong = double.NegativeInfinity, double maxAlong = double.PositiveInfinity)
+    public IEnumerable<Line> FindCandidates(XYZ point, XYZ normal, XYZ target, XYZ support, double paperOffset, double minAlong = double.NegativeInfinity, double maxAlong = double.PositiveInfinity, Func<bool> shouldStop = null)
     {
         var along = XYZ.BasisZ.CrossProduct(normal).Normalize();
         var z = _view.GenLevel?.ProjectElevation ?? point.Z;
@@ -364,6 +380,8 @@ internal sealed class DimensionPlacement
         var positions = dense ? 65 : 25;
         for (var index = 0; index < positions; index++)
         {
+            if (_shouldCancel?.Invoke() == true || shouldStop?.Invoke() == true) break;
+            if (index > 0 && index % 16 == 0) _checkpoint?.Invoke();
             var step = index == positions - 1 ? 0 : (index / 2 + 1) * paperOffset * (dense ? 0.25 : 0.5) * (index % 2 == 0 ? 1 : -1) * _unit;
             var origin = new XYZ(point.X, point.Y, z) + along * step;
             var position = origin.DotProduct(along);
@@ -383,11 +401,11 @@ internal sealed class DimensionPlacement
         var tangent = line.Direction;
         var normal = XYZ.BasisZ.CrossProduct(tangent);
         var value = Math.Round(line.Length * 304.8).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var obstacles = Obstacles.Concat(ReservedWitnesses).Concat(_modelObstacles).Concat(_referenceTextObstacles).ToList();
+        var obstacles = ReservedDimensions.SelectMany(Primary).Concat(ReservedWitnesses).ToList();
         bool Clear(XYZ center)
         {
             var box = DimensionTextBox(center, tangent, value, 2.5 * _unit);
-            return _crop.AcceptsAnnotation(box) && !obstacles.Any(item => item.Intersects(box));
+            return _crop.AcceptsAnnotation(box) && !_annotationIndex.Intersects(box) && !_modelIndex.Intersects(box) && !_referenceIndex.Intersects(box) && !obstacles.Any(item => item.Intersects(box));
         }
         if (Clear(midpoint + normal * (3 * _unit)) || Clear(midpoint - normal * (3 * _unit))) return 0;
         foreach (var endpoint in new[] { line.GetEndPoint(0) - tangent * (4 * _unit), line.GetEndPoint(1) + tangent * (4 * _unit) })
@@ -403,13 +421,13 @@ internal sealed class DimensionPlacement
         var length = delta.GetLength();
         if (length <= 2 * _unit) return 0;
         var trim = Math.Min(0.2, _unit / length);
-        return LineBoxes(a + delta * trim, b - delta * trim).Count(box => _modelObstacles.Any(obstacle => obstacle.Intersects(box)));
+        return LineBoxes(a + delta * trim, b - delta * trim).Count(box => _modelIndex.Intersects(box));
     }
 
     public bool Accepts(Line line)
     {
         foreach (var box in Boxes(line))
-            if (!_crop.AcceptsAnnotation(box) || Obstacles.Any(obstacle => obstacle.Intersects(box))) return false;
+            if (!_crop.AcceptsAnnotation(box) || (_annotationIndex.Intersects(box) || ReservedDimensions.SelectMany(Primary).Any(obstacle => obstacle.Intersects(box)))) return false;
         return true;
     }
 
