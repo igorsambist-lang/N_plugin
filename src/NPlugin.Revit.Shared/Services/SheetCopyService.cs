@@ -141,40 +141,24 @@ public class SheetCopyService
             if (isLegend && !settings.CopyLegends) continue;
             if (!isLegend && !settings.CopyViews) continue;
 
-            ElementId viewId;
-            if (isLegend && !settings.DuplicateLegends)
+            try
             {
-                viewId = view.Id;
+                CopyViewport(doc, sheet, oldViewport, view, index, viewNames, isLegend && !settings.DuplicateLegends);
             }
-            else
+            catch (Exception ex)
             {
-                var option = isLegend ? ViewDuplicateOption.Duplicate : ViewDuplicateOption.WithDetailing;
-                if (!view.CanViewBeDuplicated(option))
-                    option = ViewDuplicateOption.Duplicate;
-                if (!view.CanViewBeDuplicated(option))
-                    throw new InvalidOperationException($"Вид «{view.Name}» не поддерживает дублирование.");
-
-                var copyId = view.Duplicate(option);
-                var copy = copyId == null || copyId == ElementId.InvalidElementId ? null : doc.GetElement(copyId) as View;
-                if (copy == null || copy.Id == view.Id)
-                    throw new InvalidOperationException($"Не удалось создать копию вида «{view.Name}».");
-                copy.Name = ViewUtils.UniqueViewName(viewNames, TextReplacer.NumberedCopy(view.Name, index));
-                viewId = copy.Id;
+                if (isLegend && settings.DuplicateLegends)
+                {
+                    try
+                    {
+                        CopyViewport(doc, sheet, oldViewport, view, index, viewNames, true);
+                        errors.Add(source.SheetNumber + ": легенда «" + view.Name + "» размещена без дублирования; Revit отклонил отдельную копию.");
+                        continue;
+                    }
+                    catch (Exception fallback) { ex = fallback; }
+                }
+                errors.Add(source.SheetNumber + ": вид «" + view.Name + "»: " + ex.Message);
             }
-
-            doc.Regenerate();
-            if (!Viewport.CanAddViewToSheet(doc, sheet.Id, viewId))
-                throw new InvalidOperationException($"Вид «{view.Name}» уже размещён на другом листе и не может быть добавлен повторно.");
-
-            var viewport = Viewport.Create(doc, sheet.Id, viewId, oldViewport.GetBoxCenter());
-            if (viewport == null)
-                throw new InvalidOperationException($"Размещение вида «{view.Name}» на копии листа отменено.");
-            var viewportType = oldViewport.GetTypeId();
-            if (viewport.GetTypeId() != viewportType && viewport.IsValidType(viewportType))
-                viewport.ChangeTypeId(viewportType);
-            viewport.Rotation = oldViewport.Rotation;
-            viewport.LabelOffset = oldViewport.LabelOffset;
-            viewport.LabelLineLength = oldViewport.LabelLineLength;
         }
 
         if (settings.CopySchedules)
@@ -225,6 +209,42 @@ public class SheetCopyService
         }
 
         return sheet.Id;
+    }
+
+    private static void CopyViewport(Document doc, ViewSheet sheet, Viewport original, View view, int index, HashSet<string> viewNames, bool reuse)
+    {
+        using var sub = new SubTransaction(doc);
+        sub.Start();
+        try
+        {
+            var viewId = view.Id;
+            if (!reuse)
+            {
+                var option = view.ViewType == ViewType.Legend ? ViewDuplicateOption.Duplicate : ViewDuplicateOption.WithDetailing;
+                if (!view.CanViewBeDuplicated(option)) option = ViewDuplicateOption.Duplicate;
+                if (!view.CanViewBeDuplicated(option)) throw new InvalidOperationException("Режим дублирования недоступен.");
+                var copyId = view.Duplicate(option);
+                var copy = doc.GetElement(copyId) as View;
+                if (copy == null || copy.Id == view.Id) throw new InvalidOperationException("Revit не создал копию вида.");
+                copy.Name = ViewUtils.UniqueViewName(viewNames, TextReplacer.NumberedCopy(view.Name, index));
+                viewId = copy.Id;
+            }
+            doc.Regenerate();
+            if (!Viewport.CanAddViewToSheet(doc, sheet.Id, viewId)) throw new InvalidOperationException("Вид не допускает размещение на листе.");
+            var viewport = Viewport.Create(doc, sheet.Id, viewId, original.GetBoxCenter());
+            if (viewport == null) throw new InvalidOperationException("Revit не разместил вид на листе.");
+            var viewportType = original.GetTypeId();
+            if (viewport.GetTypeId() != viewportType && viewport.IsValidType(viewportType)) viewport.ChangeTypeId(viewportType);
+            viewport.Rotation = original.Rotation;
+            viewport.LabelOffset = original.LabelOffset;
+            viewport.LabelLineLength = original.LabelLineLength;
+            if (sub.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("Размещение вида отменено.");
+        }
+        catch
+        {
+            if (sub.GetStatus() == TransactionStatus.Started) sub.RollBack();
+            throw;
+        }
     }
 
     private static bool CanPlaceScheduleOnMultipleSheets(ViewSchedule schedule)
