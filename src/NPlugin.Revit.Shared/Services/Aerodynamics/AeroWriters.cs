@@ -77,7 +77,7 @@ public class AeroWriterRevit
         var text = Loc.Format("Aero_AnnotFriction", number, Ids.GetValue(section.Element.Id)) +
                    Loc.Format("Aero_AnnotLength", Math.Round(section.Lenght * 1000.0)) +
                    Loc.Format("Aero_LengthFlow", Math.Round(section.Expense * 3600.0));
-        TextNote.Create(_doc, view.Id, section.MiddlePoint, text, _styles[2].Id);
+        AeroAnnotationOwnership.Mark(TextNote.Create(_doc, view.Id, section.MiddlePoint, text, _styles[2].Id));
     }
 
     private void WriteLocalLoss(LocalLoss section, View view, int number)
@@ -88,7 +88,7 @@ public class AeroWriterRevit
         var point = (box.Max + box.Min) / 2.0;
         var text = Loc.Format("Aero_AnnotLocalLoss", number, Ids.GetValue(section.Element.Id)) +
                    $"ξ = {section.KMS} \n\n {section.ShortName} \n {section.Description}";
-        TextNote.Create(_doc, view.Id, point, text, _styles[3].Id);
+        AeroAnnotationOwnership.Mark(TextNote.Create(_doc, view.Id, point, text, _styles[3].Id));
     }
 
     private void WriteBlower(AeroSection section, View view, int number)
@@ -98,7 +98,7 @@ public class AeroWriterRevit
             return;
         var point = (box.Max + box.Min) / 2.0;
         var text = Loc.Format("Aero_AnnotFan", number, Ids.GetValue(section.Element.Id));
-        TextNote.Create(_doc, view.Id, point, text, _styles[4].Id);
+        AeroAnnotationOwnership.Mark(TextNote.Create(_doc, view.Id, point, text, _styles[4].Id));
     }
 }
 
@@ -303,6 +303,6 @@ public static class AeroTextNoteUtils
         if (box == null)
             return;
         var point = (box.Max + box.Min) / 2.0;
-        TextNote.Create(doc, view.Id, point, $"{text} \n id={Ids.GetValue(element.Id)}", style.Id);
+        AeroAnnotationOwnership.Mark(TextNote.Create(doc, view.Id, point, $"{text} \n id={Ids.GetValue(element.Id)}", style.Id));
     }
 }

@@ -243,7 +243,6 @@ public class AeroCalculateCommand : IExternalCommand
     {
         var uiApp = commandData.Application;
         var doc = uiApp.ActiveUIDocument.Document;
-        var styles = AeroUtils.CreateAnnotationStyles(doc);
         var systems = AeroUiHelper.CollectSystems(doc);
 
         var vm = new AeroCalculateViewModel();
@@ -273,7 +272,14 @@ public class AeroCalculateCommand : IExternalCommand
 
         var ok = true;
         if (vm.WriteToRevit)
-            ok = new AeroWriterRevit(doc, aeroSystems.Where(s => !s.Error).ToList(), styles).Write();
+        {
+            using var results = new Transaction(doc, Loc.Get("Tx_AeroResults"));
+            results.Start();
+            var styles = AeroUtils.CreateAnnotationStyles(doc);
+            ok = new AeroWriterRevit(doc, validSystems, styles).Write();
+            if (ok) ok = results.Commit() == TransactionStatus.Committed;
+            else results.RollBack();
+        }
 
         if (vm.DetailExcel && ok)
             ok = new AeroWriterXlsx(vm.ReportPath, aeroSystems.Where(s => !s.Error).ToList(), detail: true, vm.FormulaResult).CreateDetail();
@@ -312,18 +318,29 @@ public class AeroCleanViewCommand : IExternalCommand
         var doc = commandData.Application.ActiveUIDocument.Document;
         try
         {
+            var viewId = doc.ActiveView.Id;
+            var notes = new FilteredElementCollector(doc, viewId).OfClass(typeof(TextNote)).Cast<TextNote>()
+                .Where(note => note.OwnerViewId == viewId).ToList();
+            var owned = notes.Where(AeroAnnotationOwnership.IsOwned).Select(note => note.Id).ToList();
+            var legacy = notes.Where(note => !AeroAnnotationOwnership.IsOwned(note) &&
+                (note.TextNoteType?.Name ?? "").StartsWith("Аэродинамика_", StringComparison.OrdinalIgnoreCase)).Select(note => note.Id).ToList();
+            var dialog = new TaskDialog("N Plugin")
+            {
+                MainInstruction = "Очистка расчётных отметок текущего вида",
+                MainContent = $"Отметки N Plugin: {owned.Count}. Отметки прежних версий или вручную созданные в расчётном стиле: {legacy.Count}.",
+                CommonButtons = TaskDialogCommonButtons.Cancel
+            };
+            if (owned.Count > 0) dialog.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Удалить только отметки N Plugin");
+            if (legacy.Count > 0) dialog.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Удалить также заметки расчётного стиля", "Включает ранее созданные и ручные заметки в этом стиле.");
+            if (owned.Count == 0 && legacy.Count == 0) { TaskDialog.Show("N Plugin", "На текущем виде нет расчётных отметок."); return Result.Succeeded; }
+            var selected = dialog.Show();
+            if (selected == TaskDialogResult.CommandLink2) owned.AddRange(legacy);
+            else if (selected != TaskDialogResult.CommandLink1) return Result.Cancelled;
             using (var tx = new Transaction(doc, Loc.Get("Tx_AeroClean")))
             {
                 tx.Start();
-                var viewId = doc.ActiveView.Id;
-                var notes = new FilteredElementCollector(doc).OfClass(typeof(TextNote)).Cast<TextNote>()
-                    .Where(n => (n.TextNoteType?.Name ?? "").ToLowerInvariant().Contains(Loc.Get("Common_Aerodynamics")) &&
-                                Ids.GetValue(n.OwnerViewId) == Ids.GetValue(viewId))
-                    .Select(n => n.Id)
-                    .ToList();
-                foreach (var id in notes)
-                    doc.Delete(id);
-                tx.Commit();
+                doc.Delete(owned);
+                if (tx.Commit() != TransactionStatus.Committed) return Result.Failed;
             }
             return Result.Succeeded;
         }
