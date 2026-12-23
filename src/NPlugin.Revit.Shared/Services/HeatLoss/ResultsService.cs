@@ -641,6 +641,7 @@ public class ResultsService
             };
             entry.Mismatches.AddRange(_log.Mismatches);
             entry.Warnings.AddRange(_log.Warnings);
+            entry.AppliedOperations.AddRange(_log.AppliedOperations);
             entry.Problems.AddRange(snapshot == null
                 ? _log.Problems
                 : snapshot.Problems.Select(p => "[" + p.Kind + "] " + p.Message));

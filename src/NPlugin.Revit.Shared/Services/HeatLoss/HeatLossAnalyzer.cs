@@ -109,7 +109,7 @@ public class HeatLossAnalyzer
     {
         var ctx = new AnalysisContext();
         var hostDoc = ui.ActiveUIDocument?.Document;
-        var ar = hostDoc == null ? null : ArSource.Resolve(ui, _profile.ModelPath, hostDoc);
+        var ar = hostDoc == null ? null : ArSource.Resolve(ui, _profile.ModelPath, hostDoc, _profile.ModelLinkInstanceId);
         if (ar?.Doc == null)
         {
             ctx.Blocked = true;
@@ -120,21 +120,10 @@ public class HeatLossAnalyzer
         ctx.Ar = ar;
         ctx.HostDoc = hostDoc;
 
-        // Автоопределение АР-связи по помещениям (ТЗ п. 3.1.3).
-        if (SpatialCollector.Rooms(ar.Doc).Count == 0)
-        {
-            var auto = ArSource.FindFirstWithRooms(hostDoc);
-            if (auto != null)
-            {
-                ar = auto;
-                ctx.Ar = auto;
-                _profile.ModelPath = auto.Doc.PathName;
-            }
-        }
 
         ctx.Rooms = SpaceService.CollectRooms(ar.Doc);
         var spaces = SpatialCollector.Spaces(hostDoc);
-        var pairs = SpaceService.PairRoomsSpaces(ar, hostDoc, ctx.Rooms, spaces, out _);
+        var pairs = SpaceService.PairRoomsSpaces(ar, hostDoc, ctx.Rooms, spaces, out _, _profile.SpaceBindings);
         ctx.SpaceToRoom = new Dictionary<string, Room>();
         ctx.RoomToSpace = new Dictionary<string, Space>();
         foreach (var pair in pairs)

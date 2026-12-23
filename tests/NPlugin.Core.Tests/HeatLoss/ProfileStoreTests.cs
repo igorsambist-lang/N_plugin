@@ -63,6 +63,16 @@ public class ProfileStoreTests : IDisposable
             SpacesBound = true,
             ModelPath = "C:\\models\\ar.rvt",
         };
+        profile.ModelLinkInstanceId = "link-unique-id";
+        profile.SpaceBindings.Add(new SpaceBindingRecord
+        {
+            RoomKey = "room-key",
+            SpaceKey = "space-key",
+            RoomId = "room-id",
+            SpaceId = "space-id",
+            IsManual = true,
+            ConfirmedBy = "engineer",
+        });
         profile.Mapping.TemperatureParam = "Custom_Temp";
         profile.Sectors.SetBase(15.0);
         profile.ConstructionTypes.Add(new ConstructionTypeDef { Code = "НС2", Name = "Стены (наружные)", Kind = ConstructionKind.Wall, Approved = false });
@@ -77,6 +87,10 @@ public class ProfileStoreTests : IDisposable
         Assert.Equal(-1.5, loaded.GroundLevelOffset);
         Assert.True(loaded.SpacesBound);
         Assert.Equal("C:\\models\\ar.rvt", loaded.ModelPath);
+        Assert.Equal("link-unique-id", loaded.ModelLinkInstanceId);
+        Assert.Equal("space-id", loaded.SpaceBindings.Single().SpaceId);
+        Assert.True(loaded.SpaceBindings.Single().IsManual);
+        Assert.Equal("engineer", loaded.SpaceBindings.Single().ConfirmedBy);
         Assert.Equal("Custom_Temp", loaded.Mapping.TemperatureParam);
         Assert.Equal(15.0, loaded.Sectors.BaseAzimuth, 6);
         Assert.Equal(37.5, loaded.Sectors.Sectors[1].Start, 6);
@@ -99,13 +113,16 @@ public class ProfileStoreTests : IDisposable
     [Fact]
     public void ResetToDefaults_СбрасываетВсеРазделы()
     {
-        var profile = new HeatLossProfile { DeltaThreshold = 9.0, ModelPath = "x", SpacesBound = true };
+        var profile = new HeatLossProfile { DeltaThreshold = 9.0, ModelPath = "x", ModelLinkInstanceId = "link", SpacesBound = true };
+        profile.SpaceBindings.Add(new SpaceBindingRecord { RoomKey = "r", SpaceKey = "s", IsManual = true });
         profile.Sectors.SetSectorStart(Rumb.E, 5.0);
 
         profile.ResetToDefaults();
 
         Assert.Equal(5.0, profile.DeltaThreshold);
         Assert.Null(profile.ModelPath);
+        Assert.Null(profile.ModelLinkInstanceId);
+        Assert.Empty(profile.SpaceBindings);
         Assert.False(profile.SpacesBound);
         Assert.Equal(0.0, profile.Sectors.BaseAzimuth, 6);
         Assert.All(profile.Sectors.Sectors, s => Assert.False(s.IsManual));

@@ -6,7 +6,16 @@ public class RoomExplication
     /// <summary>Стабильный идентификатор пространства (UniqueId) — ключ связи с моделью.</summary>
     public string SpaceId { get; set; }
 
+    /// <summary>UniqueId помещения АР; связь не выводится из номера или имени.</summary>
+    public string RoomId { get; set; }
+
     public string LevelName { get; set; }
+
+    public double RoomArea { get; set; }
+    public double SpaceArea { get; set; }
+    public double Volume { get; set; }
+    public string BindingStatus { get; set; }
+    public bool HasSpace => !string.IsNullOrEmpty(SpaceId);
 
     /// <summary>Номер помещения (привязан однократно от помещения, далее проверяется).</summary>
     public string Number { get; set; }
@@ -17,7 +26,7 @@ public class RoomExplication
     /// <summary>Температура внутри помещения, °C (пользовательский ввод).</summary>
     public double? Temperature { get; set; }
 
-    /// <summary>Вентиляция, м³. По умолчанию 0 — валидное значение (ТЗ п. 3.3.4).</summary>
+    /// <summary>Вентиляция, м³/ч. По умолчанию 0 — валидное значение.</summary>
     public double Ventilation { get; set; }
 
     /// <summary>Угловое помещение (автоопределение, пользователь может подправить).</summary>

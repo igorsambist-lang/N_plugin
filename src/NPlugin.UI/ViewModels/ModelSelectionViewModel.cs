@@ -12,6 +12,7 @@ public class LinkedModelOption : ViewModelBase
 {
     public string Name { get; set; }
     public string Path { get; set; }
+    public string InstanceId { get; set; }
 
     /// <summary>
     /// Включены ли «Границы помещения» у связи (Room Bounding). API Revit не позволяет ни проверить,
@@ -32,6 +33,7 @@ public class ArDocumentOption : ViewModelBase
 {
     public string Title { get; set; }
     public string Path { get; set; }
+    public string LinkInstanceId { get; set; }
 
     /// <summary>Активный документ (предлагается по умолчанию).</summary>
     public bool IsActive { get; set; }
@@ -77,7 +79,7 @@ public class ModelSelectionViewModel : ViewModelBase
     public ModelSelectionViewModel(IEnumerable<ArDocumentOption> documents)
     {
         Documents = new ObservableCollection<ArDocumentOption>(documents);
-        SelectedDocument = Documents.FirstOrDefault(d => d.IsActive) ?? Documents.FirstOrDefault();
+        SelectedDocument = Documents.FirstOrDefault(d => d.IsSelected) ?? Documents.FirstOrDefault(d => d.IsActive) ?? Documents.FirstOrDefault();
         if (SelectedDocument != null)
             SelectedDocument.IsSelected = true;
     }

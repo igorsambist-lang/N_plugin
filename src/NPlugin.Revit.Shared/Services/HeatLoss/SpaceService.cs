@@ -16,30 +16,13 @@ using Loc = NPlugin.Core.Localization.Loc;
 
 namespace NPlugin.Services;
 
-/// <summary>
-/// Пространства и экспликация (ТЗ п. 3.2, 3.4): помещения читаются из модели АР (открытой или
-/// связанной, с учётом «Границ помещения»), пространства размещаются в хост-модели (NewSpaces2,
-/// активная фаза, выбор уровней; для связанной АР — повторная попытка NewSpaces2 в хосте и ручное
-/// создание для оставшихся помещений). Однократная привязка номера/имени, проверка несоответствий,
-/// чтение/запись ADSK-параметров, автоопределение угловых помещений.
-/// </summary>
+/// <summary>Чтение Room/Space, диагностика и явно подтверждаемый план подготовки пространств.</summary>
 public class SpaceService
 {
+    private const double MetersToFeet = 1.0 / 0.3048;
     private readonly HeatLossProfile _profile;
     private readonly SessionLog _log;
     private readonly RevitActionRunner _runner;
-
-    /// <summary>Допуск совпадения точек вставки помещения и пространства (около 3 мм).</summary>
-    private const double PairTolerance = 0.01;
-
-    // Состояние многоэтапного размещения (3 этапа: создание, перенос номеров/имён, оптимизация).
-    private ArSource _placeAr;
-    private Document _placeHost;
-    private ExplicationViewModel _placeVm;
-    private Queue<Level> _placeLevels;
-    private int _placeLevelsTotal;
-    private int _placeLevelsDone;
-    private readonly List<ElementId> _placeIds = new List<ElementId>();
 
     public SpaceService(HeatLossProfile profile, SessionLog log, RevitActionRunner runner)
     {
@@ -50,13 +33,13 @@ public class SpaceService
 
     public static ArSource ResolveArSource(UIApplication ui, HeatLossProfile profile, Document hostDoc)
     {
-        var ar = ArSource.Resolve(ui, profile.ModelPath, hostDoc);
+        var ar = ArSource.Resolve(ui, profile.ModelPath, hostDoc, profile.ModelLinkInstanceId);
         if (ar?.Doc == null)
             return null;
         return ar;
     }
 
-    /// <summary>Синхронизация экспликации с моделью (проверка при каждом открытии вкладки, ТЗ п. 3.2.5).</summary>
+    /// <summary>Обновление экспликации — исключительно чтение модели; операции записи строятся отдельным планом.</summary>
     public void Sync(UIApplication ui, ExplicationViewModel vm)
     {
         var hostDoc = ui.ActiveUIDocument?.Document;
@@ -76,67 +59,68 @@ public class SpaceService
         vm.SetBusy(true);
         try
         {
-            // Автоопределение АР: в активном документе нет помещений, а у связи есть — берём связь (ТЗ п. 3.1.3).
-            string autoNote = null;
-            if (SpatialCollector.Rooms(ar.Doc).Count == 0)
-            {
-                var auto = ArSource.FindFirstWithRooms(hostDoc);
-                if (auto != null)
-                {
-                    ar = auto;
-                    _profile.ModelPath = auto.Doc.PathName;
-                    autoNote = Loc.Get("Heat_ArAutoDetected") + (auto.Link.Name ?? auto.Doc.Title) + "»";
-                    if (_profile.LinkedModelPaths.Count == 0)
-                        _profile.LinkedModelPaths = AllLinkedModelPaths(hostDoc);
-                }
-            }
-
             var rooms = CollectRooms(ar.Doc);
             var spaces = SpatialCollector.Spaces(hostDoc);
-            var pairs = PairRoomsSpaces(ar, hostDoc, rooms, spaces, out var unpairedRooms);
-            var pairsBySpace = pairs.ToDictionary(p => p.Space.UniqueId);
+            var plan = BuildPlan(ar, hostDoc, rooms, spaces, true);
+            StoreBindings(plan.Bindings);
+            var roomSnapshots = plan.Rooms.ToDictionary(room => room.Key);
+            var spaceSnapshots = plan.Spaces.ToDictionary(space => space.Key);
+            var matchesBySpace = plan.Matches.GroupBy(match => match.SpaceKey).ToDictionary(group => group.Key, group => group.ToList());
+            var matchedRoomKeys = new HashSet<string>(plan.Matches.Select(match => match.RoomKey));
+            var pairs = PairsFromPlan(ar, hostDoc, plan);
 
-            // Автоперенос номера и имени из помещения в пространство (аналог штатного переноса Revit).
-            TransferNames(hostDoc, ar.Doc, pairs);
-
-            // Разрешаем оставшиеся несоответствия диалогом (после переноса их обычно нет).
-            ApplyMismatches(hostDoc, ar.Doc, pairs, vm);
-
-            // Таблица — по ВСЕМ пространствам модели; привязанные к помещениям получают угловость,
-            // непривязанные помечаются (номер/имя — собственные пространства).
-            var result = new List<RoomExplication>(spaces.Count);
+            var result = new List<RoomExplication>();
             var unpairedSpaces = 0;
             foreach (var space in spaces)
             {
-                pairsBySpace.TryGetValue(space.UniqueId, out var pair);
-                if (pair == null)
+                var snapshot = spaceSnapshots.Values.First(snapshotItem => snapshotItem.UniqueId == space.UniqueId);
+                matchesBySpace.TryGetValue(snapshot.Key, out var matches);
+                var match = matches?.FirstOrDefault();
+                var room = match == null ? null : roomSnapshots[match.RoomKey];
+                var pair = match == null ? null : pairs.FirstOrDefault(item => item.Space.UniqueId == space.UniqueId && item.Room.UniqueId == room.UniqueId);
+                if (match == null)
                     unpairedSpaces++;
 
                 result.Add(new RoomExplication
                 {
                     SpaceId = space.UniqueId,
+                    RoomId = room?.UniqueId,
                     Number = space.Number ?? "",
                     Name = NameNormalizer.StripDuplicateNumber(space.Name, space.Number),
                     LevelName = LevelName(hostDoc, space.LevelId),
                     Temperature = ReadDouble(space, _profile.Mapping.TemperatureParam),
                     Ventilation = ReadDouble(space, _profile.Mapping.VentilationParam) ?? 0.0,
                     IsCorner = pair != null && DetectCorner(ar.Doc, pair.Room, rooms),
+                    RoomArea = room?.Area ?? 0.0,
+                    SpaceArea = snapshot.Area,
+                    Volume = snapshot.Volume,
+                    BindingStatus = match == null
+                        ? DiagnosticStatus(plan, null, snapshot.Key, "SpacePrepare_Diagnostic_SpaceWithoutRoom")
+                        : matches.Count > 1 ? Loc.Get("SpacePrepare_MultipleMatch") : Loc.Get("SpacePrepare_Matched"),
                 });
             }
 
-            var status = Loc.Get("Common_SpacesCountPrefix") + result.Count
-                         + (ar.IsLinked ? Loc.Get("Heat_ArLinkPrefix") + (ar.Link.Name ?? ar.Doc.Title) + "»)" : "")
-                         + Loc.Get("Heat_BoundToRoomsSuffix") + pairs.Count;
-            if (autoNote != null)
-                status = autoNote + ".\n" + status;
-            if (unpairedSpaces > 0)
-                status += Loc.Get("Heat_WithoutRoomSuffix") + unpairedSpaces;
-            if (unpairedRooms.Count > 0)
+            foreach (var roomSnapshot in plan.Rooms.Where(room => !matchedRoomKeys.Contains(room.Key)))
             {
-                var numbers = unpairedRooms.Select(r => r.Number ?? "?").Take(10);
-                status += Loc.Get("Heat_RoomsWithoutSpaceSuffix") + unpairedRooms.Count + " (№ " + string.Join(", ", numbers)
-                          + (unpairedRooms.Count > 10 ? "…" : "") + ")";
+                result.Add(new RoomExplication
+                {
+                    RoomId = roomSnapshot.UniqueId,
+                    Number = roomSnapshot.Number ?? "",
+                    Name = roomSnapshot.Name ?? "",
+                    LevelName = roomSnapshot.LevelName,
+                    RoomArea = roomSnapshot.Area,
+                    Volume = roomSnapshot.Volume,
+                    BindingStatus = DiagnosticStatus(plan, roomSnapshot.Key, null, "SpacePrepare_Diagnostic_MissingSpace"),
+                });
             }
+
+            var unpairedRooms = plan.Rooms.Count(room => !matchedRoomKeys.Contains(room.Key));
+            var status = Loc.Get("Common_SpacesCountPrefix") + spaces.Count
+                         + (ar.IsLinked ? Loc.Get("Heat_ArLinkPrefix") + (ar.Link.Name ?? ar.Doc.Title) + "», " + ar.Link.UniqueId + ")" : "")
+                         + Loc.Get("Heat_BoundToRoomsSuffix") + plan.Matches.Count
+                         + Loc.Get("Heat_WithoutRoomSuffix") + unpairedSpaces
+                         + Loc.Get("Heat_RoomsWithoutSpaceSuffix") + unpairedRooms
+                         + Loc.Get("Heat_ProblemsSuffix") + plan.Diagnostics.Count;
 
             vm.ApplySync(new ExplicationSyncResult
             {
@@ -144,8 +128,8 @@ public class SpaceService
                 HasSpaces = spaces.Count > 0,
                 ModelLabel = ar.Doc.Title,
                 Status = status,
-                ProblemsCount = unpairedSpaces,
-                RoomsWithoutSpaces = unpairedRooms.Count,
+                ProblemsCount = unpairedSpaces + unpairedRooms,
+                RoomsWithoutSpaces = unpairedRooms,
             });
         }
         finally
@@ -154,11 +138,13 @@ public class SpaceService
         }
     }
 
-    /// <summary>
-    /// Размещение пространств (кнопка 1): только создание (NewSpaces2 по уровням, планы этажей),
-    /// с прогрессом. Перенос имён/номеров и очистка — отдельной кнопкой (аналог «Именование пространств»).
-    /// </summary>
-    public void PlaceSpaces(UIApplication ui, ExplicationViewModel vm)
+    /// <summary>Целевое создание недостающих Space и обновление идентификаторов после предпросмотра.</summary>
+    public void PlaceSpaces(UIApplication ui, ExplicationViewModel vm) => PreviewAndApply(ui, vm, true);
+
+    /// <summary>Отдельный предпросмотр переноса имени/номера; удаление пространств не выполняется.</summary>
+    public void TransferSpaces(UIApplication ui, ExplicationViewModel vm) => PreviewAndApply(ui, vm, false);
+
+    private void PreviewAndApply(UIApplication ui, ExplicationViewModel vm, bool includeCreate)
     {
         var hostDoc = ui.ActiveUIDocument?.Document;
         var ar = hostDoc == null ? null : ResolveArSource(ui, _profile, hostDoc);
@@ -168,336 +154,124 @@ public class SpaceService
             return;
         }
 
-        var levels = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>()
-            .OrderBy(l => l.Elevation)
-            .GroupBy(l => l.Name, StringComparer.OrdinalIgnoreCase) // одинаковые имена (в т.ч. из разных источников) — одной строкой
-            .Select(g => g.First())
-            .Select(l => new LevelOption { Name = l.Name, IsSelected = true })
-            .ToList();
-        if (levels.Count == 0)
-        {
-            System.Windows.MessageBox.Show(Loc.Get("Common_NoLevels"), Loc.Get("Title_HeatLoss"));
-            return;
-        }
-
-        var levelVm = new LevelSelectionViewModel(levels);
-        if (new LevelSelectionWindow(levelVm).ShowDialog() != true)
-            return;
-
-        var chosenNames = new HashSet<string>(levels.Where(l => l.IsSelected).Select(l => l.Name), StringComparer.OrdinalIgnoreCase);
-        var chosenHostLevels = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>()
-            .Where(l => chosenNames.Contains(l.Name))
-            .OrderBy(l => l.Elevation)
-            .ToList();
-        if (hostDoc.Phases.Cast<Phase>().LastOrDefault() == null)
-        {
-            System.Windows.MessageBox.Show(Loc.Get("Common_NoPhases"), Loc.Get("Title_HeatLoss"));
-            return;
-        }
-
-        _placeAr = ar;
-        _placeHost = hostDoc;
-        _placeVm = vm;
-        _placeLevels = new Queue<Level>(chosenHostLevels);
-        _placeLevelsTotal = chosenHostLevels.Count;
-        _placeLevelsDone = 0;
-        _placeIds.Clear();
-
-        vm.SetBusy(true);
-        vm.ReportPlacementProgress(1, 0, Loc.Get("Heat_CreatingSpacesZero") + _placeLevelsTotal + Loc.Get("Common_LevelsSuffix"));
-        _runner.Run(ProcessPlacementChunk);
-    }
-
-    private void ProcessPlacementChunk(UIApplication ui)
-    {
-        var vm = _placeVm;
-        var hostDoc = _placeHost;
-        var ar = _placeAr;
-
-        // Этап 1 — создание: один уровень за вызов (между вызовами UI рисует прогресс),
-        // во время неделимого NewSpaces2 — «пульс» активности.
-        while (_placeLevels.Count > 0)
-        {
-            var level = _placeLevels.Peek();
-            vm.ReportPlacementProgress(1, _placeLevelsDone * 100 / Math.Max(1, _placeLevelsTotal),
-                Loc.Get("Heat_CreatingSpacesLevel") + level.Name + "»…");
-            vm.SetStage1Busy(true);
-
-            _placeLevels.Dequeue();
-            _placeLevelsDone++;
-            var planView = FindPlanView(hostDoc, level);
-            if (planView == null)
-            {
-                vm.SetStage1Busy(false);
-                _log.Warn(Loc.Get("Heat_NoFloorPlanForLevel") + level.Name + Loc.Get("Heat_LevelSkipped"));
-            }
-            else
-            {
-                NPlugin.Core.Log.Info("PLACEMENT: уровень «" + level.Name + Loc.Get("Heat_ViewOpenQuote") + planView.Name + "»");
-                using (var tx = new Transaction(hostDoc, Loc.Get("Tx_SpacesPrefix") + level.Name))
-                {
-                    tx.Start();
-                    try
-                    {
-                        // В хосте с привязанной АР NewSpaces2 создаёт пространства по помещениям (в т.ч. из связи с включёнными «Границами помещения»).
-                        _placeIds.AddRange(hostDoc.Create.NewSpaces2(level, hostDoc.Phases.Cast<Phase>().Last(), planView));
-                        tx.Commit();
-                    }
-                    catch (Exception ex)
-                    {
-                        try { tx.RollBack(); } catch { }
-                        _log.Warn(Loc.Get("Heat_NewSpacesFailed") + level.Name + "»: " + ex.Message);
-                    }
-                }
-
-                vm.SetStage1Busy(false);
-            }
-
-            vm.ReportPlacementProgress(1, _placeLevelsDone * 100 / Math.Max(1, _placeLevelsTotal),
-                Loc.Get("Heat_CreatingSpacesOpenQuote") + level.Name + Loc.Get("Heat_DoneOpenParen") + _placeLevelsDone + Loc.Get("Common_Of") + _placeLevelsTotal + ")");
-
-            if (_placeLevels.Count > 0)
-            {
-                _runner.Run(ProcessPlacementChunk); // следующий уровень — UI подышит
-                return;
-            }
-        }
-
-        vm.ReportPlacementProgress(1, 100, Loc.Get("Heat_PlacementDoneSuffix") + _placeIds.Count);
-        NPlugin.Core.Log.Info("PLACEMENT DONE: создано " + _placeIds.Count);
-
-        vm.EndPlacementProgress();
-        vm.SetBusy(false);
-        Sync(ui, vm);
-    }
-
-    // Состояние отдельного потока переноса имён/номеров с автоочисткой.
-    private SpaceTransferMode _transferMode;
-    private HashSet<string> _transferLevels; // null — все уровни
-    private List<RoomSpacePair> _transferPairs = new List<RoomSpacePair>();
-    private Queue<Space> _deleteQueue = new Queue<Space>();
-    private int _transferIndex;
-    private bool _transferDeletePhase;
-
-    /// <summary>
-    /// Перенос имён и номеров (кнопка 2, аналог системного «Именование пространств»):
-    /// диалог (имена и номера / только имена / только номера; все или выбранные уровни),
-    /// затем перенос по парам и АВТОУДАЛЕНИЕ: пространств без соответствующего помещения
-    /// (без спасения по совпадению имени+номера) и пространств с избыточной площадью.
-    /// </summary>
-    public void TransferSpaces(UIApplication ui, ExplicationViewModel vm)
-    {
-        var hostDoc = ui.ActiveUIDocument?.Document;
-        var ar = hostDoc == null ? null : ResolveArSource(ui, _profile, hostDoc);
-        if (ar != null && SpatialCollector.Rooms(ar.Doc).Count == 0)
-        {
-            var auto = ArSource.FindFirstWithRooms(hostDoc);
-            if (auto != null)
-            {
-                ar = auto;
-                _profile.ModelPath = auto.Doc.PathName;
-                if (_profile.LinkedModelPaths.Count == 0)
-                    _profile.LinkedModelPaths = AllLinkedModelPaths(hostDoc);
-            }
-        }
-
-        if (ar == null || SpatialCollector.Rooms(ar.Doc).Count == 0)
+        var rooms = CollectRooms(ar.Doc);
+        if (rooms.Count == 0)
         {
             System.Windows.MessageBox.Show(Loc.Get("Heat_NoRoomsFound"), Loc.Get("Title_HeatLoss"));
             return;
         }
 
-        var levels = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>()
-            .OrderBy(l => l.Elevation)
-            .GroupBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .Select(l => new LevelOption { Name = l.Name, IsSelected = true })
-            .ToList();
-        var tvm = new SpaceTransferViewModel(levels);
-        if (new SpaceTransferWindow(tvm).ShowDialog() != true)
+        var initialPlan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
+        var dialogVm = new SpacePreparationViewModel(initialPlan);
+        if (new SpacePreparationWindow(dialogVm).ShowDialog() != true)
             return;
 
-        var rooms = CollectRooms(ar.Doc);
-        var spaces = SpatialCollector.Spaces(hostDoc);
-        var pairs = PairRoomsSpaces(ar, hostDoc, rooms, spaces, out _);
-
-        // «Спасение» непривязанных пространств по совпадению имени и номера — иначе они пойдут на удаление.
-        var usedSpaceIds = new HashSet<string>(pairs.Select(p => p.Space.UniqueId), StringComparer.OrdinalIgnoreCase);
-        var unpairedSpaces = spaces.Where(s => !usedSpaceIds.Contains(s.UniqueId)).ToList();
-        var rescued = 0;
-        var roomsByNameNumber = rooms
-            .GroupBy(r => (r.Number ?? "") + "|" + (r.Name ?? ""), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var deleteCandidates = new List<Space>();
-        foreach (var space in unpairedSpaces)
+        var newManualBindings = dialogVm.NewManualBindings();
+        if (newManualBindings.Count > 0)
         {
-            var key = (space.Number ?? "") + "|" + (space.Name ?? "");
-            if (!string.IsNullOrWhiteSpace(space.Number) && roomsByNameNumber.TryGetValue(key, out var matched))
-            {
-                pairs.Add(new RoomSpacePair
-                {
-                    Room = matched,
-                    Space = space,
-                    Binding = new SpaceRoomPair
-                    {
-                        RoomId = matched.UniqueId,
-                        SpaceId = space.UniqueId,
-                        RoomNumber = matched.Number ?? "",
-                        RoomName = matched.Name ?? "",
-                        SpaceNumber = space.Number ?? "",
-                        SpaceName = space.Name ?? "",
-                    },
-                });
-                rescued++;
-            }
-            else
-            {
-                deleteCandidates.Add(space);
-            }
+            StoreBindings(initialPlan.Bindings);
+            var bindings = _profile.SpaceBindings ?? new List<SpaceBindingRecord>();
+            foreach (var binding in newManualBindings)
+                bindings.RemoveAll(existing => existing.RoomKey == binding.RoomKey && existing.SpaceKey == binding.SpaceKey);
+            bindings.AddRange(newManualBindings);
+            _profile.SpaceBindings = bindings;
         }
 
-        // Избыточная площадь: пространство заметно больше своего помещения.
-        foreach (var pair in pairs)
-        {
-            try
-            {
-                var roomArea = pair.Room.Area;
-                var spaceArea = pair.Space.Area;
-                if (roomArea > 0.1 && spaceArea > roomArea * 1.5 + 10.0)
-                    deleteCandidates.Add(pair.Space);
-            }
-            catch
-            {
-                // площадь недоступна — пропускаем проверку
-            }
-        }
+        var plan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
+        var selectedIds = new HashSet<string>(dialogVm.SelectedOperations().Select(operation => operation.OperationId));
+        var manualPairs = new HashSet<string>(newManualBindings.Select(binding => binding.RoomKey + "|" + binding.SpaceKey));
+        var selected = plan.Operations.Where(operation => selectedIds.Contains(operation.OperationId)
+            || (operation.Kind == SpacePreparationOperationKind.UpdateIdentity && manualPairs.Contains(operation.RoomKey + "|" + operation.SpaceKey)))
+            .ToList();
+        StoreBindings(plan.Bindings);
 
-        _transferMode = tvm.Mode;
-        _transferLevels = tvm.UseAllLevels ? null : tvm.SelectedLevelNames();
-        _transferPairs = pairs;
-        _deleteQueue = new Queue<Space>(deleteCandidates);
-        _transferIndex = 0;
-        _transferDeletePhase = false;
-        _placeVm = vm;
-        _placeHost = hostDoc;
+        if (selected.Count == 0)
+        {
+            vm.SetStatusNote(Loc.Get("Heat_NoChangesTableActual"));
+            Sync(ui, vm);
+            return;
+        }
 
         vm.SetBusy(true);
-        vm.ReportPlacementProgress(2, 0, Loc.Get("Heat_TransferProgressZero") + pairs.Count + (rescued > 0 ? Loc.Get("Heat_RescuedByNameSuffix") + rescued : ""));
-        if (deleteCandidates.Count > 0)
-            vm.ReportPlacementProgress(3, 0, Loc.Get("Heat_ToDeleteSuffix") + deleteCandidates.Count);
-        _runner.Run(ProcessTransferChunk);
+        try
+        {
+            var applied = ApplyOperations(hostDoc, ar, selected);
+            NPlugin.Core.Log.Info("HeatLoss: применено операций подготовки пространств: " + applied);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn(Loc.Get("SpacePrepare_ApplyFailed") + ex.Message);
+            System.Windows.MessageBox.Show(Loc.Get("SpacePrepare_ApplyFailed") + ex.Message,
+                Loc.Get("Title_HeatLoss"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+        }
+        finally
+        {
+            vm.SetBusy(false);
+        }
+
+        Sync(ui, vm);
     }
 
-    private void ProcessTransferChunk(UIApplication ui)
+    private int ApplyOperations(Document hostDoc, ArSource ar, IEnumerable<SpacePreparationOperation> operations)
     {
-        var vm = _placeVm;
-        var hostDoc = _placeHost;
-        if (vm == null || hostDoc == null)
-            return;
-
-        // Этап 2 — перенос: порция пар за вызов, транзакция на порцию.
-        if (!_transferDeletePhase)
+        var operationList = operations.ToList();
+        var applied = 0;
+        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_SpacePreparationApply")))
         {
-            var processed = 0;
-            using (var tx = new Transaction(hostDoc, Loc.Get("Tx_TransferNamesNumbers")))
+            tx.Start();
+            try
             {
-                tx.Start();
-                while (_transferIndex < _transferPairs.Count && processed < 100)
+                foreach (var operation in operationList)
                 {
-                    var pair = _transferPairs[_transferIndex++];
-                    if (!InTransferLevels(hostDoc, pair.Space))
+                    if (operation.Kind == SpacePreparationOperationKind.CreateSpace)
                     {
-                        processed++;
-                        continue;
+                        var room = ar.Doc.GetElement(operation.RoomId) as Room;
+                        var level = hostDoc.GetElement(operation.HostLevelId) as Level;
+                        var phase = hostDoc.GetElement(operation.HostPhaseId) as Phase;
+                        if (room == null || level == null || phase == null)
+                            throw new InvalidOperationException(Loc.Get("SpacePrepare_StaleOperation") + " " + operation.RoomNumber);
+
+                        var space = hostDoc.Create.NewSpace(level, phase, new UV(operation.LocationX * MetersToFeet, operation.LocationY * MetersToFeet));
+                        if (space == null)
+                            throw new InvalidOperationException(Loc.Get("SpacePrepare_CreateFailed") + " " + operation.RoomNumber);
+                        space.Number = operation.RoomNumber ?? "";
+                        space.Name = operation.RoomName ?? "";
+                        hostDoc.Regenerate();
+                        if (!(space.Location is LocationPoint) || space.LevelId != level.Id || space.Area <= 0.0)
+                            throw new InvalidOperationException(Loc.Get("SpacePrepare_VerificationFailed") + " " + operation.RoomNumber);
+                    }
+                    else
+                    {
+                        var space = hostDoc.GetElement(operation.SpaceId) as Space;
+                        if (space == null || !string.Equals(space.Number ?? "", operation.ExpectedSpaceNumber ?? "", StringComparison.Ordinal)
+                            || !string.Equals(space.Name ?? "", operation.ExpectedSpaceName ?? "", StringComparison.Ordinal))
+                            throw new InvalidOperationException(Loc.Get("SpacePrepare_StaleOperation") + " " + operation.RoomNumber);
+                        space.Number = operation.RoomNumber ?? "";
+                        space.Name = operation.RoomName ?? "";
                     }
 
-                    try
-                    {
-                        if (_transferMode != SpaceTransferMode.NamesOnly)
-                            pair.Space.Number = pair.Room.Number;
-                        if (_transferMode != SpaceTransferMode.NumbersOnly)
-                            pair.Space.Name = pair.Room.Name;
-                    }
-                    catch (Exception ex)
-                    {
-                        _log.Warn(Loc.Get("Heat_TransferRoom") + (pair.Room.Number ?? "?") + ": " + ex.Message);
-                    }
-
-                    processed++;
+                    applied++;
                 }
 
                 tx.Commit();
             }
-
-            var done = _transferIndex;
-            vm.ReportPlacementProgress(2, done * 100 / Math.Max(1, _transferPairs.Count),
-                Loc.Get("Heat_TransferProgress") + done + Loc.Get("Common_Of") + _transferPairs.Count);
-            if (_transferIndex < _transferPairs.Count)
+            catch
             {
-                _runner.Run(ProcessTransferChunk);
-                return;
+                if (tx.HasStarted())
+                    tx.RollBack();
+                throw;
             }
-
-            _transferDeletePhase = true;
-            vm.ReportPlacementProgress(3, 0, Loc.Get("Heat_DeleteExtraProgressZero") + _deleteQueue.Count);
-            _runner.Run(ProcessTransferChunk);
-            return;
         }
 
-        // Этап 3 — автоудаление: порция за вызов.
-        var deleted = 0;
-        var totalDeletes = Math.Max(1, _deleteQueue.Count);
-        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_DeleteExtraSpaces")))
+        foreach (var operation in operationList)
         {
-            tx.Start();
-            var batch = 0;
-            while (_deleteQueue.Count > 0 && batch < 100)
-            {
-                var space = _deleteQueue.Dequeue();
-                if (!InTransferLevels(hostDoc, space))
-                {
-                    batch++;
-                    continue;
-                }
-
-                try
-                {
-                    hostDoc.Delete(space.Id);
-                    deleted++;
-                }
-                catch (Exception ex)
-                {
-                    _log.Warn(Loc.Get("Heat_DeletingSpacePrefix") + ex.Message);
-                }
-
-                batch++;
-            }
-
-            tx.Commit();
+            _log.AppliedOperations.Add(DateTime.UtcNow.ToString("O") + "; " + Environment.UserName + "; "
+                + operation.Kind + "; Room=" + operation.RoomId + "; Space=" + operation.SpaceId);
         }
-
-        var doneDeletes = totalDeletes - _deleteQueue.Count;
-        vm.ReportPlacementProgress(3, doneDeletes * 100 / totalDeletes, Loc.Get("Heat_DeleteExtraProgress") + doneDeletes + Loc.Get("Common_Of") + totalDeletes);
-        if (_deleteQueue.Count > 0)
-        {
-            _runner.Run(ProcessTransferChunk);
-            return;
-        }
-
-        NPlugin.Core.Log.Info("TRANSFER DONE: перенос по " + _transferPairs.Count + Loc.Get("Heat_ParamsDeletedSuffix") + deleted);
-        vm.EndPlacementProgress();
-        vm.SetBusy(false);
-        Sync(ui, vm);
+        return applied;
     }
 
-    private bool InTransferLevels(Document hostDoc, Space space)
-    {
-        if (_transferLevels == null)
-            return true;
-        return _transferLevels.Contains(LevelName(hostDoc, space.LevelId));
-    }
-
-    /// <summary>Запись отредактированных значений в параметры пространства (ТЗ п. 3.4.3). Пространства всегда в хосте.</summary>
+    /// <summary>Запись отредактированных тепловых параметров выполняется отдельным действием пользователя в таблице.</summary>
     public void WriteBack(UIApplication ui, RoomExplicationRow row)
     {
         var hostDoc = ui.ActiveUIDocument?.Document;
@@ -521,14 +295,8 @@ public class SpaceService
         }
     }
 
-    internal static List<Room> CollectRooms(Document doc)
-    {
-        return SpatialCollector.Rooms(doc)
-            .Where(r => r.Location is LocationPoint)
-            .ToList();
-    }
+    internal static List<Room> CollectRooms(Document doc) => SpatialCollector.Rooms(doc);
 
-    /// <summary>Пути всех загруженных связей хоста (конструкции из КР/ИМ).</summary>
     internal static List<string> AllLinkedModelPaths(Document hostDoc)
     {
         var paths = new List<string>();
@@ -542,7 +310,7 @@ public class SpaceService
             }
             catch
             {
-                // связь не загружена — пропускаем
+                // Незагруженная связь остаётся вне снимка и не заменяется другой моделью.
             }
         }
 
@@ -556,150 +324,93 @@ public class SpaceService
         public SpaceRoomPair Binding;
     }
 
-    /// <summary>
-    /// Паринг «помещение ↔ пространство»: точка пространства (в координатах АР) внутри планового
-    /// контура помещения (ray casting, не зависит от высотных датумов), среди помещений уровня с
-    /// тем же именем. Запасной — ближайшее помещение в плане (до 3 м) того же уровня.
-    /// </summary>
+    /// <summary>Общий безопасный алгоритм сопоставления для подготовки и существующего анализатора.</summary>
     internal static List<RoomSpacePair> PairRoomsSpaces(
-        ArSource ar, Document hostDoc, List<Room> rooms, List<Space> spaces, out List<Room> unpairedRooms)
+        ArSource ar, Document hostDoc, List<Room> rooms, List<Space> spaces, out List<Room> unpairedRooms,
+        IEnumerable<SpaceBindingRecord> bindings = null)
     {
-        var result = new List<RoomSpacePair>();
-        var usedRooms = new HashSet<ElementId>();
-
-        // Кэш: точки помещений в координатах хоста (запасной критерий).
-        var roomPoints = new List<RoomPoint>();
-        foreach (var room in rooms)
-        {
-            var point = (room.Location as LocationPoint)?.Point;
-            if (point != null)
-                roomPoints.Add(new RoomPoint { Room = room, HostPoint = ar.ToHost.OfPoint(point) });
-        }
-
-        // Кэш: внешний контур помещения в плане (XY, координаты АР).
-        var roomPolygons = new Dictionary<ElementId, List<(double X, double Y)>>();
-        List<(double X, double Y)> PolygonOf(Room room)
-        {
-            if (!roomPolygons.TryGetValue(room.Id, out var polygon))
-            {
-                polygon = SpatialQuery.OuterPolygon(room);
-                roomPolygons[room.Id] = polygon;
-            }
-
-            return polygon;
-        }
-
-        // Кандидаты по отметке уровня: отметка уровня помещения (АР) → в координаты хоста (датум-независимо).
-        var roomLevelHostElev = new Dictionary<ElementId, double>();
-        foreach (var room in rooms)
-        {
-            if (roomLevelHostElev.ContainsKey(room.LevelId))
-                continue;
-            var elev = (ar.Doc.GetElement(room.LevelId) as Level)?.Elevation ?? 0.0;
-            roomLevelHostElev[room.LevelId] = ar.ToHost.OfPoint(new XYZ(0.0, 0.0, elev)).Z;
-        }
-
-        foreach (var space in spaces)
-        {
-            var spacePoint = (space.Location as LocationPoint)?.Point;
-            if (spacePoint == null)
-                continue;
-
-            var spaceAr = ar.ToAr.OfPoint(spacePoint);
-            var spaceElev = (hostDoc.GetElement(space.LevelId) as Level)?.Elevation ?? 0.0;
-            var candidates = rooms
-                .Where(r => Math.Abs(roomLevelHostElev[r.LevelId] - spaceElev) < 3.3) // ~1 м
-                .ToList();
-            if (candidates.Count == 0)
-                candidates = rooms; // отметки не совпали — перебор всех
-
-            Room best = null;
-
-            // 1) Контейнмент в плане.
-            foreach (var room in candidates)
-            {
-                if (usedRooms.Contains(room.Id))
-                    continue;
-                var polygon = PolygonOf(room);
-                if (polygon.Count >= 3 && SpatialQuery.PointInPolygonXY(polygon, spaceAr.X, spaceAr.Y))
-                {
-                    best = room;
-                    break;
-                }
-            }
-
-            // 2) Запасной: ближайшее в плане (до 3 м).
-            if (best == null)
-            {
-                RoomPoint nearest = null;
-                var nearestPlanar = 9.84; // 3 м
-                foreach (var roomPoint in roomPoints)
-                {
-                    if (usedRooms.Contains(roomPoint.Room.Id))
-                        continue;
-                    if (candidates != rooms && !candidates.Contains(roomPoint.Room))
-                        continue;
-
-                    var dx = roomPoint.HostPoint.X - spacePoint.X;
-                    var dy = roomPoint.HostPoint.Y - spacePoint.Y;
-                    var planar = Math.Sqrt(dx * dx + dy * dy);
-                    if (planar < nearestPlanar)
-                    {
-                        nearest = roomPoint;
-                        nearestPlanar = planar;
-                    }
-                }
-
-                if (nearest != null)
-                    best = nearest.Room;
-            }
-
-            // 3) По номеру на том же уровне (имена ОВиК могут отличаться: «Санузел 3 3» ↔ «Санузел 3»).
-            if (best == null && !string.IsNullOrWhiteSpace(space.Number))
-            {
-                foreach (var room in candidates)
-                {
-                    if (usedRooms.Contains(room.Id))
-                        continue;
-                    if (string.Equals(room.Number, space.Number, StringComparison.OrdinalIgnoreCase))
-                    {
-                        best = room;
-                        break;
-                    }
-                }
-            }
-
-            if (best != null)
-            {
-                usedRooms.Add(best.Id);
-                result.Add(new RoomSpacePair
-                {
-                    Room = best,
-                    Space = space,
-                    Binding = new SpaceRoomPair
-                    {
-                        RoomId = best.UniqueId,
-                        SpaceId = space.UniqueId,
-                        RoomNumber = best.Number ?? "",
-                        RoomName = best.Name ?? "",
-                        SpaceNumber = space.Number ?? "",
-                        SpaceName = space.Name ?? "",
-                    },
-                });
-            }
-        }
-
-        unpairedRooms = rooms.Where(r => !usedRooms.Contains(r.Id)).ToList();
+        var plan = BuildPlanCore(ar, hostDoc, rooms, spaces, bindings, false);
+        var result = PairsFromPlan(ar, hostDoc, plan);
+        var matched = new HashSet<string>(result.Select(pair => pair.Room.UniqueId));
+        unpairedRooms = rooms.Where(room => !matched.Contains(room.UniqueId)).ToList();
         return result;
     }
 
-    private sealed class RoomPoint
+    private SpacePreparationPlan BuildPlan(ArSource ar, Document hostDoc, List<Room> rooms, List<Space> spaces, bool includeCreate)
     {
-        public Room Room;
-        public XYZ HostPoint;
+        return BuildPlanCore(ar, hostDoc, rooms, spaces, _profile.SpaceBindings, includeCreate);
     }
 
-    /// <summary>План этажа для уровня (не шаблон) — единственный безопасный вид для NewSpaces2.</summary>
+    private static SpacePreparationPlan BuildPlanCore(
+        ArSource ar,
+        Document hostDoc,
+        List<Room> rooms,
+        List<Space> spaces,
+        IEnumerable<SpaceBindingRecord> bindings,
+        bool includeCreate)
+    {
+        var roomSnapshots = SpacePreparationAdapter.Rooms(ar, hostDoc, rooms);
+        var spaceSnapshots = SpacePreparationAdapter.Spaces(hostDoc, spaces);
+        return SpatialPreparationPlanner.Build(roomSnapshots, spaceSnapshots, bindings, includeCreate);
+    }
+
+    private static List<RoomSpacePair> PairsFromPlan(ArSource ar, Document hostDoc, SpacePreparationPlan plan)
+    {
+        var rooms = plan.Rooms.ToDictionary(room => room.Key);
+        var spaces = plan.Spaces.ToDictionary(space => space.Key);
+        var result = new List<RoomSpacePair>();
+        foreach (var match in plan.Matches)
+        {
+            var roomSnapshot = rooms[match.RoomKey];
+            var spaceSnapshot = spaces[match.SpaceKey];
+            if (!(ar.Doc.GetElement(roomSnapshot.UniqueId) is Room room) || !(hostDoc.GetElement(spaceSnapshot.UniqueId) is Space space))
+                continue;
+            result.Add(new RoomSpacePair
+            {
+                Room = room,
+                Space = space,
+                Binding = new SpaceRoomPair
+                {
+                    RoomId = room.UniqueId,
+                    SpaceId = space.UniqueId,
+                    RoomNumber = room.Number ?? "",
+                    RoomName = room.Name ?? "",
+                    SpaceNumber = space.Number ?? "",
+                    SpaceName = space.Name ?? "",
+                },
+            });
+        }
+
+        return result;
+    }
+
+    private void StoreBindings(IEnumerable<SpaceBindingRecord> current)
+    {
+        var previous = _profile.SpaceBindings ?? new List<SpaceBindingRecord>();
+        var merged = new List<SpaceBindingRecord>();
+        foreach (var binding in current)
+        {
+            var old = previous.FirstOrDefault(item => item.RoomKey == binding.RoomKey && item.SpaceKey == binding.SpaceKey);
+            if (old != null && old.IsManual)
+            {
+                binding.ConfirmedAtUtc = old.ConfirmedAtUtc;
+                binding.ConfirmedBy = old.ConfirmedBy;
+            }
+            merged.Add(binding);
+        }
+        merged.AddRange(previous.Where(binding => binding.IsManual
+            && !merged.Any(item => item.RoomKey == binding.RoomKey && item.SpaceKey == binding.SpaceKey)));
+        _profile.SpaceBindings = merged.GroupBy(binding => binding.RoomKey + "|" + binding.SpaceKey).Select(group => group.First()).ToList();
+    }
+
+    private static string DiagnosticStatus(SpacePreparationPlan plan, string roomKey, string spaceKey, string fallbackKey)
+    {
+        var diagnostic = plan.Diagnostics.FirstOrDefault(item =>
+            (roomKey != null && item.RoomKey == roomKey) || (spaceKey != null && item.SpaceKey == spaceKey));
+        return Loc.Get(diagnostic == null ? fallbackKey : "SpacePrepare_Diagnostic_" + diagnostic.Code);
+    }
+
+    /// <summary>План этажа сохранён для отдельной диагностической команды NewSpaces2.</summary>
     internal static ViewPlan FindPlanView(Document doc, Level level)
     {
         foreach (var view in new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>())
@@ -713,108 +424,6 @@ public class SpaceService
         return null;
     }
 
-
-    /// <summary>Автоперенос номера и имени помещения в привязанные пространства (транзакция; ошибки — в журнал).</summary>
-    private void TransferNames(Document hostDoc, Document arDoc, List<RoomSpacePair> pairs)
-    {
-        var toTransfer = pairs
-            .Where(p => p.Space.Number != p.Room.Number || p.Space.Name != p.Room.Name)
-            .ToList();
-        if (toTransfer.Count == 0)
-            return;
-
-        var transferred = 0;
-        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_TransferNumbersNames")))
-        {
-            tx.Start();
-            foreach (var pair in toTransfer)
-            {
-                try
-                {
-                    pair.Space.Number = pair.Room.Number;
-                    pair.Space.Name = pair.Room.Name;
-                    pair.Binding.SpaceNumber = pair.Room.Number ?? "";
-                    pair.Binding.SpaceName = pair.Room.Name ?? "";
-                    transferred++;
-                }
-                catch (Exception ex)
-                {
-                    _log.Warn(Loc.Get("Heat_TransferNumberNameRoom") + (pair.Room.Number ?? "?") + ": " + ex.Message);
-                }
-            }
-
-            tx.Commit();
-        }
-
-        NPlugin.Core.Log.Info("HeatLoss: перенесено номеров/имён из помещений: " + transferred);
-    }
-
-    private void ApplyMismatches(Document hostDoc, Document arDoc, List<RoomSpacePair> pairs, ExplicationViewModel vm)
-    {
-        var mismatches = SpaceBindingRules.FindMismatches(pairs.Select(p => p.Binding));
-        if (mismatches.Count == 0)
-            return; // диалог открывается только при наличии несоответствий (ТЗ п. 3.2.5)
-
-        foreach (var mismatch in mismatches)
-            _log.Mismatches.Add("№" + mismatch.RoomNumber + " «" + mismatch.RoomName + Loc.Get("Heat_SpaceNumSuffix")
-                                + mismatch.SpaceNumber + " «" + mismatch.SpaceName + "»");
-
-        var rows = mismatches.Select(m => new MismatchRow
-        {
-            SpaceId = m.SpaceId,
-            RoomNumber = m.RoomNumber,
-            RoomName = m.RoomName,
-            SpaceNumber = m.SpaceNumber,
-            SpaceName = m.SpaceName,
-            IsSelected = true,
-        }).ToList();
-
-        var vmDialog = new MismatchViewModel(rows);
-        new MismatchWindow(vmDialog).ShowDialog();
-
-        IEnumerable<SpaceRoomPair> toUpdate;
-        switch (vmDialog.Result)
-        {
-            case MismatchResolution.UpdateAll:
-                toUpdate = mismatches;
-                break;
-            case MismatchResolution.UpdateSelected:
-                var selectedIds = new HashSet<string>(rows.Where(r => r.IsSelected).Select(r => r.SpaceId));
-                toUpdate = mismatches.Where(m => selectedIds.Contains(m.SpaceId));
-                break;
-            default:
-                return; // «Оставить как есть» — ко всем, без изменений
-        }
-
-        using (var tx = new Transaction(hostDoc, Loc.Get("Tx_UpdateMismatches")))
-        {
-            tx.Start();
-            foreach (var mismatch in toUpdate)
-            {
-                var space = hostDoc.GetElement(mismatch.SpaceId) as Space;
-                var room = arDoc.GetElement(mismatch.RoomId) as Room;
-                if (space == null || room == null)
-                    continue;
-
-                try
-                {
-                    space.Number = room.Number;
-                    space.Name = room.Name;
-                }
-                catch (Exception ex)
-                {
-                    _log.Warn(Loc.Get("Heat_CannotUpdateSpace") + mismatch.SpaceNumber + ": " + ex.Message);
-                }
-            }
-
-            tx.Commit();
-        }
-    }
-
-    /// <summary>
-    /// Угловое помещение: ≥ 2 наружные стены на разных сторонах (ТЗ п. 3.4.4). Наружность — по точке снаружи
-    /// границы: ни одно помещение модели АР её не содержит. Координаты — в пространстве документа АР.
-    /// </summary>
     private bool DetectCorner(Document arDoc, Room room, List<Room> allRooms)
     {
         try
@@ -847,7 +456,7 @@ public class SpaceService
                         continue;
 
                     outward = outward / length;
-                    var outsidePoint = mid + outward * 1.0; // ~0.3 м за границей
+                    var outsidePoint = mid + outward * 1.0;
                     if (!IsInsideAnyRoom(allRooms, room, outsidePoint))
                         normals.Add((outward.X, outward.Y));
                 }
@@ -887,7 +496,7 @@ public class SpaceService
             }
             catch
             {
-                // незамкнутые помещения — пропускаем
+                // Незамкнутый контур не является доказательством смежности.
             }
         }
 
@@ -921,7 +530,6 @@ public class SpaceService
         if (value.HasValue)
         {
             ParamValue.WriteDouble(parameter, value.Value);
-            // Верификация записи (диагностика: значение реально осталось в параметре).
             var readBack = parameter.StorageType == StorageType.Integer
                 ? parameter.AsInteger().ToString()
                 : parameter.AsDouble().ToString("0.#");

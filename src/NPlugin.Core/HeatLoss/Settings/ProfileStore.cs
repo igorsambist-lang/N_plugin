@@ -42,7 +42,8 @@ public static class ProfileStore
 
     private static void Migrate(HeatLossProfile profile)
     {
-        // v2: колонка «Нормированная температура» удалена из экспликации — миграция данных не требуется.
+        // v3: устойчивые связи Room–Space и экземпляр выбранной связи АР.
+        profile.SpaceBindings = profile.SpaceBindings ?? new System.Collections.Generic.List<Domain.SpaceBindingRecord>();
         if (profile.Version < HeatLossProfile.CurrentVersion)
             profile.Version = HeatLossProfile.CurrentVersion;
     }

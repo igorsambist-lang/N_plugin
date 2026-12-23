@@ -66,7 +66,7 @@ public class ParameterMapping
 /// <summary>Пользовательский профиль модуля теплопотерь: все настройки сохраняются и применяются при следующих запусках.</summary>
 public class HeatLossProfile
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -103,6 +103,12 @@ public class HeatLossProfile
     /// <summary>Путь к выбранной модели АР (ТЗ п. 3.1.1, выбор сохраняется).</summary>
     public string ModelPath { get; set; }
 
+    /// <summary>UniqueId выбранного экземпляра связи АР; пусто для активного документа или старого профиля.</summary>
+    public string ModelLinkInstanceId { get; set; }
+
+    /// <summary>Подтверждённые и автоматические связи Room–Space по устойчивым ключам снимков.</summary>
+    public List<SpaceBindingRecord> SpaceBindings { get; set; } = new List<SpaceBindingRecord>();
+
     /// <summary>Выбранные связанные модели.</summary>
     public List<string> LinkedModelPaths { get; set; } = new List<string>();
 
@@ -123,6 +129,8 @@ public class HeatLossProfile
         GroundLevelOffset = null;
         Journal = new JournalSettings();
         ModelPath = null;
+        ModelLinkInstanceId = null;
+        SpaceBindings = new List<SpaceBindingRecord>();
         LinkedModelPaths = new List<string>();
         SpacesBound = false;
     }

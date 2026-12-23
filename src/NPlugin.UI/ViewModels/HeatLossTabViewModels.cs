@@ -30,9 +30,15 @@ public class RoomExplicationRow : ViewModelBase
     }
 
     public string SpaceId => _room.SpaceId;
+    public string RoomId => _room.RoomId;
     public string Number => _room.Number;
     public string Name => _room.Name;
     public string LevelName => _room.LevelName;
+    public double RoomArea => _room.RoomArea;
+    public double SpaceArea => _room.SpaceArea;
+    public double Volume => _room.Volume;
+    public string BindingStatus => _room.BindingStatus;
+    public bool HasSpace => _room.HasSpace;
 
     public double? Temperature
     {
@@ -183,96 +189,6 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
         set => SetProperty(ref _busy, value);
     }
 
-    // ---- Прогресс размещения пространств: 3 этапа, по полоске на каждый ----
-
-    private bool _showPlacementProgress;
-    public bool ShowPlacementProgress
-    {
-        get => _showPlacementProgress;
-        private set => SetProperty(ref _showPlacementProgress, value);
-    }
-
-    private int _stage1Percent;
-    public int Stage1Percent
-    {
-        get => _stage1Percent;
-        private set => SetProperty(ref _stage1Percent, value);
-    }
-
-    private bool _stage1Indeterminate;
-    public bool Stage1Indeterminate
-    {
-        get => _stage1Indeterminate;
-        private set => SetProperty(ref _stage1Indeterminate, value);
-    }
-
-    private string _stage1Text = "";
-    public string Stage1Text
-    {
-        get => _stage1Text;
-        private set => SetProperty(ref _stage1Text, value);
-    }
-
-    private int _stage2Percent;
-    public int Stage2Percent
-    {
-        get => _stage2Percent;
-        private set => SetProperty(ref _stage2Percent, value);
-    }
-
-    private string _stage2Text = "";
-    public string Stage2Text
-    {
-        get => _stage2Text;
-        private set => SetProperty(ref _stage2Text, value);
-    }
-
-    private int _stage3Percent;
-    public int Stage3Percent
-    {
-        get => _stage3Percent;
-        private set => SetProperty(ref _stage3Percent, value);
-    }
-
-    private string _stage3Text = "";
-    public string Stage3Text
-    {
-        get => _stage3Text;
-        private set => SetProperty(ref _stage3Text, value);
-    }
-
-    public void ReportPlacementProgress(int stage, int percent, string text)
-    {
-        ShowPlacementProgress = true;
-        switch (stage)
-        {
-            case 1:
-                Stage1Percent = percent;
-                Stage1Text = text;
-                break;
-            case 2:
-                Stage2Percent = percent;
-                Stage2Text = text;
-                break;
-            default:
-                Stage3Percent = percent;
-                Stage3Text = text;
-                break;
-        }
-    }
-
-    /// <summary>«Пульс» на время неделимой операции внутри уровня (NewSpaces2) — первый этап.</summary>
-    public void SetStage1Busy(bool busy)
-    {
-        Stage1Indeterminate = busy;
-    }
-
-    public void EndPlacementProgress()
-    {
-        ShowPlacementProgress = false;
-        Stage1Indeterminate = false;
-    }
-
     private string _status = "";
     public string Status
     {
@@ -329,8 +245,7 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
         ToggleFiltersCommand = new RelayCommand(_ => ShowFilters = !ShowFilters);
 
         SelectModelCommand = new RelayCommand(_ => ModelSelectionRequested?.Invoke(), _ => !Busy);
-        PlaceSpacesCommand = new RelayCommand(_ => PlacementRequested?.Invoke(),
-            _ => !Busy && ModelSelected && RoomsWithoutSpaces > 0);
+        PlaceSpacesCommand = new RelayCommand(_ => PlacementRequested?.Invoke(), _ => !Busy && ModelSelected);
         TransferCommand = new RelayCommand(_ => TransferRequested?.Invoke(), _ => !Busy && ModelSelected);
         ReloadCommand = new RelayCommand(_ => ReloadRequested?.Invoke(), _ => !Busy && ModelSelected);
         MappingSettingsCommand = new RelayCommand(_ =>
@@ -409,7 +324,8 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
 
     internal void NotifyEdit(RoomExplicationRow row)
     {
-        EditCommitted?.Invoke(row);
+        if (row.HasSpace)
+            EditCommitted?.Invoke(row);
     }
 
     /// <summary>Статусная строка из представления (например, результат вставки).</summary>

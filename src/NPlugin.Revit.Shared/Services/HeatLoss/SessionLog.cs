@@ -20,6 +20,9 @@ public class SessionLog
     /// <summary>Проблемные элементы (без пространства, неоднозначные и т.д.).</summary>
     public List<string> Problems { get; } = new List<string>();
 
+    /// <summary>Подтверждённые пользователем операции, зафиксированные после коммита транзакции.</summary>
+    public List<string> AppliedOperations { get; } = new List<string>();
+
     public void Warn(string message)
     {
         Warnings.Add(message);
