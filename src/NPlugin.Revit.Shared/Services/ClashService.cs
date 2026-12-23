@@ -267,10 +267,17 @@ public class ClashService
             }
 
             uidoc.ActiveView = view;
-            if (view.IsTemporaryHideIsolateActive())
-                view.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate);
-            if (isolate)
-                view.IsolateElementsTemporary(ids);
+            // Revit temporary visibility changes modify the view and require a transaction.
+            if (view.IsTemporaryHideIsolateActive() || isolate)
+            {
+                using var visibilityTransaction = new Transaction(doc, Loc.Get("Tx_ClashSectionBox"));
+                visibilityTransaction.Start();
+                if (view.IsTemporaryHideIsolateActive())
+                    view.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate);
+                if (isolate)
+                    view.IsolateElementsTemporary(ids);
+                visibilityTransaction.Commit();
+            }
             uidoc.Selection.SetElementIds(ids);
             if (resolved.All(r => r.Link == null))
                 uidoc.ShowElements(ids);
