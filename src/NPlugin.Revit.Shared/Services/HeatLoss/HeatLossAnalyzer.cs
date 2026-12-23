@@ -221,7 +221,10 @@ public class HeatLossAnalyzer
         foreach (var cs in segments)
         {
             var kind = KindOf(cs.Segment.TypeCode);
-            var cls = ClassifySegment(ctx, cs, room, roomTemp, result.Problems, out var adjacentTemp, out var openingDiag, out var neighborDiag);
+            var cls = ClassifySegment(ctx, cs, room, roomTemp, result.Problems, out var adjacentTemp, out var adjacentZoneId,
+                out var environment, out var openingDiag, out var neighborDiag);
+            var segment = cs.Segment.Clone();
+            segment.RoomTemperature = roomTemp;
             result.ClassTally[cls.ToString()] = result.ClassTally.TryGetValue(cls.ToString(), out var tally) ? tally + 1 : 1;
 
             if (TraceRooms != null && (TraceRooms.Contains(room.Number ?? "") || TraceRooms.Contains(room.Name ?? ""))
@@ -231,16 +234,6 @@ public class HeatLossAnalyzer
                                         + (cs.IsHostedOpening ? Loc.Get("Heat_OpeningSuffix") : "")
                                         + (neighborDiag != null ? " | " + neighborDiag : "")
                                         + (openingDiag != null ? " | " + openingDiag : ""));
-
-            // Проёмы (окна/двери/витражи) учитываются только в наружных стенах (ТЗ п. 3.8.1);
-            // межкомнатные — не учитываются никогда.
-            if (cs.IsHostedOpening && cls != ConstructionClass.Exterior)
-            {
-                result.OpeningsSkippedInterior++;
-                if (result.OpeningSamples.Count < 30)
-                    result.OpeningSamples.Add("skip " + cs.Segment.TypeCode + " cls=" + cls + Loc.Get("Heat_RoomNumShort") + (room.Number ?? "?") + " " + openingDiag);
-                continue;
-            }
 
             if (cs.IsHostedOpening)
             {
@@ -284,11 +277,11 @@ public class HeatLossAnalyzer
                         groundWallHeights.Add(buriedDepth);
                         if (_profile.GroundEdition == Sp50Edition.New)
                         {
-                            output.Add(GroundWallSegment(cs, ctx.GroundCodes.groundWallNew, buriedDepth));
+                            output.Add(GroundWallSegment(cs, ctx.GroundCodes.groundWallNew, buriedDepth, roomTemp));
                         }
                         else
                         {
-                            foreach (var zone in WallZones(cs, ctx.GroundCodes, buriedDepth))
+                            foreach (var zone in WallZones(cs, ctx.GroundCodes, buriedDepth, roomTemp))
                                 output.Add(zone);
                         }
 
@@ -319,19 +312,17 @@ public class HeatLossAnalyzer
                 }
             }
 
-            cs.Segment.TypeCode = code;
-            cs.Segment.Orientation = rumb;
-            cs.Segment.ClassName = cls == ConstructionClass.Exterior ? "наружная" : "внутренняя";
-            cs.Segment.ConstructionName = NameFor(kind, cls);
-            cs.Segment.SourceElementId = cs.Element?.UniqueId;
-            cs.Segment.RoomName = NameNormalizer.StripDuplicateNumber(cs.Segment.RoomName, cs.Segment.RoomNumber);
-
-            // Перекрытия между отапливаемыми (≤5 °C) в таблицу не выводим — значимы только наружные
-            // и с перепадом (1-й/верхний этаж, над/под неотапливаемыми).
-            if (kind == ConstructionKind.Floor && cls == ConstructionClass.Interior)
-                continue;
-
-            output.Add(cs.Segment);
+            segment.TypeCode = code;
+            segment.Orientation = rumb;
+            segment.ClassName = cls == ConstructionClass.Exterior ? "наружная" : "внутренняя";
+            segment.ConstructionName = NameFor(kind, cls);
+            segment.SourceElementId = cs.Element?.UniqueId;
+            segment.RoomName = NameNormalizer.StripDuplicateNumber(segment.RoomName, segment.RoomNumber);
+            segment.BoundaryId = segment.BoundaryId ?? space.UniqueId + ":" + (segment.SourceId ?? segment.SourceElementId ?? output.Count.ToString());
+            segment.BoundaryEnvironment = environment;
+            segment.AdjacentZoneId = adjacentZoneId;
+            segment.AdjacentTemperature = adjacentTemp;
+            output.Add(segment);
         }
 
         EmitRoomWindows(ctx, room, space, segments, output, result);
@@ -433,6 +424,9 @@ public class HeatLossAnalyzer
                 FamilyType = win.Document.GetElement(win.GetTypeId())?.Name,
                 SourceElementId = win.UniqueId,
                 RoomInstanceId = space.UniqueId,
+                BoundaryId = space.UniqueId + ":window:" + win.UniqueId,
+                BoundaryEnvironment = BoundaryEnvironment.OutdoorAir,
+                RoomTemperature = ctx.Temperatures.TryGetValue(space.UniqueId, out var windowRoomTemp) ? windowRoomTemp : null,
             });
             if (rumb.HasValue)
                 result.OrientedCount++;
@@ -470,6 +464,7 @@ public class HeatLossAnalyzer
             CreatedUtc = DateTime.UtcNow,
             Scope = scope,
             Rows = aggregation.Rows,
+            PhysicalRows = ResultsAggregator.PhysicalRows(allSegments),
             Problems = allProblems,
             UnapprovedTypes = ctx.Unapproved,
             Summary = new AnalysisSummary
@@ -486,9 +481,12 @@ public class HeatLossAnalyzer
     private ConstructionClass ClassifySegment(
         AnalysisContext ctx,
         ConstructionCollector.CollectedSegment cs, Room room, double? roomTemp,
-        List<ProblemItem> problems, out double? adjacentTemp, out string openingDiag, out string neighborDiag)
+        List<ProblemItem> problems, out double? adjacentTemp, out string adjacentZoneId,
+        out BoundaryEnvironment environment, out string openingDiag, out string neighborDiag)
     {
         adjacentTemp = null;
+        adjacentZoneId = null;
+        environment = BoundaryEnvironment.Unknown;
         openingDiag = null;
         neighborDiag = null;
 
@@ -506,9 +504,28 @@ public class HeatLossAnalyzer
                           + TempOf(ctx, from)
                           + " to=" + (to != null ? "№" + to.Number : "улица") + (heatedTo ? Loc.Get("Common_HeatingParen") : Loc.Get("Common_CoolingParen"))
                           + TempOf(ctx, to);
-            return heatedFrom != heatedTo
-                ? ConstructionClass.Exterior
-                : ConstructionClass.Interior;
+            var adjacentRoom = from != null && from.UniqueId != room?.UniqueId ? from : to;
+            if (adjacentRoom == null)
+            {
+                environment = BoundaryEnvironment.OutdoorAir;
+                return ConstructionClass.Exterior;
+            }
+
+            adjacentZoneId = adjacentRoom.UniqueId;
+            adjacentTemp = TemperatureOf(ctx, adjacentRoom);
+            if (!adjacentTemp.HasValue)
+            {
+                problems.Add(new ProblemItem
+                {
+                    Kind = ProblemKind.NoTemperature,
+                    Message = Loc.Get("Heat_AdjacentRoomTempMissing") + (adjacentRoom.Number ?? "?") + Loc.Get("Heat_ConstructionNeedsCheck"),
+                    ElementId = adjacentRoom.UniqueId,
+                    RoomNumber = cs.Segment.RoomNumber,
+                });
+                return ConstructionClass.RequiresCheck;
+            }
+            environment = BoundaryEnvironment.AdjacentZone;
+            return TemperatureDeltaClassifier.Classify(roomTemp, adjacentTemp, false, _profile.DeltaThreshold);
         }
 
         var mid = cs.Curve.Evaluate(0.5, true);
@@ -524,7 +541,7 @@ public class HeatLossAnalyzer
             if (InsideHostSpace(ctx, outside))
             {
                 neighborDiag = Loc.Get("Heat_ShaftNotOutdoor");
-                return ConstructionClass.Interior;
+                return ConstructionClass.RequiresCheck;
             }
 
             // Шахта без пространства ОВиК: сканируем узкий диапазон по нормали наружу.
@@ -536,15 +553,20 @@ public class HeatLossAnalyzer
                 neighborDiag = Loc.Get("Heat_ShaftAheadPrefix") + (forwardRoom.Number ?? "?") + ", "
                     + (hitDistance * 304.8).ToString("0") + "–"
                     + (hitEndDistance * 304.8).ToString("0") + Loc.Get("Heat_NotOutdoorSuffix");
-                return ConstructionClass.Interior;
+                adjacentZoneId = forwardRoom.UniqueId;
+                adjacentTemp = TemperatureOf(ctx, forwardRoom);
+                if (!adjacentTemp.HasValue)
+                    return ConstructionClass.RequiresCheck;
+                environment = BoundaryEnvironment.AdjacentZone;
+                return TemperatureDeltaClassifier.Classify(roomTemp, adjacentTemp, false, _profile.DeltaThreshold);
             }
 
             neighborDiag = "улица" + NearestRoomDiag(ctx, outsideAr);
-            return ConstructionClass.Exterior; // граница с улицей (ТЗ п. 3.7.4)
+            environment = BoundaryEnvironment.OutdoorAir;
+            return ConstructionClass.Exterior; // Предварительная классификация до 3D-проверки оболочки.
         }
 
-        // Сосед без пространства — пробуем температуру из параметра помещения АР;
-        // если и её нет — неизвестный температурный режим: «требует проверки» (ТЗ п. 3.7.5).
+        adjacentZoneId = neighborRoom.UniqueId;
         if (!ctx.RoomToSpace.TryGetValue(neighborRoom.UniqueId, out var neighborSpace))
         {
             var arTemp = ReadArRoomTemperature(neighborRoom);
@@ -552,8 +574,7 @@ public class HeatLossAnalyzer
             if (arTemp.HasValue)
             {
                 adjacentTemp = arTemp;
-                if (arTemp.Value <= 5.0)
-                    return ConstructionClass.Exterior; // неотапливаемый сосед по данным АР
+                environment = BoundaryEnvironment.AdjacentZone;
                 if (roomTemp.HasValue)
                     return TemperatureDeltaClassifier.Classify(roomTemp, arTemp, adjacentIsExterior: false, _profile.DeltaThreshold);
             }
@@ -568,7 +589,7 @@ public class HeatLossAnalyzer
             return ConstructionClass.RequiresCheck;
         }
 
-        // Сосед без температуры — «требует проверки»; с температурой ≤ +5 °C — неотапливаемый → наружная.
+        adjacentZoneId = neighborSpace.UniqueId;
         adjacentTemp = ctx.Temperatures.TryGetValue(neighborSpace.UniqueId, out var t2) ? t2 : null;
         neighborDiag = Loc.Get("Heat_NeighborNumPrefix") + (neighborRoom.Number ?? "?") + " t=" + (adjacentTemp?.ToString("0.#") ?? "—");
         if (!adjacentTemp.HasValue)
@@ -583,9 +604,7 @@ public class HeatLossAnalyzer
             return ConstructionClass.RequiresCheck;
         }
 
-        if (adjacentTemp.Value <= 5.0)
-            return ConstructionClass.Exterior; // граница с неотапливаемым — наружная для этого помещения
-
+        environment = BoundaryEnvironment.AdjacentZone;
         if (!roomTemp.HasValue)
         {
             problems.Add(new ProblemItem
@@ -621,8 +640,14 @@ public class HeatLossAnalyzer
         return " t=" + temp.Value.ToString("0.#");
     }
 
-    /// <summary>Температура из параметра помещения АР (когда пространства ОВиК нет).
-    /// 0 и ниже — «не заполнено» (шаблонный ноль), а не неотапливаемое помещение.</summary>
+    private static double? TemperatureOf(AnalysisContext ctx, Room room)
+    {
+        if (room == null || !ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
+            return null;
+        return ctx.Temperatures.TryGetValue(space.UniqueId, out var temperature) ? temperature : null;
+    }
+
+    /// <summary>Температура параметра помещения АР в °C с преобразованием единиц Revit.</summary>
     private double? ReadArRoomTemperature(Room room)
     {
         if (room == null)
@@ -630,8 +655,9 @@ public class HeatLossAnalyzer
         var parameter = room.LookupParameter(_profile.Mapping.TemperatureParam) ?? room.LookupParameter(Loc.Get("Common_Temperature"));
         if (parameter == null || !parameter.HasValue)
             return null;
-        var value = parameter.AsDouble();
-        return value > 0.0 && value < 60.0 ? (double?)value : null;
+        if (!ParamValue.TryReadDouble(parameter, out var value))
+            return null;
+        return value > -100.0 && value < 100.0 ? (double?)value : null;
     }
 
     /// <summary>Диагностика для «улицы»: ближайшее помещение (любой этаж) к точке за границей.</summary>
@@ -761,7 +787,7 @@ public class HeatLossAnalyzer
         if (cls == ConstructionClass.Exterior || cls == ConstructionClass.Interior)
             return true;
         if (cls == ConstructionClass.ForWarmerRoom)
-            return roomTemp.HasValue && adjacentTemp.HasValue && roomTemp.Value >= adjacentTemp.Value;
+            return roomTemp.HasValue && adjacentTemp.HasValue;
         return false; // RequiresCheck — в проблемных, в расчёт не включается
     }
 
@@ -925,27 +951,26 @@ public class HeatLossAnalyzer
         return SpatialQuery.FindRoomAnyLevel(ctx.Rooms, testAr) != null;
     }
 
-    private ConstructionSegment GroundWallSegment(ConstructionCollector.CollectedSegment cs, string code, double buriedDepthM)
+    private ConstructionSegment GroundWallSegment(ConstructionCollector.CollectedSegment cs, string code, double buriedDepthM, double? roomTemp)
     {
-        return new ConstructionSegment
-        {
-            ClassName = "наружная",
-            ConstructionName = Loc.Get("Heat_WallOnGround"),
-            LevelName = cs.Segment.LevelName,
-            RoomNumber = cs.Segment.RoomNumber,
-            RoomName = cs.Segment.RoomName,
-            TypeCode = code,
-            Orientation = null,
-            A = cs.Segment.A,
-            B = Math.Round(buriedDepthM, 3),
-            SourceId = cs.Segment.SourceId,
-        };
+        var result = cs.Segment.Clone();
+        result.ClassName = "наружная";
+        result.ConstructionName = Loc.Get("Heat_WallOnGround");
+        result.TypeCode = code;
+        result.Orientation = null;
+        result.B = Math.Round(buriedDepthM, 3);
+        result.FOverride = null;
+        result.BoundaryId = cs.Segment.RoomInstanceId + ":ground-wall:" + cs.Segment.SourceId;
+        result.BoundaryEnvironment = BoundaryEnvironment.Ground;
+        result.RoomTemperature = roomTemp;
+        result.SourceElementId = cs.Element?.UniqueId;
+        return result;
     }
 
     /// <summary>Старая редакция СП 50: зоны стены по высоте заглублённой части от уровня земли вниз, полосы по 2 м.</summary>
     private static IEnumerable<ConstructionSegment> WallZones(
         ConstructionCollector.CollectedSegment cs, (string groundFloorNew, string groundWallNew, Func<int, string> floorZone, Func<int, string> wallZone) codes,
-        double buriedDepthM)
+        double buriedDepthM, double? roomTemp)
     {
         for (var zone = 1; zone <= 4; zone++)
         {
@@ -954,19 +979,18 @@ public class HeatLossAnalyzer
             if (strip <= ToleranceM)
                 break;
 
-            yield return new ConstructionSegment
-            {
-                ClassName = "наружная",
-                ConstructionName = Loc.Get("Heat_WallOnGround"),
-                LevelName = cs.Segment.LevelName,
-                RoomNumber = cs.Segment.RoomNumber,
-                RoomName = cs.Segment.RoomName,
-                TypeCode = codes.wallZone(zone),
-                Orientation = null,
-                A = cs.Segment.A,
-                B = Math.Round(strip, 3),
-                SourceId = cs.Segment.SourceId,
-            };
+            var result = cs.Segment.Clone();
+            result.ClassName = "наружная";
+            result.ConstructionName = Loc.Get("Heat_WallOnGround");
+            result.TypeCode = codes.wallZone(zone);
+            result.Orientation = null;
+            result.B = Math.Round(strip, 3);
+            result.FOverride = null;
+            result.BoundaryId = cs.Segment.RoomInstanceId + ":ground-wall:" + cs.Segment.SourceId + ":" + zone;
+            result.BoundaryEnvironment = BoundaryEnvironment.Ground;
+            result.RoomTemperature = roomTemp;
+            result.SourceElementId = cs.Element?.UniqueId;
+            yield return result;
         }
     }
 
@@ -981,6 +1005,7 @@ public class HeatLossAnalyzer
         var levelName = ctx.HostDoc.GetElement(space.LevelId) is Level level ? level.Name : "";
         var roomNumber = space.Number ?? "";
         var roomName = space.Name ?? "";
+        var roomTemp = ctx.Temperatures.TryGetValue(space.UniqueId, out var temperature) ? temperature : null;
         var area = FloorLoopArea(floorCurves);
         if (!area.HasValue)
         {
@@ -1003,6 +1028,10 @@ public class HeatLossAnalyzer
                 B = 0.0,
                 FOverride = Math.Round(area.Value, 3),
                 SourceId = "ground-floor:" + space.UniqueId,
+                RoomInstanceId = space.UniqueId,
+                BoundaryId = "ground-floor:" + space.UniqueId,
+                BoundaryEnvironment = BoundaryEnvironment.Ground,
+                RoomTemperature = roomTemp,
             });
             return;
         }
@@ -1048,6 +1077,10 @@ public class HeatLossAnalyzer
                 B = Math.Round(zoneArea / width, 3),
                 FOverride = Math.Round(zoneArea, 3),
                 SourceId = "ground-floor:" + space.UniqueId + ":" + zone,
+                RoomInstanceId = space.UniqueId,
+                BoundaryId = "ground-floor:" + space.UniqueId + ":" + zone,
+                BoundaryEnvironment = BoundaryEnvironment.Ground,
+                RoomTemperature = roomTemp,
             });
         }
     }
@@ -1118,13 +1151,14 @@ public class HeatLossAnalyzer
                 continue;
             }
 
-            var key = segment.LevelName + "|" + segment.RoomNumber + "|" + segment.TypeCode + "|"
-                      + segment.Orientation.Value + "|" + segment.SourceId;
+            var key = segment.LevelName + "|" + segment.RoomInstanceId + "|" + segment.TypeCode + "|"
+                      + segment.Orientation.Value + "|" + segment.SourceId + "|" + segment.AdjacentZoneId;
             if (index.TryGetValue(key, out var existing))
             {
+                var actualArea = (existing.FOverride ?? existing.A * existing.B) + (segment.FOverride ?? segment.A * segment.B);
                 existing.A += segment.A;
                 existing.B = Math.Max(existing.B, segment.B);
-                existing.FOverride = null; // F пересчитается по суммарным A×B
+                existing.FOverride = actualArea;
             }
             else
             {

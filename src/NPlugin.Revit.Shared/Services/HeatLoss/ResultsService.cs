@@ -121,7 +121,10 @@ public class ResultsService
         var pending = rooms.Where(r => HashChanged(r, version)).ToList();
         if (pending.Count == 0 && _cache.Count > 0)
         {
-            vm.ApplySnapshot(FinishSnapshot());
+            var snapshot = FinishSnapshot();
+            AttachLosses(snapshot);
+            _lastSnapshot = snapshot;
+            vm.ApplySnapshot(snapshot);
             vm.SetJournalNote(Loc.Get("Heat_NoChangesTableActual"));
             vm.SetBusy(false);
             return;
@@ -237,11 +240,7 @@ public class ResultsService
         WriteJournal(snapshot, cancelled: false);
     }
 
-    /// <summary>
-    /// Тепловой расчёт помещений (расчётный модуль СП 50, NPlugin.Core.Calc.HeatLoss):
-    /// R типов — из профиля (TypeThermal), при отсутствии — значения по умолчанию по виду конструкции
-    /// (флаг LossesUsedDefaults). Результат: Σ в сводке, детализация — в журнал.
-    /// </summary>
+    /// <summary>Расчёт по физическим границам и подтверждённым Rпр; недостающие данные блокируют итог.</summary>
     private void AttachLosses(AnalysisSnapshot snapshot)
     {
         try
@@ -249,41 +248,52 @@ public class ResultsService
             ConfigureCalculator();
             var input = new HeatLossInput
             {
-                GeometryRows = snapshot.Rows,
+                GeometryRows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows,
                 Rooms = RoomsExplication(snapshot)
             };
             _lastLosses = _calculator.Calculate(input);
+            if (_lastLosses.Errors.Count > 0)
+            {
+                foreach (var error in _lastLosses.Errors)
+                {
+                    ((List<ProblemItem>)snapshot.Problems).Add(new ProblemItem
+                    {
+                        Kind = ProblemKind.Other,
+                        Message = error.Code + ": " + error.Message,
+                        ElementId = error.ZoneId,
+                        RoomNumber = error.ZoneId,
+                    });
+                }
+                snapshot.Summary.HasErrors = true;
+                snapshot.Summary.ProblemsCount = snapshot.Problems.Count(problem => !problem.Resolved);
+            }
             if (!_lastLosses.HasCalculation)
                 return;
-            var totalW = _lastLosses.LossesByRoom.Sum(kv => kv.Value);
+            var totalW = _lastLosses.LossesBySpace.Sum(kv => kv.Value);
             snapshot.Summary.LossesTotalKw = totalW / 1000.0;
             snapshot.Summary.LossesUsedDefaults = _lossesUsedDefaults;
         }
         catch (Exception ex)
         {
             _log.Warn(Loc.Get("Heat_ThermalCalcFailed") + ex.Message);
+            snapshot.Summary.HasErrors = true;
+            ((List<ProblemItem>)snapshot.Problems).Add(new ProblemItem
+            {
+                Kind = ProblemKind.Other,
+                Message = Loc.Get("Heat_ThermalCalcFailed") + ex.Message,
+            });
+            snapshot.Summary.ProblemsCount = snapshot.Problems.Count(problem => !problem.Resolved);
         }
     }
 
     private void ConfigureCalculator()
     {
-        _calculator.TOut = _profile.DesignTOut ?? -29;
+        _calculator.TOut = _profile.DesignTOut;
         _calculator.BuildingH = 10;
+        _calculator.InternalDeltaThresholdK = _profile.DeltaThreshold;
         _calculator.CornerMethod = "template";
         _calculator.Household = 0;
         _lossesUsedDefaults = false;
-
-        var defaults = new Dictionary<string, Sp50HeatLossCalculator.TypeParams>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["НС"] = new Sp50HeatLossCalculator.TypeParams { R = 3.15, Kind = "wall" },
-            ["ОК"] = new Sp50HeatLossCalculator.TypeParams { R = 0.56, Kind = "window" },
-            ["ФО"] = new Sp50HeatLossCalculator.TypeParams { R = 0.56, Kind = "window" },
-            ["ПТ"] = new Sp50HeatLossCalculator.TypeParams { R = 5.0, Kind = "roof" },
-            ["ПР"] = new Sp50HeatLossCalculator.TypeParams { R = 4.0, Kind = "floor", N = 1 },
-            ["ПЛ"] = new Sp50HeatLossCalculator.TypeParams { R = 2.1, Kind = "floor", N = 1 },
-            ["ДН"] = new Sp50HeatLossCalculator.TypeParams { R = 0.6, Kind = "wall" },
-            ["ВР"] = new Sp50HeatLossCalculator.TypeParams { R = 0.6, Kind = "wall" },
-        };
 
         _calculator.TypeParamsByCode.Clear();
         foreach (var code in _profile.ConstructionTypes.Select(t => t.Code))
@@ -299,13 +309,8 @@ public class ResultsService
                     R = custom.R,
                     N = custom.N,
                     Door = custom.Door,
-                    Kind = KindForPrefix(prefix),
-                    TAdj = custom.TAdj
+                    Kind = KindForPrefix(prefix)
                 };
-            }
-            else if (defaults.TryGetValue(prefix, out p))
-            {
-                _lossesUsedDefaults = true;
             }
             else
             {
@@ -328,29 +333,34 @@ public class ResultsService
         }
     }
 
-    /// <summary>Экспликация помещений области: номер + температура из пространств.</summary>
+    /// <summary>Экспликация по SpaceId; номер остаётся только отображаемым атрибутом.</summary>
     private List<RoomExplication> RoomsExplication(AnalysisSnapshot snapshot)
     {
-        var numbers = new HashSet<string>(snapshot.Rows.Select(r => r.RoomNumber ?? string.Empty), StringComparer.Ordinal);
+        var rows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows;
+        var spaceIds = new HashSet<string>(rows.Select(row => row.RoomInstanceId).Where(id => !string.IsNullOrEmpty(id)), StringComparer.Ordinal);
+        var numbers = new HashSet<string>(rows.Select(row => row.RoomNumber ?? string.Empty), StringComparer.Ordinal);
         var list = new List<RoomExplication>();
         foreach (var room in _ctx.Rooms)
         {
-            var number = room.Number ?? string.Empty;
-            if (!numbers.Contains(number))
+            if (!_ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
                 continue;
-            double? temp = null;
-            if (_ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
-            {
-                if (_ctx.Temperatures.TryGetValue(space.UniqueId, out var t))
-                    temp = t;
-            }
+            if (spaceIds.Count > 0 ? !spaceIds.Contains(space.UniqueId) : !numbers.Contains(room.Number ?? string.Empty))
+                continue;
+            var temp = _ctx.Temperatures.TryGetValue(space.UniqueId, out var value) ? value : null;
+            double? ventilation = null;
+            var ventilationParameter = space.LookupParameter(_profile.Mapping.VentilationParam);
+            if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out var readVentilation))
+                ventilation = readVentilation;
             list.Add(new RoomExplication
             {
-                SpaceId = room.UniqueId,
-                Number = number,
+                SpaceId = space.UniqueId,
+                Number = room.Number ?? string.Empty,
                 Name = room.Name ?? string.Empty,
                 LevelName = _ctx.HostDoc.GetElement(room.LevelId) is Level lvl ? lvl.Name : string.Empty,
-                Temperature = temp
+                Temperature = temp,
+                RoomArea = space.Area * 0.09290304,
+                Volume = space.Volume * 0.028316846592,
+                Ventilation = ventilation ?? 0.0,
             });
         }
         return list;
@@ -606,6 +616,11 @@ public class ResultsService
             _profile.North,
             _profile.Sectors.BaseAzimuth,
             _profile.GroundLevelOffset,
+            _profile.DesignTOut?.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            string.Join(",", (_profile.TypeThermal ?? new Dictionary<string, TypeThermalProps>()).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Key + ":" + pair.Value.R.ToString("R", System.Globalization.CultureInfo.InvariantCulture))),
+            string.Join(",", (_ctx?.Temperatures ?? new Dictionary<string, double?>()).OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Key + ":" + pair.Value?.ToString("R", System.Globalization.CultureInfo.InvariantCulture))),
             string.Join(",", _profile.ConstructionTypes.Select(t => t.Code + ":" + t.Approved + ":" + t.FamilyType + ":" + t.CategoryId)));
         return _globalVersion;
     }
@@ -656,7 +671,7 @@ public class ResultsService
                 {
                     var sb = new StringBuilder();
                     sb.AppendLine();
-                    sb.AppendLine(Loc.Get("Excel_HeatLossTitle") + (_profile.DesignTOut ?? -29) + " °C"
+                    sb.AppendLine(Loc.Get("Excel_HeatLossTitle") + (_calculator.TOut?.ToString() ?? "—") + " °C"
                                   + (_lossesUsedDefaults ? Loc.Get("Heat_DefaultRProfileHint") : "") + ")");
                     foreach (var kv in _lastLosses.LossesByRoom.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
                         sb.AppendLine(Loc.Get("Heat_RoomWord") + (string.IsNullOrEmpty(kv.Key) ? "?" : kv.Key) + ": " + Math.Round(kv.Value) + Loc.Get("Unit_WattSpaced"));

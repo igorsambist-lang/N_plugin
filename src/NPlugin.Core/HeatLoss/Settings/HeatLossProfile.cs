@@ -80,7 +80,7 @@ public class HeatLossProfile
     /// <summary>Выбранный и утверждённый режим соответствий категорий (ТЗ п. 3.5.5).</summary>
     public ConstructionsMode ConstructionsMode { get; set; } = ConstructionsMode.Default;
 
-    /// <summary>Порог перепада температур для классификации, °C (по умолчанию 5, ТЗ п. 3.7.2).</summary>
+    /// <summary>Порог перепада температур для классификации, °C; по СП 60 по умолчанию 4.</summary>
     public double DeltaThreshold { get; set; } = TemperatureDeltaClassifier.DefaultThreshold;
 
     public NorthMode North { get; set; } = NorthMode.TrueNorth;

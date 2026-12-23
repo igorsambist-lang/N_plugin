@@ -532,7 +532,9 @@ public class SpaceService
             ParamValue.WriteDouble(parameter, value.Value);
             var readBack = parameter.StorageType == StorageType.Integer
                 ? parameter.AsInteger().ToString()
-                : parameter.AsDouble().ToString("0.#");
+                : parameter.StorageType == StorageType.String
+                    ? parameter.AsString()
+                    : ParamValue.TryReadDouble(parameter, out var displayValue) ? displayValue.ToString("0.###") : "—";
             NPlugin.Core.Log.Info("HeatLoss: запись «" + parameterName + "» = " + value.Value + Loc.Get("Heat_ToParamPrefix") + readBack
                                   + Loc.Get("Heat_SpaceNumPrefix") + (space.Number ?? "?") + ")");
         }

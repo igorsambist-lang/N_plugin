@@ -34,7 +34,7 @@ public class ProfileStoreTests : IDisposable
     {
         var profile = ProfileStore.Load(_path);
 
-        Assert.Equal(5.0, profile.DeltaThreshold);
+        Assert.Equal(4.0, profile.DeltaThreshold);
         Assert.Equal(DimensionMode.BySpace, profile.Dimensions);
         Assert.True(profile.Journal.AutoOpen);
         Assert.False(profile.SpacesBound);
@@ -47,7 +47,7 @@ public class ProfileStoreTests : IDisposable
 
         var profile = ProfileStore.Load(_path);
 
-        Assert.Equal(5.0, profile.DeltaThreshold);
+        Assert.Equal(4.0, profile.DeltaThreshold);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public class ProfileStoreTests : IDisposable
 
         profile.ResetToDefaults();
 
-        Assert.Equal(5.0, profile.DeltaThreshold);
+        Assert.Equal(4.0, profile.DeltaThreshold);
         Assert.Null(profile.ModelPath);
         Assert.Null(profile.ModelLinkInstanceId);
         Assert.Empty(profile.SpaceBindings);

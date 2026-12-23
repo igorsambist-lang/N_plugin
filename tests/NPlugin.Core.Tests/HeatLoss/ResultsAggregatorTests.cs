@@ -35,7 +35,7 @@ public class ResultsAggregatorTests
 
         var row = Assert.Single(rows);
         Assert.Equal(2, row.Count);
-        Assert.Equal(2.25, row.F, 6);
+        Assert.Equal(4.5, row.F, 6);
     }
 
     [Fact]
@@ -134,6 +134,38 @@ public class ResultsAggregatorTests
         Assert.Equal(2, result.Rows.Count);
         Assert.Single(result.Warnings);
         Assert.Contains("№1", result.Warnings[0]);
+    }
+
+    [Fact]
+    public void РазныеФактическиеПлощади_СуммируютсяБезЗаменыПервой()
+    {
+        var first = Segment("1", "НС1", Rumb.N, 2, 5, instanceId: "roomA");
+        first.FOverride = 10;
+        var second = Segment("1", "НС1", Rumb.N, 2, 5, instanceId: "roomA");
+        second.FOverride = 15;
+
+        var display = ResultsAggregator.Aggregate(new[] { first, second }).Rows;
+        var physical = ResultsAggregator.PhysicalRows(new[] { first, second });
+
+        Assert.Equal(25, display.Single().F, 8);
+        Assert.Equal(25, physical.Sum(row => row.F), 8);
+        Assert.Contains(physical, row => row.F == 10);
+        Assert.Contains(physical, row => row.F == 15);
+        Assert.All(physical, row => Assert.Equal(1, row.Count));
+    }
+
+    [Fact]
+    public void РазныеТемпературы_НеОбъединяютсяВОднуОтображаемуюГруппу()
+    {
+        var first = Segment("1", "НС1", Rumb.N, 2, 5, instanceId: "roomA");
+        first.RoomTemperature = 20;
+        var second = Segment("1", "НС1", Rumb.N, 2, 5, instanceId: "roomB");
+        second.RoomTemperature = 10;
+
+        var rows = ResultsAggregator.Aggregate(new[] { first, second }).Rows;
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(new[] { "roomA", "roomB" }, rows.Select(row => row.RoomInstanceId).ToArray());
     }
 
     [Fact]
