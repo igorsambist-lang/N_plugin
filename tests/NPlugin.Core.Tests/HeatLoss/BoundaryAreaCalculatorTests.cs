@@ -9,6 +9,18 @@ namespace NPlugin.Core.Tests.HeatLoss;
 public class BoundaryAreaCalculatorTests
 {
     [Fact]
+    public void PolygonPartition_RecoversUncoveredAreaWithoutOverlap()
+    {
+        var parent = Rectangle(5, 3);
+        var clips = new[] { Polygon(1, 0, 3, 2), Polygon(2, 1, 4, 3) };
+        var intersection = PlanarPolygonSetGeometry.Intersection(parent, clips);
+        var remainder = PlanarPolygonSetGeometry.Difference(parent, clips);
+        Assert.Equal(7, intersection.Sum(PlanarPolygonGeometry.Area), 8);
+        Assert.Equal(8, remainder.Sum(PlanarPolygonGeometry.Area), 8);
+        Assert.True(BoundaryAreaCalculator.HasDisjointCoverage(parent, intersection.Concat(remainder).ToList()));
+    }
+
+    [Fact]
     public void AdjacentContactCoverage_RejectsOverlapAndOutsideFace()
     {
         var face = Rectangle(5, 3);

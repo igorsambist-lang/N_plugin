@@ -119,19 +119,50 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
                     continue;
                 }
 
-                var covered = 0.0;
-                for (var i = 0; i < infos.Count; i++)
+                var pieces = infos.Select(info => new { Info = info, Face = info.GetSubface() }).Where(item => item.Face != null).ToList();
+                if (face is PlanarFace parent && pieces.All(item => item.Face is PlanarFace))
                 {
-                    var subface = infos[i].GetSubface() ?? face;
-                    covered += AreaM2(subface);
-                    ProcessFace(space, subface, infos[i], _faceIndex * 1000 + i);
+                    var frame = BoundarySurfaceFrame.From(parent, OutwardNormal(parent));
+                    var parentPolygon = BoundaryGeometrySolids.ToPolygon(parent, frame);
+                    var polygons = pieces.Select(item => BoundaryGeometrySolids.ToPolygon(item.Face, frame)).ToList();
+                    if (!BoundaryAreaCalculator.HasDisjointCoverage(parentPolygon, polygons))
+                    {
+                        EmitResidual(space, face, AreaM2(face), InferFaceKind(frame.Normal), BoundaryEnvironment.Unknown, null,
+                            "Площади subfaces перекрываются или выходят за исходную грань.", BoundaryDiagnosticCode.AreaMismatch,
+                            "Не удалось разделить исходную грань без двойного учёта площади.", "overlap:" + space.Space.UniqueId + ":" + _faceIndex);
+                        continue;
+                    }
+                    for (var i = 0; i < pieces.Count; i++) ProcessFace(space, pieces[i].Face, pieces[i].Info, _faceIndex * 1000 + i);
+                    var remaining = PlanarPolygonSetGeometry.Difference(parentPolygon, polygons);
+                    var recoveredIndex = 0;
+                    foreach (var fragment in remaining)
+                    {
+                        var area = PlanarPolygonGeometry.Area(fragment);
+                        if (area <= 0.0001) continue;
+                        var fragmentFace = BoundaryGeometrySolids.FragmentFace(fragment, frame, _hostDoc.Application.ShortCurveTolerance);
+                        if (fragmentFace != null && Math.Abs(AreaM2(fragmentFace) - area) <= Math.Max(0.0001, area * 0.00001))
+                            ProcessFace(space, fragmentFace, null, -(_faceIndex * 1000 + ++recoveredIndex));
+                        else EmitResidual(space, face, area, InferFaceKind(frame.Normal), BoundaryEnvironment.Unknown, null,
+                            "Непокрытый участок не удалось восстановить в Revit.", BoundaryDiagnosticCode.IncompleteShell,
+                            "Часть 3D-грани не покрыта subfaces.", "free:" + space.Space.UniqueId + ":" + _faceIndex + ":" + ++recoveredIndex);
+                    }
                 }
-                var uncovered = AreaM2(face) - covered;
-                if (uncovered > 0.0001)
+                else
                 {
-                    EmitResidual(space, face, uncovered, BoundaryFaceKind.Free, BoundaryEnvironment.Unknown,
-                        null, "3D-грань не покрыта subfaces.", BoundaryDiagnosticCode.IncompleteShell,
-                        "Часть 3D-грани не покрыта subfaces.", "free:" + space.Space.UniqueId + ":" + _faceIndex);
+                    var covered = pieces.Sum(item => AreaM2(item.Face));
+                    if (covered > AreaM2(face) + 0.0001)
+                    {
+                        EmitResidual(space, face, AreaM2(face), BoundaryFaceKind.Free, BoundaryEnvironment.Unknown, null,
+                            "Перекрывающиеся неплоские subfaces.", BoundaryDiagnosticCode.AreaMismatch,
+                            "Площадь subfaces больше исходной грани.", "overlap:" + space.Space.UniqueId + ":" + _faceIndex);
+                        continue;
+                    }
+                    for (var i = 0; i < pieces.Count; i++) ProcessFace(space, pieces[i].Face, pieces[i].Info, _faceIndex * 1000 + i);
+                    var uncovered = AreaM2(face) - covered;
+                    if (uncovered > 0.0001)
+                        EmitResidual(space, face, uncovered, BoundaryFaceKind.Free, BoundaryEnvironment.Unknown, null,
+                            "Неплоская 3D-грань не покрыта subfaces.", BoundaryDiagnosticCode.IncompleteShell,
+                            "Часть 3D-грани не покрыта subfaces.", "free:" + space.Space.UniqueId + ":" + _faceIndex);
                 }
             }
         }
@@ -190,7 +221,7 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
         if (gross <= AreaEpsilon)
             return;
         var normal = OutwardNormal(face);
-        var kind = info == null ? BoundaryFaceKind.Free : FaceKind(info.SubfaceType);
+        var kind = info == null ? InferFaceKind(normal) : FaceKind(info.SubfaceType);
         BoundarySourceGeometry source = null;
         var evidence = "SpatialElementGeometryCalculator/Finish";
         if (info != null)
@@ -506,81 +537,57 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
         var result = new OpeningData();
         if (!(source.Element is Wall wall) || wall.WallType?.Kind == WallKind.Curtain)
             return result;
-        var depth = source.DepthFrom(frame);
-        var probe = BoundaryGeometrySolids.Probe(face, frame, depth);
-        var remainders = new List<Solid> { probe };
-        if (probe != null)
-        {
-            foreach (var wallSolid in source.Solids)
-            {
-                var next = new List<Solid>();
-                foreach (var remainder in remainders)
-                {
-                    var difference = BoundaryGeometrySolids.Boolean(remainder, wallSolid, BooleanOperationsType.Difference);
-                    if (difference != null)
-                        next.Add(difference);
-                }
-                remainders = next;
-            }
-        }
-        var cutIndex = 0;
-        foreach (var remainder in remainders)
-        {
-            foreach (var polygon in BoundaryGeometrySolids.BasePolygons(remainder, frame))
-            {
-                result.Openings.Add(new BoundaryOpeningSnapshot
-                {
-                    OpeningId = "cut:" + fragmentIndex + ":" + cutIndex++,
-                    SourceElementId = wall.UniqueId,
-                    LinkInstanceId = source.Link?.UniqueId,
-                    Cut = polygon,
-                });
-            }
-        }
-
+        var surface = BoundaryGeometrySolids.ToPolygon(face, frame);
+        var parallel = source.Faces.OfType<PlanarFace>()
+            .Where(candidate => candidate.FaceNormal.DotProduct(frame.Normal) < -0.999)
+            .Select(candidate => new { Face = candidate, Depth = Math.Abs((candidate.Origin - frame.Origin).DotProduct(frame.Normal)) })
+            .Where(candidate => candidate.Depth <= BoundarySurfaceFrame.ToFeet(0.02)).OrderBy(candidate => candidate.Depth).ToList();
+        var wallFaces = parallel.Count == 0 ? new List<PlanarPolygon>() : parallel
+            .Where(candidate => Math.Abs(candidate.Depth - parallel[0].Depth) <= BoundarySurfaceFrame.ToFeet(0.001))
+            .Select(candidate => BoundaryGeometrySolids.ToPolygon(candidate.Face, frame)).ToList();
+        var holes = wallFaces.SelectMany(polygon => polygon.Loops.Where(loop => loop.IsHole))
+            .Select(loop => new PlanarPolygon { Loops = new List<PlanarLoop> { new PlanarLoop { Points = loop.Points } } }).ToList();
+        var gaps = wallFaces.Count > 0 ? PlanarPolygonSetGeometry.Difference(surface, wallFaces) : new List<PlanarPolygon>();
+        var cutSources = new List<PlanarPolygon>(holes);
         IList<ElementId> insertIds;
         try { insertIds = wall.FindInserts(true, false, false, false); }
-        catch { insertIds = new List<ElementId>(); }
+        catch { result.Unresolved = true; return result; }
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var hasBooleanCuts = result.Openings.Count > 0;
         foreach (var insertId in insertIds)
         {
             var insert = source.Document.GetElement(insertId);
-            if (insert == null || !seen.Add(insert.UniqueId))
+            if (insert == null || !seen.Add(insert.UniqueId)) continue;
+            if (insert is Opening opening)
+            {
+                var outline = BoundaryGeometrySolids.ProjectOpening(opening, source.ToHost, frame);
+                if (PlanarPolygonGeometry.Area(outline) > AreaEpsilon) cutSources.Add(outline);
+                else result.Unresolved = true;
                 continue;
+            }
             var category = BoundarySourceIndex.CategoryInt(insert.Category);
-            var isWindow = category == (int)BuiltInCategory.OST_Windows;
-            var isDoor = category == (int)BuiltInCategory.OST_Doors;
-            if (!isWindow && !isDoor)
-            {
-                if (insert is Opening)
-                    result.Unresolved |= !hasBooleanCuts;
-                continue;
-            }
+            if (category != (int)BuiltInCategory.OST_Windows && category != (int)BuiltInCategory.OST_Doors) continue;
             var insertSource = _sources.FindByElement(source.Document, source.Link, insertId);
-            if (insertSource == null)
-            {
-                result.Unresolved = true;
-                continue;
-            }
+            if (insertSource == null) { result.Unresolved = true; continue; }
             var filling = BoundaryGeometrySolids.ProjectSolid(insertSource, frame);
-            if (PlanarPolygonGeometry.Area(filling) <= AreaEpsilon)
-            {
-                result.Unresolved = true;
-                continue;
-            }
-            result.Openings.Add(new BoundaryOpeningSnapshot
-            {
-                OpeningId = "fill:" + insert.UniqueId,
-                SourceElementId = insert.UniqueId,
-                LinkInstanceId = source.Link?.UniqueId,
-                Cut = !hasBooleanCuts ? filling : null,
-                Filling = filling,
-            });
+            var fillingArea = PlanarPolygonGeometry.IntersectionArea(surface, filling);
+            if (fillingArea <= AreaEpsilon) continue;
+            // A window or door envelope only identifies a candidate. The actual void comes from the host's face.
+            var verified = PlanarPolygonSetGeometry.Intersection(filling, gaps);
+            cutSources.AddRange(verified);
+            if (verified.Sum(PlanarPolygonGeometry.Area) <= AreaEpsilon) result.Unresolved = true;
+            result.Openings.Add(new BoundaryOpeningSnapshot { OpeningId = "fill:" + insert.UniqueId,
+                SourceElementId = insert.UniqueId, LinkInstanceId = source.Link?.UniqueId, Filling = filling });
         }
+        var cutIndex = 0;
+        foreach (var cut in cutSources)
+            if (PlanarPolygonGeometry.IntersectionArea(surface, cut) > AreaEpsilon)
+                result.Openings.Add(new BoundaryOpeningSnapshot { OpeningId = "cut:" + fragmentIndex + ":" + cutIndex++,
+                    SourceElementId = wall.UniqueId, LinkInstanceId = source.Link?.UniqueId, Cut = cut });
+        var gapArea = gaps.Sum(PlanarPolygonGeometry.Area);
+        var accounted = PlanarPolygonSetGeometry.CommonArea(gaps, cutSources);
+        if (gapArea - accounted > Math.Max(0.01, PlanarPolygonGeometry.Area(surface) * 0.001)) result.Unresolved = true;
         return result;
     }
-
     private BoundaryAreaSnapshot Emit(SpaceGeometry zone, BoundarySourceGeometry source, PlanarPolygon surface,
         Face originalFace, BoundaryFaceKind kind, BoundaryEnvironment environment, SpaceGeometry adjacent, XYZ normal,
         List<BoundaryOpeningSnapshot> openings, string evidence, BoundaryDiagnosticCode diagnostic, string message,
@@ -805,6 +812,9 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
         var box = face.GetBoundingBox();
         return face.ComputeNormal((box.Min + box.Max) / 2.0).Normalize();
     }
+
+    private static BoundaryFaceKind InferFaceKind(XYZ normal)
+        => normal.Z > 0.707 ? BoundaryFaceKind.Top : normal.Z < -0.707 ? BoundaryFaceKind.Bottom : BoundaryFaceKind.Side;
 
     private static BoundaryFaceKind FaceKind(SubfaceType type)
     {

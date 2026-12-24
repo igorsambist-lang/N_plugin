@@ -440,6 +440,31 @@ internal static class BoundaryGeometrySolids
         }
     }
 
+    public static PlanarFace FragmentFace(PlanarPolygon polygon, BoundarySurfaceFrame frame, double minimumCurveLength)
+    {
+        try
+        {
+            var loops = new List<CurveLoop>();
+            foreach (var loop in polygon.Loops)
+            {
+                var points = new List<XYZ>();
+                foreach (var point in loop.Points.Select(frame.Restore))
+                    if (points.Count == 0 || points[points.Count - 1].DistanceTo(point) > minimumCurveLength) points.Add(point);
+                if (points.Count > 1 && points[0].DistanceTo(points[points.Count - 1]) <= minimumCurveLength) points.RemoveAt(points.Count - 1);
+                if (points.Count < 3) return null;
+                var curves = new CurveLoop();
+                for (var i = 0; i < points.Count; i++) curves.Append(Line.CreateBound(points[i], points[(i + 1) % points.Count]));
+                loops.Add(curves);
+            }
+            var extrusion = GeometryCreationUtilities.CreateExtrusionGeometry(loops, -frame.Normal, ToProbeDepth());
+            return extrusion.Faces.Cast<Face>().OfType<PlanarFace>()
+                .FirstOrDefault(candidate => candidate.FaceNormal.DotProduct(frame.Normal) > 0.999
+                    && Math.Abs((candidate.Origin - frame.Origin).DotProduct(frame.Normal)) < 0.0001);
+        }
+        catch { return null; }
+    }
+
+    private static double ToProbeDepth() => BoundarySurfaceFrame.ToFeet(0.02);
     public static Solid Boolean(Solid first, Solid second, BooleanOperationsType operation)
     {
         if (first == null || second == null)
@@ -515,6 +540,26 @@ internal static class BoundaryGeometrySolids
         return polygon;
     }
 
+    public static PlanarPolygon ProjectOpening(Opening opening, Transform transform, BoundarySurfaceFrame frame)
+    {
+        try
+        {
+            if (opening.IsRectBoundary)
+            {
+                var points = opening.BoundaryRect.Select(point => frame.Project(transform.OfPoint(point))).ToList();
+                if (points.Count != 2) return new PlanarPolygon();
+                var minX = points.Min(point => point.X); var maxX = points.Max(point => point.X);
+                var minY = points.Min(point => point.Y); var maxY = points.Max(point => point.Y);
+                return new PlanarPolygon { Loops = new List<PlanarLoop> { new PlanarLoop { Points = new List<PlanarPoint>
+                    { new PlanarPoint(minX,minY), new PlanarPoint(maxX,minY), new PlanarPoint(maxX,maxY), new PlanarPoint(minX,maxY) } } } };
+            }
+            var projected = new List<PlanarPoint>();
+            foreach (Curve curve in opening.BoundaryCurves)
+                foreach (var point in curve.Tessellate()) projected.Add(frame.Project(transform.OfPoint(point)));
+            return new PlanarPolygon { Loops = new List<PlanarLoop> { new PlanarLoop { Points = projected } } };
+        }
+        catch { return new PlanarPolygon(); }
+    }
     public static PlanarPolygon ProjectSolid(BoundarySourceGeometry source, BoundarySurfaceFrame frame)
     {
         var points = new List<PlanarPoint>();

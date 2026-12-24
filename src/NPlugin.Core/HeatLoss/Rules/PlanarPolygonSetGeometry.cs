@@ -53,6 +53,63 @@ public static class PlanarPolygonSetGeometry
         return result;
     }
 
+    /// <summary>Разбиение разности на неперекрывающиеся линейные фрагменты.</summary>
+    public static List<PlanarPolygon> Difference(PlanarPolygon face, IList<PlanarPolygon> removed)
+        => Partition(face, removed, true);
+
+    public static List<PlanarPolygon> Intersection(PlanarPolygon face, IList<PlanarPolygon> mask)
+        => Partition(face, mask, false);
+
+    private static List<PlanarPolygon> Partition(PlanarPolygon face, IList<PlanarPolygon> mask, bool subtract)
+    {
+        var result = new List<PlanarPolygon>();
+        var subject = new Geometry(new[] { face });
+        var clips = new Geometry(mask);
+        if (subject.Polygons.Count == 0) return result;
+        if (clips.Polygons.Count == 0) return subtract ? new List<PlanarPolygon> { face } : result;
+        var edges = subject.Edges.Concat(clips.Edges).ToList();
+        var xs = new List<double>();
+        foreach (var edge in edges) { AddUnique(xs, edge.X0); AddUnique(xs, edge.X1); }
+        AddEdgeIntersections(xs, edges);
+        xs.Sort();
+        for (var i = 0; i + 1 < xs.Count; i++)
+        {
+            var x0 = xs[i];
+            var x1 = xs[i + 1];
+            if (x1 - x0 <= Epsilon) continue;
+            var mid = (x0 + x1) / 2.0;
+            var cuts = clips.UnionBands(mid);
+            foreach (var band in subject.UnionBands(mid))
+            {
+                var low = band.Low;
+                foreach (var cut in cuts)
+                {
+                    if (cut.High.YAt(mid) <= band.Low.YAt(mid) + Epsilon) continue;
+                    if (cut.Low.YAt(mid) >= band.High.YAt(mid) - Epsilon) break;
+                    var overlapLow = cut.Low.YAt(mid) > band.Low.YAt(mid) ? cut.Low : band.Low;
+                    var overlapHigh = cut.High.YAt(mid) < band.High.YAt(mid) ? cut.High : band.High;
+                    if (subtract)
+                    {
+                        if (overlapLow.YAt(mid) > low.YAt(mid) + Epsilon) AddBand(result, low, overlapLow, x0, x1);
+                        low = overlapHigh;
+                    }
+                    else AddBand(result, overlapLow, overlapHigh, x0, x1);
+                }
+                if (subtract && band.High.YAt(mid) > low.YAt(mid) + Epsilon) AddBand(result, low, band.High, x0, x1);
+            }
+        }
+        return result;
+    }
+
+    private static void AddBand(List<PlanarPolygon> result, Edge low, Edge high, double x0, double x1)
+    {
+        var polygon = new PlanarPolygon { Loops = new List<PlanarLoop> { new PlanarLoop { Points = new List<PlanarPoint>
+        {
+            new PlanarPoint(x0, low.YAt(x0)), new PlanarPoint(x1, low.YAt(x1)),
+            new PlanarPoint(x1, high.YAt(x1)), new PlanarPoint(x0, high.YAt(x0)),
+        } } } };
+        if (PlanarPolygonGeometry.Area(polygon) > Epsilon) result.Add(polygon);
+    }
     private static double CommonSlabArea(List<List<Band>> sets, int index, List<Band> selected, double x0, double x1)
     {
         if (index == sets.Count)
