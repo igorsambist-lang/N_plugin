@@ -174,24 +174,32 @@ public class SpaceService
         }
 
         var initialPlan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
-        if (includeCreate && initialPlan.Diagnostics.Any(d => d.Code == SpacePreparationDiagnosticCode.MissingHostLevel))
+        if (includeCreate)
         {
             var missing = new HashSet<string>(initialPlan.Diagnostics.Where(d => d.Code == SpacePreparationDiagnosticCode.MissingHostLevel).Select(d => d.RoomKey));
             var hostLevels = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>()
                 .Select(SpacePreparationAdapter.LevelOption).ToList();
-            var rows = initialPlan.Rooms.Where(room => missing.Contains(room.Key) && !string.IsNullOrEmpty(room.LevelId))
-                .GroupBy(room => room.LevelId).Select(group =>
-                {
-                    var room = group.First();
-                    return new SpatialLevelMappingRow(SpacePreparationAdapter.LevelMappingKey(hostDoc, room.DocumentKey,
-                        room.LinkInstanceId, room.LevelId), room.LevelName, room.LevelElevation, group.Count(), hostLevels);
-                }).ToList();
+            _profile.LevelMappings = _profile.LevelMappings ?? new Dictionary<string, SpatialLevelMapping>();
+            var rows = new List<SpatialLevelMappingRow>();
+            foreach (var group in initialPlan.Rooms.Where(room => !string.IsNullOrEmpty(room.LevelId)).GroupBy(room => room.LevelId))
+            {
+                var room = group.First();
+                var key = SpacePreparationAdapter.LevelMappingKey(hostDoc, room.DocumentKey, room.LinkInstanceId, room.LevelId);
+                _profile.LevelMappings.TryGetValue(key, out var existing);
+                if (existing == null && !group.Any(item => missing.Contains(item.Key))) continue;
+                var confirmed = existing == null ? null : SpatialLevelMatcher.Resolve(room.LevelName, room.LevelElevation, hostLevels, existing);
+                rows.Add(new SpatialLevelMappingRow(key, room.LevelName, room.LevelElevation, group.Count(), hostLevels, confirmed?.Id));
+            }
             if (rows.Count > 0 && new SpatialLevelMappingWindow(rows).ShowDialog() == true)
             {
-                _profile.LevelMappings = _profile.LevelMappings ?? new Dictionary<string, SpatialLevelMapping>();
-                foreach (var row in rows.Where(row => !string.IsNullOrEmpty(row.SelectedLevel?.Id)))
-                    _profile.LevelMappings[row.Key] = new SpatialLevelMapping { HostLevelId = row.SelectedLevel.Id,
-                        SourceElevationM = row.SourceElevationM, HostElevationM = row.SelectedLevel.ElevationM };
+                foreach (var row in rows)
+                {
+                    if (string.IsNullOrEmpty(row.SelectedLevel?.Id))
+                        _profile.LevelMappings.Remove(row.Key);
+                    else
+                        _profile.LevelMappings[row.Key] = new SpatialLevelMapping { HostLevelId = row.SelectedLevel.Id,
+                            SourceElevationM = row.SourceElevationM, HostElevationM = row.SelectedLevel.ElevationM };
+                }
                 initialPlan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
             }
         }

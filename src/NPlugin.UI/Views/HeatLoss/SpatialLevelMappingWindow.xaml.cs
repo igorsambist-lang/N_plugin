@@ -9,15 +9,15 @@ namespace NPlugin.UI.Views.HeatLoss;
 
 public sealed class SpatialLevelMappingRow : ViewModelBase
 {
-    public SpatialLevelMappingRow(string key, string name, double elevation, int count, IEnumerable<SpatialLevelOption> levels)
+    public SpatialLevelMappingRow(string key, string name, double elevation, int count, IEnumerable<SpatialLevelOption> levels, string selectedLevelId = null)
     {
         Key = key;
         SourceName = name;
         SourceElevationM = elevation;
         RoomCount = count;
-        Options = new[] { new SpatialLevelOption { Name = "Выберите уровень" } }
+        Options = new[] { new SpatialLevelOption { Name = "Автоматически / без сопоставления" } }
             .Concat(levels.OrderBy(level => Math.Abs(level.ElevationM - elevation)).ThenBy(level => level.Name)).ToList();
-        _selectedLevel = Options[0];
+        _selectedLevel = Options.FirstOrDefault(level => level.Id == selectedLevelId) ?? Options[0];
     }
 
     public string Key { get; }
