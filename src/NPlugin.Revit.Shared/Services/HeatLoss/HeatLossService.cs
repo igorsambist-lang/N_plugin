@@ -41,6 +41,8 @@ public class HeatLossService
         vm.Results.ShowElementRequested += id => _runner.Run(ui => results.ShowElement(ui, id));
         vm.Results.RefreshProblemsRequested += () => _runner.Run(ui => results.RefreshProblems(ui, vm.Results));
         vm.Results.ExportRequested += () => _runner.Run(ui => results.ExportExcel(ui, vm.Results));
+        vm.Results.PreviewWriteRequested += () => _runner.Run(ui => results.PreviewWrite(ui, vm.Results));
+        vm.Results.WriteRequested += () => _runner.Run(ui => results.WriteHeatingLoads(ui, vm.Results));
         vm.Results.SaveAndCloseRequested += () => results.SaveCurrent(vm.Results);
 
         results.LoadPersisted(vm.Results);

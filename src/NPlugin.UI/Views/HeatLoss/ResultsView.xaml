@@ -6,6 +6,7 @@
     <infra:NPluginUserControl.Resources>
         <infra:EnumToBoolConverter x:Key="EnumToBool" />
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <infra:BoolInvertConverter x:Key="BoolInvert" />
         <vm:SeverityToBrushConverter x:Key="SeverityBrush" />
     </infra:NPluginUserControl.Resources>
 
@@ -15,13 +16,14 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="180" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Настройки грунта и расчёта -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8" IsEnabled="{Binding Busy, Converter={StaticResource BoolInvert}}">
             <TextBlock Text="{infra:Tr Results_GroundEdition}" Margin="0,0,8,0" VerticalAlignment="Center" />
             <RadioButton GroupName="GroundEdition" Content="{infra:Tr Results_GroundNew}"
                          IsChecked="{Binding GroundEdition, Converter={StaticResource EnumToBool}, ConverterParameter=New}" Margin="0,0,12,0" />
@@ -34,7 +36,7 @@
         </StackPanel>
 
         <!-- Область анализа (ТЗ п. 3.10.1–3.10.2) -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8" IsEnabled="{Binding Busy, Converter={StaticResource BoolInvert}}">
             <RadioButton GroupName="ScopeKind" Content="{infra:Tr Results_WholeModel}"
                          IsChecked="{Binding ScopeKind, Converter={StaticResource EnumToBool}, ConverterParameter=WholeModel}" Margin="0,0,12,0" />
             <RadioButton GroupName="ScopeKind" Content="{infra:Tr Common_Level}"
@@ -62,6 +64,8 @@
                     <Button Content="{infra:Tr Common_Calculate}" Command="{Binding CalculateCommand}" Style="{StaticResource NPluginPrimaryButton}" Padding="18,5" Margin="0,0,8,0" />
                     <Button Content="{infra:Tr Common_Cancel}" Command="{Binding CancelCommand}" IsCancel="True" Margin="0,0,8,0" />
                     <Button Content="{infra:Tr Common_ExportExcel}" Command="{Binding ExportCommand}" Margin="0,0,8,0" />
+                    <Button Content="{infra:Tr Heat_PreviewWrite}" Command="{Binding PreviewWriteCommand}" Margin="0,0,8,0" />
+                    <Button Content="{infra:Tr Heat_WriteLoads}" Command="{Binding WriteCommand}" Margin="0,0,8,0" />
                     <Button Content="{infra:Tr Common_SaveClose}" Command="{Binding SaveAndCloseCommand}" Margin="0,0,12,0" />
                     <TextBlock Text="{Binding StatusNote}" VerticalAlignment="Center" Style="{StaticResource NPluginMutedText}" />
                 </StackPanel>
@@ -117,8 +121,39 @@
             </Border>
         </StackPanel>
 
+        <Grid Grid.Row="4" Margin="0,0,0,8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                <TextBlock Text="{infra:Tr Heat_ZoneLoads}" FontWeight="SemiBold" Margin="0,0,12,0" />
+                <TextBlock Text="{Binding ReportStatus}" Margin="0,0,12,0" />
+                <TextBlock Text="{infra:Tr Common_Revision}" Style="{StaticResource NPluginMutedText}" Margin="0,0,4,0" />
+                <TextBlock Text="{Binding ReportRevision}" Style="{StaticResource NPluginMutedText}" FontFamily="Consolas" FontSize="10" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+            </StackPanel>
+            <DataGrid Grid.Row="1" ItemsSource="{Binding ZoneRows}" AutoGenerateColumns="False" CanUserAddRows="False"
+                      IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" EnableRowVirtualization="True">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="SpaceId" Binding="{Binding ZoneId}" MinWidth="120" />
+                    <DataGridTextColumn Header="{infra:Tr Common_Level}" Binding="{Binding LevelName}" MinWidth="80" />
+                    <DataGridTextColumn Header="{infra:Tr Common_Room}" Binding="{Binding Number}" MinWidth="70" />
+                    <DataGridTextColumn Header="{infra:Tr Results_RoomName}" Binding="{Binding Name}" MinWidth="120" />
+                    <DataGridTextColumn Header="Qtrans, Вт" Binding="{Binding TransmissionW, StringFormat=0.###}" MinWidth="85" />
+                    <DataGridTextColumn Header="Qvent, Вт" Binding="{Binding VentilationW, StringFormat=0.###}" MinWidth="85" />
+                    <DataGridTextColumn Header="Qinf, Вт" Binding="{Binding InfiltrationW, StringFormat=0.###}" MinWidth="80" />
+                    <DataGridTextColumn Header="Qmaterials, Вт" Binding="{Binding MaterialsW, StringFormat=0.###}" MinWidth="100" />
+                    <DataGridTextColumn Header="Qgains, Вт" Binding="{Binding GainsW, StringFormat=0.###}" MinWidth="85" />
+                    <DataGridTextColumn Header="{infra:Tr Heat_LocalHeatingW}" Binding="{Binding LocalHeatingW, StringFormat=0.###}" MinWidth="100" />
+                    <DataGridTextColumn Header="{infra:Tr Heat_VentilationSystemW}" Binding="{Binding VentilationSystemW, StringFormat=0.###}" MinWidth="110" />
+                    <DataGridTextColumn Header="{infra:Tr Heat_TotalDesignLoadW}" Binding="{Binding TotalDesignLoadW, StringFormat=0.###}" MinWidth="100" />
+                    <DataGridTextColumn Header="{infra:Tr Common_Status}" Binding="{Binding Status}" MinWidth="100" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+
         <!-- Таблица результатов (ТЗ п. 3.10.4) -->
-        <DataGrid Grid.Row="4" ItemsSource="{Binding RowsView}"
+        <DataGrid Grid.Row="5" ItemsSource="{Binding RowsView}"
                   AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="True"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                   VirtualizingPanel.IsVirtualizingWhenGrouping="True"
@@ -153,14 +188,14 @@
         </DataGrid>
 
         <!-- Неутверждённые типы (логика B, ТЗ п. 3.5.6) -->
-        <StackPanel Grid.Row="5" Margin="0,8,0,0"
+        <StackPanel Grid.Row="6" Margin="0,8,0,0"
                     Visibility="{Binding ShowUnapproved, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="{infra:Tr Results_Unapproved}" FontWeight="SemiBold" Foreground="#FFC47D00" />
             <ItemsControl ItemsSource="{Binding UnapprovedItems}" Margin="8,2,0,0" />
         </StackPanel>
 
         <!-- Проблемные элементы (ТЗ п. 3.10.8) -->
-        <Grid Grid.Row="6" Margin="0,8,0,0" Height="150"
+        <Grid Grid.Row="7" Margin="0,8,0,0" Height="150"
               Visibility="{Binding ShowProblemsPanel, Converter={StaticResource BoolToVis}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using NPlugin.Core.HeatLoss.Domain;
+using NPlugin.Core.HeatLoss.Reporting;
 using NPlugin.Core.HeatLoss.Rules;
 using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.UI.Infrastructure;
@@ -571,6 +572,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         {
             _profile.GroundEdition = value;
             OnPropertyChanged();
+            MarkCurrentResultStale();
         }
     }
 
@@ -591,6 +593,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
             }
 
             OnPropertyChanged();
+            MarkCurrentResultStale();
         }
     }
 
@@ -603,12 +606,16 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         set
         {
             if (SetProperty(ref _scopeKind, value))
+            {
+                MarkCurrentResultStale();
                 UpdateScopePreview();
+            }
         }
     }
 
     public ObservableCollection<ScopeLevelOption> Levels { get; } = new ObservableCollection<ScopeLevelOption>();
     public ObservableCollection<ScopeSpaceOption> Spaces { get; } = new ObservableCollection<ScopeSpaceOption>();
+    private bool _updatingScopeOptions;
 
     private ScopeLevelOption _selectedLevel;
     public ScopeLevelOption SelectedLevel
@@ -617,7 +624,11 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         set
         {
             if (SetProperty(ref _selectedLevel, value))
+            {
+                if (!_updatingScopeOptions)
+                    MarkCurrentResultStale();
                 UpdateScopePreview();
+            }
         }
     }
 
@@ -628,7 +639,11 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         set
         {
             if (SetProperty(ref _selectedSpace, value))
+            {
+                if (!_updatingScopeOptions)
+                    MarkCurrentResultStale();
                 UpdateScopePreview();
+            }
         }
     }
 
@@ -663,6 +678,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     }
 
     private int _globalProgress;
+    private int _exportStagesDone;
     public int GlobalProgress
     {
         get => _globalProgress;
@@ -695,7 +711,29 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     // ---- Результаты (ТЗ п. 3.10.4–3.10.5) ----
 
     public ObservableCollection<ConstructionRow> Rows { get; } = new ObservableCollection<ConstructionRow>();
+    public ObservableCollection<HeatLossZoneReport> ZoneRows { get; } = new ObservableCollection<HeatLossZoneReport>();
     public System.ComponentModel.ICollectionView RowsView { get; }
+
+    private HeatLossReportSnapshot _currentReport;
+    public HeatLossReportSnapshot CurrentReport
+    {
+        get => _currentReport;
+        private set
+        {
+            if (SetProperty(ref _currentReport, value))
+            {
+                OnPropertyChanged(nameof(HasReport));
+                OnPropertyChanged(nameof(CanWrite));
+                OnPropertyChanged(nameof(ReportRevision));
+                OnPropertyChanged(nameof(ReportStatus));
+            }
+        }
+    }
+
+    public bool HasReport => CurrentReport != null;
+    public bool CanWrite => CurrentReport?.Status == HeatLossReportStatus.Verified && !Busy;
+    public string ReportRevision => CurrentReport?.InputRevision ?? "—";
+    public string ReportStatus => CurrentReport == null ? "" : CurrentReport.Status == HeatLossReportStatus.Verified ? Loc.Get("Heat_ReportVerified") : Loc.Get("Heat_ReportPreliminary");
 
     private string _filterLevel = "";
     public string FilterLevel { get => _filterLevel; set { _filterLevel = value; ApplyFilter(); } }
@@ -791,7 +829,10 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         set
         {
             if (SetProperty(ref _busy, value))
+            {
+                OnPropertyChanged(nameof(CanWrite));
                 Owner?.RefreshState();
+            }
         }
     }
 
@@ -804,6 +845,8 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     public RelayCommand SectorSettingsCommand { get; }
     public RelayCommand JournalSettingsCommand { get; }
     public RelayCommand ExportCommand { get; }
+    public RelayCommand PreviewWriteCommand { get; }
+    public RelayCommand WriteCommand { get; }
     public RelayCommand SaveAndCloseCommand { get; }
 
     public event Action ScopeOptionsRequested;
@@ -812,6 +855,8 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     public event Action<string> ShowElementRequested;
     public event Action RefreshProblemsRequested;
     public event Action ExportRequested;
+    public event Action PreviewWriteRequested;
+    public event Action WriteRequested;
     public event Action SaveAndCloseRequested;
 
     private AnalysisSnapshot _snapshot;
@@ -848,15 +893,18 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
             _ => Problems.Any(p => !p.Resolved));
         ToggleProblemsCommand = new RelayCommand(_ => ShowProblemsPanel = !ShowProblemsPanel);
         ToggleFiltersCommand = new RelayCommand(_ => ShowFilters = !ShowFilters);
-        ExportCommand = new RelayCommand(_ => ExportRequested?.Invoke(), _ => Rows.Count > 0 && !Busy);
+        ExportCommand = new RelayCommand(_ => ExportRequested?.Invoke(), _ => HasReport && !Busy);
+        PreviewWriteCommand = new RelayCommand(_ => PreviewWriteRequested?.Invoke(), _ => HasReport && !Busy);
+        WriteCommand = new RelayCommand(_ => WriteRequested?.Invoke(), _ => CanWrite);
         SaveAndCloseCommand = new RelayCommand(_ =>
         {
             SaveAndCloseRequested?.Invoke();
             Owner?.CloseWindow?.Invoke();
-        });
+        }, _ => !Busy);
         SectorSettingsCommand = new RelayCommand(_ =>
         {
             new SectorSettingsWindow(new SectorSettingsViewModel(_profile)).ShowDialog();
+            MarkCurrentResultStale();
         });
         JournalSettingsCommand = new RelayCommand(_ =>
         {
@@ -872,22 +920,32 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     public void SetBusy(bool busy)
     {
         Busy = busy;
+        if (Owner != null)
+            Owner.Busy = busy;
     }
 
     /// <summary>Сервис передаёт уровни и пространства для выбора области.</summary>
     public void SetScopeOptions(IEnumerable<ScopeLevelOption> levels, IEnumerable<ScopeSpaceOption> spaces)
     {
-        var keepLevel = SelectedLevel?.Name;
-        var keepSpace = SelectedSpace?.Id;
-        Levels.Clear();
-        foreach (var level in levels)
-            Levels.Add(level);
-        Spaces.Clear();
-        foreach (var space in spaces)
-            Spaces.Add(space);
-        SelectedLevel = Levels.FirstOrDefault(l => l.Name == keepLevel) ?? Levels.FirstOrDefault();
-        SelectedSpace = Spaces.FirstOrDefault(s => s.Id == keepSpace) ?? Spaces.FirstOrDefault();
-        UpdateScopePreview();
+        _updatingScopeOptions = true;
+        try
+        {
+            var keepLevel = SelectedLevel?.Name;
+            var keepSpace = SelectedSpace?.Id;
+            Levels.Clear();
+            foreach (var level in levels)
+                Levels.Add(level);
+            Spaces.Clear();
+            foreach (var space in spaces)
+                Spaces.Add(space);
+            SelectedLevel = Levels.FirstOrDefault(l => l.Name == keepLevel) ?? Levels.FirstOrDefault();
+            SelectedSpace = Spaces.FirstOrDefault(s => s.Id == keepSpace) ?? Spaces.FirstOrDefault();
+            UpdateScopePreview();
+        }
+        finally
+        {
+            _updatingScopeOptions = false;
+        }
     }
 
     private void UpdateScopePreview()
@@ -928,9 +986,73 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
                     + Loc.Get("Common_AvgSuffix") + avgMinutes.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + Loc.Get("Unit_MinPerRoom");
     }
 
-    public void ApplySnapshot(AnalysisSnapshot snapshot)
+    public void StartExportProgress(int stages)
+    {
+        CancelRequested = false;
+        ShowProgress = true;
+        GlobalProgress = 0;
+        _exportStagesDone = 0;
+        GlobalText = Loc.Get("Common_ZeroOf") + stages + " — " + Loc.Get("Heat_ExportRunning");
+        LocalProgress = 0;
+        LocalText = "—";
+        StatusNote = Loc.Get("Heat_ExportRunning");
+    }
+
+    public void ReportExportProgress(string stage)
+    {
+        var completed = Math.Min(7, ++_exportStagesDone);
+        GlobalProgress = completed * 100 / 7;
+        GlobalText = completed + Loc.Get("Common_Of") + "7 — " + stage;
+        LocalProgress = GlobalProgress;
+        LocalText = stage;
+    }
+
+    public void ApplyExportCompleted()
+    {
+        ShowProgress = false;
+        StatusNote = Loc.Get("Heat_ExportFinished");
+    }
+
+    public void ApplyExportCancelled()
+    {
+        ShowProgress = false;
+        StatusNote = Loc.Get("Heat_ExportCancelled");
+    }
+
+    public void MarkCurrentResultStale()
+    {
+        if (CurrentReport == null || CurrentReport.Status == HeatLossReportStatus.Stale)
+            return;
+        CurrentReport.Status = HeatLossReportStatus.Stale;
+        CurrentReport.PreliminaryReason = Loc.Get("Heat_ResultInvalidated");
+        OnPropertyChanged(nameof(ReportStatus));
+        OnPropertyChanged(nameof(CanWrite));
+        SummarySeverity = 1;
+        StatusNote = Loc.Get("Heat_ResultInvalidated");
+        Owner?.RefreshState();
+    }
+
+    public void InvalidateResults()
+    {
+        _snapshot = null;
+        CurrentReport = null;
+        Rows.Clear();
+        ZoneRows.Clear();
+        Problems.Clear();
+        UnapprovedItems.Clear();
+        OnPropertyChanged(nameof(ShowUnapproved));
+        SummarySeverity = 1;
+        SummaryText = Loc.Get("Heat_ResultInvalidated");
+        Owner?.RefreshState();
+    }
+
+    public void ApplySnapshot(AnalysisSnapshot snapshot, HeatLossReportSnapshot report = null)
     {
         _snapshot = snapshot;
+        CurrentReport = report;
+        ZoneRows.Clear();
+        foreach (var zone in report?.Zones ?? Enumerable.Empty<HeatLossZoneReport>())
+            ZoneRows.Add(zone);
         Rows.Clear();
         var index = 1;
         foreach (var row in snapshot.Rows)
@@ -958,7 +1080,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         SummarySeverity = snapshot.Summary.Severity;
         SummaryText = Loc.Get("Common_SpacesPrefix") + snapshot.Summary.SpacesDone + "/" + snapshot.Summary.SpacesTotal
                       + Loc.Get("Heat_ConstructionsCountSuffix") + snapshot.Summary.ConstructionsDone + Loc.Get("Heat_ProblemsSuffix") + snapshot.Summary.ProblemsCount;
-        StatusNote = snapshot.Summary.Cancelled ? Loc.Get("Heat_CalcCancelled") : Loc.Get("Heat_CalcFinished");
+        StatusNote = snapshot.Summary.Cancelled ? Loc.Get("Heat_CalcCancelled") : report != null && report.Status != HeatLossReportStatus.Verified ? Loc.Get("Heat_CalcPreliminary") : Loc.Get("Heat_CalcFinished");
         UpdateCounter();
         RefreshSummary();
         Owner?.MarkRecalculated();
@@ -974,7 +1096,10 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
 
     public void ApplyCancelled()
     {
+        InvalidateResults();
         ShowProgress = false;
+        SummarySeverity = 1;
+        SummaryText = Loc.Get("Heat_CalcCancelled");
         StatusNote = Loc.Get("Heat_CalcCancelledPartial");
     }
 
@@ -985,9 +1110,12 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
             return;
 
         var unresolved = Problems.Count(p => !p.Resolved);
-        SummarySeverity = _snapshot.Summary.HasErrors ? 2 : unresolved > 0 ? 1 : 0;
+        SummarySeverity = _snapshot.Summary.HasErrors ? 2 : CurrentReport != null && CurrentReport.Status != HeatLossReportStatus.Verified ? 1 : unresolved > 0 ? 1 : 0;
+        var loadSuffix = CurrentReport?.Building.TotalDesignLoadW.HasValue == true
+            ? Loc.Get("Heat_TotalLoadSuffix") + CurrentReport.Building.TotalDesignLoadW.Value.ToString("0.###", Loc.Culture) + Loc.Get("Unit_WattSpaced")
+            : string.Empty;
         SummaryText = Loc.Get("Common_SpacesPrefix") + _snapshot.Summary.SpacesDone + "/" + _snapshot.Summary.SpacesTotal
-                      + Loc.Get("Heat_ConstructionsCountSuffix") + _snapshot.Summary.ConstructionsDone + Loc.Get("Heat_ProblemsSuffix") + unresolved;
+                      + Loc.Get("Heat_ConstructionsCountSuffix") + _snapshot.Summary.ConstructionsDone + Loc.Get("Heat_ProblemsSuffix") + unresolved + loadSuffix;
     }
 
     public void SetJournalNote(string note)
