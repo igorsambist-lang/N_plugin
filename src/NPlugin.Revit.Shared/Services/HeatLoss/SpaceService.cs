@@ -132,6 +132,8 @@ public class SpaceService
                          + Loc.Get("Heat_RoomsWithoutSpaceSuffix") + unpairedRooms
                          + Loc.Get("Heat_ProblemsSuffix") + plan.Diagnostics.Count;
 
+            var linkProblems = CheckBoundaryLinks(hostDoc, ar);
+            if (linkProblems.Count > 0) status += " · " + string.Join("; ", linkProblems.Select(problem => problem.Message));
             vm.ApplySync(new ExplicationSyncResult
             {
                 Rooms = result,
@@ -267,14 +269,35 @@ public class SpaceService
                         var sourceBase = ar.ToHost.OfPoint(new XYZ(0, 0, sourceLevel.ProjectElevation + room.BaseOffset)).Z;
                         var sourceTop = ar.ToHost.OfPoint(new XYZ(0, 0, room.UpperLimit.ProjectElevation + room.LimitOffset)).Z;
                         if (sourceTop <= sourceBase) throw new InvalidOperationException("Некорректная высота помещения АР: " + operation.RoomNumber);
-                        space.UpperLimit = level;
-                        space.LimitOffset = sourceTop - level.ProjectElevation;
-                        space.BaseOffset = sourceBase - level.ProjectElevation;
+                        var upperLevel = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>()
+                            .Where(candidate => candidate.ProjectElevation >= level.ProjectElevation)
+                            .OrderBy(candidate => Math.Abs(candidate.ProjectElevation - sourceTop))
+                            .ThenBy(candidate => candidate.UniqueId, StringComparer.Ordinal).First();
+                        if (space.UpperLimit == null || space.UpperLimit.Id != upperLevel.Id)
+                        {
+                            space.UpperLimit = upperLevel;
+                            hostDoc.Regenerate();
+                        }
+                        var baseOffset = sourceBase - level.ProjectElevation;
+                        var topOffset = sourceTop - upperLevel.ProjectElevation;
+                        try
+                        {
+                            SetSpaceOffset(space, BuiltInParameter.ROOM_LOWER_OFFSET, baseOffset);
+                            SetSpaceOffset(space, BuiltInParameter.ROOM_UPPER_OFFSET, topOffset);
+                        }
+                        catch (Exception ex)
+                        {
+                            throw new InvalidOperationException("Не удалось задать высоту Space " + operation.RoomNumber
+                                + ": нижнее смещение " + baseOffset.ToString("0.###") + " ft, верхнее " + topOffset.ToString("0.###")
+                                + " ft, уровень " + upperLevel.Name, ex);
+                        }
                         space.Number = operation.RoomNumber ?? "";
                         space.Name = operation.RoomName ?? "";
                         hostDoc.Regenerate();
                         var actualPhaseId = space.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
-                        if (!(space.Location is LocationPoint) || space.LevelId != level.Id || actualPhaseId != phase.Id || space.Area <= 0.0)
+                        if (!(space.Location is LocationPoint) || space.LevelId != level.Id || actualPhaseId != phase.Id || space.Area <= 0.0
+                            || space.UpperLimit?.Id != upperLevel.Id || Math.Abs(space.BaseOffset - baseOffset) > 1e-6
+                            || Math.Abs(space.LimitOffset - topOffset) > 1e-6)
                             throw new InvalidOperationException(Loc.Get("SpacePrepare_VerificationFailed") + " " + operation.RoomNumber);
                         var sourceSnapshot = SpacePreparationAdapter.Rooms(ar, hostDoc, new[] { room }).Single();
                         var targetSnapshot = SpacePreparationAdapter.Spaces(hostDoc, new[] { space }).Single();
@@ -312,6 +335,15 @@ public class SpaceService
         return applied;
     }
 
+    private static void SetSpaceOffset(Space space, BuiltInParameter id, double offset)
+    {
+        var parameter = space.get_Parameter(id);
+        if (parameter == null || parameter.IsReadOnly || parameter.StorageType != StorageType.Double || double.IsNaN(offset) || double.IsInfinity(offset))
+            throw new InvalidOperationException("Недоступен параметр высотного ограничения: " + id);
+        if (Math.Abs(parameter.AsDouble() - offset) > 1e-6 && !parameter.Set(offset))
+            throw new InvalidOperationException("Revit отклонил высотное ограничение: " + id);
+    }
+
     /// <summary>Запись отредактированных тепловых параметров выполняется отдельным действием пользователя в таблице.</summary>
     public void WriteBack(UIApplication ui, RoomExplicationRow row, string field)
     {
@@ -345,6 +377,25 @@ public class SpaceService
             }
             tx.Commit();
         }
+    }
+
+    internal static List<ProblemItem> CheckBoundaryLinks(Document hostDoc, ArSource ar)
+    {
+        var problems = new List<ProblemItem>();
+        foreach (var link in ArSource.LinksOf(hostDoc))
+        {
+            var type = hostDoc.GetElement(link.GetTypeId());
+            var roomBounding = type?.get_Parameter(BuiltInParameter.WALL_ATTR_ROOM_BOUNDING);
+            var enabled = roomBounding?.StorageType == StorageType.Integer && roomBounding.AsInteger() == 1;
+            string message = null;
+            if (enabled && link.GetLinkDocument() == null)
+                message = "Не загружена связь с включёнными границами помещений: " + link.Name + ". Загрузите её перед расчётом.";
+            else if (ar?.Link?.Id == link.Id && !enabled)
+                message = "Для выбранной связи АР выключены границы помещений: " + link.Name + ". Проверьте параметр типа связи.";
+            if (message != null)
+                problems.Add(new ProblemItem { Kind = ProblemKind.Unclassified, ElementId = link.UniqueId, Message = message });
+        }
+        return problems;
     }
 
     internal static List<Room> CollectRooms(Document doc) => SpatialCollector.Rooms(doc);

@@ -62,6 +62,7 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
     {
         _hostDoc = hostDoc;
         _result = new ConstructionCollector.CollectionResult();
+        _result.SpaceProblems.AddRange(SpaceService.CheckBoundaryLinks(hostDoc, ar));
         _boundaries.Clear();
         _roomBySpace.Clear();
         _faceIndex = 0;
