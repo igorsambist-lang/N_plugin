@@ -15,10 +15,9 @@ using Loc = NPlugin.Core.Localization.Loc;
 namespace NPlugin.Services;
 
 /// <summary>
-/// Анализ для расчёта (ТЗ п. 3.7–3.9): классификация по перепаду температур с учётом смежных
-/// пространств, ориентация по румбам (истинный/проектный север), пол/стена по грунту
-/// (новая/старая редакция СП 50). Пошаговый: Prepare → AnalyzeRoom (по помещениям, для
-/// прогресса/отмены/инкремента) → Finalize.
+/// Анализ тепловых граней 3D-оболочки: среда и площадь контакта определяются по пространственным
+/// solid/subfaces, температура соседа хранится отдельно, ориентация не влияет на включение границы.
+/// Пошаговый: Prepare → AnalyzeRoom → Finalize.
 /// </summary>
 public class HeatLossAnalyzer
 {
@@ -56,6 +55,8 @@ public class HeatLossAnalyzer
         public (string groundFloorNew, string groundWallNew, Func<int, string> floorZone, Func<int, string> wallZone) GroundCodes;
         public Dictionary<string, List<ConstructionCollector.CollectedSegment>> SegmentsBySpace;
         public Dictionary<string, int> Unapproved;
+        public bool Has3DShell;
+        public List<PhysicalBoundarySnapshot> PhysicalBoundaries = new List<PhysicalBoundarySnapshot>();
 
         /// <summary>Пространства без границ (П5) — из сборщика.</summary>
         public List<ProblemItem> SpaceProblems = new List<ProblemItem>();
@@ -159,7 +160,9 @@ public class HeatLossAnalyzer
         }
 
         // Геометрия — границы пространств хоста (конструкции хоста и связей с включёнными «Границами помещения»).
-        var collected = new ConstructionCollector(_profile, _log).Collect(hostDoc);
+        var collected = new ConstructionCollector(_profile, _log).Collect(hostDoc, ar);
+        ctx.Has3DShell = true;
+        ctx.PhysicalBoundaries = collected.PhysicalBoundaries;
         ctx.SegmentsBySpace = new Dictionary<string, List<ConstructionCollector.CollectedSegment>>();
         ctx.SpaceProblems = collected.SpaceProblems;
         foreach (var cs in collected.Segments)
@@ -194,6 +197,8 @@ public class HeatLossAnalyzer
     public RoomResult AnalyzeRoom(AnalysisContext ctx, Room room)
     {
         var result = new RoomResult();
+        if (ctx.Has3DShell)
+            return AnalyzeRoom3D(ctx, room, result);
         if (!ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
             return result;
 
@@ -433,6 +438,91 @@ public class HeatLossAnalyzer
         }
     }
 
+    private RoomResult AnalyzeRoom3D(AnalysisContext ctx, Room room, RoomResult result)
+    {
+        if (!ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
+            return result;
+        var roomTemp = ctx.Temperatures.TryGetValue(space.UniqueId, out var temperature) ? temperature : null;
+        if (!ctx.SegmentsBySpace.TryGetValue(space.UniqueId, out var segments))
+            return result;
+
+        foreach (var cs in segments)
+        {
+            var environment = cs.Environment;
+            var adjacentTemp = cs.AdjacentTemperatureC;
+            var adjacentZoneId = cs.AdjacentZoneId;
+            ConstructionClass cls;
+            if (environment == BoundaryEnvironment.SameZone)
+                continue;
+            if (environment == BoundaryEnvironment.OutdoorAir || environment == BoundaryEnvironment.Ground)
+            {
+                cls = ConstructionClass.Exterior;
+            }
+            else if (environment == BoundaryEnvironment.AdjacentZone && roomTemp.HasValue && adjacentTemp.HasValue)
+            {
+                cls = TemperatureDeltaClassifier.Classify(roomTemp, adjacentTemp, false, _profile.DeltaThreshold);
+            }
+            else
+            {
+                cls = ConstructionClass.RequiresCheck;
+            }
+            if (cs.DiagnosticCode == BoundaryDiagnosticCode.AmbiguousSource
+                || cs.DiagnosticCode == BoundaryDiagnosticCode.FreeFace
+                || cs.DiagnosticCode == BoundaryDiagnosticCode.UnsupportedSurface
+                || cs.DiagnosticCode == BoundaryDiagnosticCode.IncompleteShell)
+                cls = ConstructionClass.RequiresCheck;
+
+            var kind = KindOf(cs.Segment.TypeCode);
+            result.ClassTally[cls.ToString()] = result.ClassTally.TryGetValue(cls.ToString(), out var tally) ? tally + 1 : 1;
+            if (cs.IsHostedOpening)
+                result.OpeningsIncluded++;
+            if (TraceRooms != null && (TraceRooms.Contains(room.Number ?? "") || TraceRooms.Contains(room.Name ?? "")))
+            {
+                result.SegmentTrace.Add(cs.Segment.TypeCode + " " + cls + " " + environment
+                    + " gross=" + cs.GrossAreaM2.ToString("0.###") + " union=" + cs.OpeningUnionAreaM2.ToString("0.###")
+                    + " net=" + cs.OpaqueNetAreaM2.ToString("0.###") + " filling=" + cs.FillingAreaM2.ToString("0.###")
+                    + " | " + cs.ClassificationEvidence);
+            }
+            if (!CountsFor(cls, roomTemp, adjacentTemp))
+                continue;
+
+            var segment = cs.Segment.Clone();
+            segment.RoomTemperature = roomTemp;
+            segment.AdjacentTemperature = adjacentTemp;
+            segment.AdjacentZoneId = adjacentZoneId;
+            segment.AdjacentRegime = cs.AdjacentRegime;
+            segment.BoundaryEnvironment = environment;
+            segment.SourceElementId = cs.Element?.UniqueId;
+            segment.RoomName = NameNormalizer.StripDuplicateNumber(segment.RoomName, segment.RoomNumber);
+            if (kind == ConstructionKind.Wall && cls != ConstructionClass.Exterior)
+                segment.TypeCode = ctx.InteriorWallCode ?? segment.TypeCode;
+
+            Rumb? rumb = null;
+            if (environment == BoundaryEnvironment.OutdoorAir && HasOrientation(kind))
+            {
+                var normal = cs.OutwardNormal;
+                if (normal == null || normal.GetLength() <= 0.5)
+                {
+                    result.ZeroNormal++;
+                }
+                else
+                {
+                    var azimuth = OrientationMath.Offset(OrientationMath.Azimuth(normal.X, normal.Y), ctx.NorthOffsetDeg);
+                    rumb = _profile.Sectors.GetRumb(azimuth);
+                    result.OrientedCount++;
+                }
+            }
+            segment.Orientation = rumb;
+            segment.ClassName = environment == BoundaryEnvironment.OutdoorAir || environment == BoundaryEnvironment.Ground
+                ? "наружная" : "внутренняя";
+            segment.ConstructionName = environment == BoundaryEnvironment.Ground
+                ? (cs.FaceKind == BoundaryFaceKind.Side ? Loc.Get("Heat_WallOnGround") : Loc.Get("Heat_FloorOnGround"))
+                : NameFor(kind, cls);
+            result.Segments.Add(segment);
+        }
+        return result;
+    }
+
     /// <summary>Сборка снапшота из готовых результатов помещений (агрегация + сводка).</summary>
     public AnalysisSnapshot Finalize(AnalysisContext ctx, AnalysisScope scope, List<RoomResult> roomResults)
     {
@@ -465,6 +555,7 @@ public class HeatLossAnalyzer
             Scope = scope,
             Rows = aggregation.Rows,
             PhysicalRows = ResultsAggregator.PhysicalRows(allSegments),
+            PhysicalBoundaries = ctx.PhysicalBoundaries,
             Problems = allProblems,
             UnapprovedTypes = ctx.Unapproved,
             Summary = new AnalysisSummary
@@ -473,7 +564,8 @@ public class HeatLossAnalyzer
                 SpacesDone = roomResults.Count,
                 ConstructionsDone = aggregation.Rows.Count,
                 ProblemsCount = allProblems.Count(p => !p.Resolved),
-                HasErrors = allProblems.Any(p => p.Kind == ProblemKind.NorthMissing),
+                HasErrors = allProblems.Any(p => p.Kind == ProblemKind.NorthMissing || p.Kind == ProblemKind.Unclassified
+                    || p.Kind == ProblemKind.NoBoundary),
             },
         };
     }

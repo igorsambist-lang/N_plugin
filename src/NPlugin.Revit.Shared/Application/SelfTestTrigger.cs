@@ -491,6 +491,38 @@ public static class SelfTestTrigger
             : string.Join("; ", snapshot.UnapprovedTypes.Select(u => u.Key + " (" + u.Value + ")"))));
     }
 
+    private static void AppendBoundarySnapshot(StringBuilder sb, HeatLossAnalyzer.AnalysisContext ctx)
+    {
+        var fileName = "boundaries-" + DateTime.Now.ToString("yyyyMMdd-HHmmssfff") + ".json";
+        var path = Path.Combine(Dir, fileName);
+        File.WriteAllText(path, PhysicalBoundarySnapshotJson.Serialize(ctx.PhysicalBoundaries), new UTF8Encoding(true));
+        sb.AppendLine("3D-ОБОЛОЧКА: физических участков=" + ctx.PhysicalBoundaries.Count
+                      + "; полных=" + ctx.PhysicalBoundaries.Count(boundary => boundary.IsComplete)
+                      + "; DTO=" + path);
+        sb.AppendLine("ZoneA | ZoneB | Face | Environment | Gross | Union | Net | Filling | Diagnostic | Source | Link | Evidence");
+        foreach (var boundary in ctx.PhysicalBoundaries.Take(1000))
+        {
+            sb.AppendLine(string.Join(" | ", new[]
+            {
+                boundary.ZoneAId,
+                boundary.ZoneBId ?? "-",
+                boundary.FaceKind.ToString(),
+                boundary.Environment.ToString(),
+                boundary.GrossAreaM2.ToString("0.######"),
+                boundary.OpeningUnionAreaM2.ToString("0.######"),
+                boundary.OpaqueNetAreaM2.ToString("0.######"),
+                boundary.FillingAreaM2.ToString("0.######"),
+                boundary.DiagnosticCode.ToString(),
+                boundary.SourceElementId ?? "-",
+                boundary.LinkInstanceId ?? "-",
+                boundary.ClassificationEvidence ?? "",
+            }));
+            var balanceError = boundary.GrossAreaM2 - boundary.OpaqueNetAreaM2 - boundary.OpeningUnionAreaM2;
+            if (Math.Abs(balanceError) > 0.0001)
+                sb.AppendLine("  AREA MISMATCH: " + balanceError.ToString("0.######") + " м²; " + boundary.PhysicalBoundaryId);
+        }
+    }
+
     private static int CountBounded(System.Collections.Generic.List<Space> spaces)
     {
         var count = 0;
@@ -542,6 +574,7 @@ public static class SelfTestTrigger
             return;
         }
 
+        AppendBoundarySnapshot(sb, ctx);
         sb.AppendLine("Пар room↔space: " + ctx.RoomToSpace.Count + "; комнат без пространства: " + (ctx.Rooms.Count - ctx.RoomToSpace.Count));
         sb.AppendLine("Температур заполнено: " + ctx.Temperatures.Values.Count(t => t.HasValue) + " из " + ctx.Temperatures.Count);
         var tempValues = ctx.Temperatures.Values.Where(t => t.HasValue).Select(t => t.Value).ToList();
