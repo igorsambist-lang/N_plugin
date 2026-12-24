@@ -52,13 +52,14 @@ public static class HeatLossWorkbookExporter
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 AddTable(workbook, "Физические границы", report,
-                    new[] { "BoundaryId", "ZoneAId", "ZoneBId", "Источник", "Экземпляр связи", "Тип", "Среда", "Грань", "Gross, м²", "Проёмы, м²", "Net, м²", "Заполнения, м²", "Незаполнено, м²", "Диагностика", "Сообщение", "Основание классификации", "Ревизия геометрии" },
+                    new[] { "BoundaryId", "ZoneAId", "ZoneBId", "Источник", "Экземпляр связи", "Тип", "Среда", "Грань", "Gross, м²", "Проёмы, м²", "Net, м²", "Заполнения, м²", "Незаполнено, м²", "Диагностика", "Сообщение", "Основание классификации", "Ревизия геометрии", "Данные грунта", "Зоны Г.7, м²" },
                     report.PhysicalBoundaries.Select(boundary => new object[]
                     {
                         boundary.PhysicalBoundaryId, boundary.ZoneAId, boundary.ZoneBId, boundary.SourceElementId, boundary.LinkInstanceId,
                         boundary.ConstructionTypeCode, boundary.Environment.ToString(), boundary.FaceKind.ToString(), boundary.GrossAreaM2,
                         boundary.OpeningUnionAreaM2, boundary.OpaqueNetAreaM2, boundary.FillingAreaM2, boundary.UnfilledOpeningAreaM2,
                         boundary.DiagnosticCode.ToString(), boundary.DiagnosticMessage, boundary.ClassificationEvidence, boundary.GeometryRevision,
+                        boundary.GroundGeometry?.Source, boundary.GroundGeometry == null ? null : string.Join("; ", boundary.GroundGeometry.Zones.Select(zone => zone.Zone + "=" + zone.AreaM2.ToString("0.###", CultureInfo.InvariantCulture))),
                     }), cancellationToken);
                 progress?.Report("Физические границы");
             }

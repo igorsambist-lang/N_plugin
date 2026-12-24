@@ -155,6 +155,21 @@ public sealed class ZoneHeatComponentInput : ConfirmedAirInput
     public string NotApplicableReason { get; set; }
 }
 
+/// <summary>Численные расходы Space: фактические, заданные и необходимый наружный расход не смешиваются.</summary>
+public sealed class ModelAirflowSnapshot
+{
+    public double? ActualSupplyM3PerHour { get; set; }
+    public double? ActualExhaustM3PerHour { get; set; }
+    public double? ActualReturnM3PerHour { get; set; }
+    public double? SpecifiedSupplyM3PerHour { get; set; }
+    public double? SpecifiedExhaustM3PerHour { get; set; }
+    public double? SpecifiedReturnM3PerHour { get; set; }
+    public double? RequiredOutdoorM3PerHour { get; set; }
+    public double? Supply => Positive(ActualSupplyM3PerHour) ?? Positive(SpecifiedSupplyM3PerHour);
+    public double? Exhaust => Positive(ActualExhaustM3PerHour) ?? Positive(SpecifiedExhaustM3PerHour);
+    public bool HasModelAirflow => Supply.HasValue || Exhaust.HasValue || Positive(RequiredOutdoorM3PerHour).HasValue;
+    private static double? Positive(double? value) => value.HasValue && value.Value > 0 && !double.IsInfinity(value.Value) ? value : null;
+}
 public sealed class AirZoneInput
 {
     public string ZoneId { get; set; }
@@ -173,6 +188,7 @@ public sealed class AirZoneInput
     public bool IsInfiltrationApplicable { get; set; }
     public string InfiltrationNotApplicableReason { get; set; }
     public InfiltrationBalanceMode InfiltrationBalanceMode { get; set; }
+    public ModelAirflowSnapshot ModelAirflow { get; set; }
     public List<AirFlowInput> Flows { get; set; } = new List<AirFlowInput>();
     public List<InfiltrationPathInput> InfiltrationPaths { get; set; } = new List<InfiltrationPathInput>();
     public List<ZoneHeatComponentInput> HeatComponents { get; set; } = new List<ZoneHeatComponentInput>();

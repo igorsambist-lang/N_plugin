@@ -107,10 +107,10 @@ public static class HeatLossIntegratedInputFactory
         string temperatureParameter,
         string ventilationParameter,
         string infiltrationNotApplicableReason = null,
-        string confirmedClimateSource = null)
+        string confirmedClimateSource = null, double? windSpeedMPerSecond = null)
     {
         var climateSource = confirmedClimateSource ?? "HeatLossProfile.DesignTOut";
-        var climateReason = "Ручной климат действующего профиля. Ветер не используется: самостоятельные пути инфильтрации не заданы.";
+        var climateReason = "Ручной климат действующего профиля.";
         return new AirBalanceInput
         {
             GeometryRevision = geometryRevision,
@@ -121,7 +121,7 @@ public static class HeatLossIntegratedInputFactory
                 Scenario = ClimateScenario.DesignHeating,
                 IsConfirmed = outdoorTemperatureC.HasValue,
                 ManualOutdoorTemperatureC = outdoorTemperatureC,
-                ManualWindSpeedMPerSecond = 0.0,
+                ManualWindSpeedMPerSecond = windSpeedMPerSecond ?? (string.IsNullOrWhiteSpace(infiltrationNotApplicableReason) ? (double?)null : 0.0),
                 OverrideSource = climateSource,
                 OverrideReason = climateReason,
                 IsOverrideConfirmed = outdoorTemperatureC.HasValue,
@@ -148,22 +148,71 @@ public static class HeatLossIntegratedInputFactory
                 IsInfiltrationApplicable = string.IsNullOrWhiteSpace(infiltrationNotApplicableReason),
                 InfiltrationNotApplicableReason = infiltrationNotApplicableReason,
                 InfiltrationBalanceMode = InfiltrationBalanceMode.Independent,
-                Flows = new List<AirFlowInput>
-                {
-                    new AirFlowInput
-                    {
-                        FlowId = "ventilation:" + room.SpaceId,
-                        Kind = AirFlowKind.NaturalOutdoorSupply,
-                        VolumeFlowM3PerHour = room.IsVentilationConfirmed ? room.Ventilation : (double?)null,
-                        Source = room.VentilationSource ?? "Space." + ventilationParameter,
-                        Revision = room.VentilationRevision ?? profileRevision,
-                        IsConfirmed = room.IsVentilationConfirmed,
-                    },
-                },
+                ModelAirflow = room.ModelAirflow,
+                Flows = CreateModelAirFlows(room, ventilationParameter, profileRevision),
             }).ToList(),
         };
     }
 
+    public static List<AirFlowInput> CreateModelAirFlows(RoomExplication room, string ventilationParameter, string revision)
+    {
+        var model = room.ModelAirflow;
+        var result = new List<AirFlowInput>();
+        if (model?.HasModelAirflow != true)
+        {
+            result.Add(new AirFlowInput { FlowId = "ventilation:" + room.SpaceId, Kind = AirFlowKind.NaturalOutdoorSupply,
+                VolumeFlowM3PerHour = room.IsVentilationConfirmed ? room.Ventilation : (double?)null,
+                Source = room.VentilationSource ?? "Space." + ventilationParameter, Revision = room.VentilationRevision ?? revision,
+                IsConfirmed = room.IsVentilationConfirmed });
+            return result;
+        }
+        // The total mechanical supply is not necessarily all outdoor air. Keep the required outdoor value separate.
+        if (model.Supply.HasValue)
+        {
+            var outdoorConfirmed = room.IsVentilationConfirmed && room.Ventilation > 0 && room.Ventilation <= model.Supply.Value + 0.001;
+            result.Add(new AirFlowInput { FlowId = "model-supply:" + room.SpaceId,
+                Kind = outdoorConfirmed ? AirFlowKind.MechanicalOutdoorSupply : AirFlowKind.Unknown,
+                VolumeFlowM3PerHour = outdoorConfirmed ? room.Ventilation : model.Supply,
+                Source = outdoorConfirmed ? room.VentilationSource + "; Space mechanical supply" : model.ActualSupplyM3PerHour > 0 ? "Space.ActualSupplyAirflow" : "Space.DesignSupplyAirflow",
+                Revision = revision, IsConfirmed = false });
+        }
+        else if (room.IsVentilationConfirmed || model.RequiredOutdoorM3PerHour > 0)
+            result.Add(new AirFlowInput { FlowId = "required-outdoor:" + room.SpaceId, Kind = AirFlowKind.Unknown,
+                VolumeFlowM3PerHour = room.IsVentilationConfirmed ? room.Ventilation : model.RequiredOutdoorM3PerHour,
+                Source = room.IsVentilationConfirmed ? room.VentilationSource : "Space.OutdoorAirflow (required)", Revision = revision, IsConfirmed = false });
+        if (model.Exhaust.HasValue)
+            result.Add(new AirFlowInput { FlowId = "model-exhaust:" + room.SpaceId, Kind = AirFlowKind.MechanicalExhaust,
+                VolumeFlowM3PerHour = model.Exhaust, Source = model.ActualExhaustM3PerHour > 0 ? "Space.ActualExhaustAirflow" : "Space.DesignExhaustAirflow",
+                Revision = revision, IsConfirmed = false });
+        return result;
+    }
+    /// <summary>Создаёт черновые пути утечек из фактических заполнений наружных физических границ.</summary>
+    public static void AddModelInfiltrationPaths(AirBalanceInput air, AnalysisSnapshot snapshot)
+    {
+        var physical = snapshot.PhysicalBoundaries ?? new List<PhysicalBoundarySnapshot>();
+        var highestElevation = physical.Where(boundary => boundary.MaxElevationM.HasValue).Select(boundary => boundary.MaxElevationM.Value).DefaultIfEmpty(double.NaN).Max();
+        var byZone = air.Zones.Where(zone => zone.IsInfiltrationApplicable && zone.Status != AirZoneStatus.Excluded).ToDictionary(zone => zone.ZoneId, StringComparer.Ordinal);
+        foreach (var boundary in physical.Where(boundary => boundary.Environment == BoundaryEnvironment.OutdoorAir))
+        {
+            if (!byZone.TryGetValue(boundary.ZoneAId ?? "", out var zone)) continue;
+            foreach (var fill in boundary.FillingAreas ?? new List<BoundaryFillingArea>())
+            {
+                if (fill.AreaM2 <= 0) continue;
+                var opening = boundary.Openings.FirstOrDefault(item => item.OpeningId == fill.OpeningId);
+                var ground = boundary.GroundElevationM;
+                zone.InfiltrationPaths.Add(new InfiltrationPathInput
+                {
+                    PathId = boundary.PhysicalBoundaryId + ":" + fill.OpeningId,
+                    AreaM2 = fill.AreaM2,
+                    BuildingHeightM = ground.HasValue && highestElevation > ground.Value ? highestElevation - ground.Value : (double?)null,
+                    OpeningHeightM = ground.HasValue && fill.ElevationM.HasValue ? fill.ElevationM.Value - ground.Value : (double?)null,
+                    WindSpeedMPerSecond = air.Climate?.ManualWindSpeedMPerSecond,
+                    Source = "Физическое заполнение: " + (opening?.SourceElementId ?? fill.OpeningId),
+                    Revision = air.GeometryRevision, IsConfirmed = false,
+                });
+            }
+        }
+    }
     public static List<HeatingDesignProblem> ValidatePhysicalCoverage(AnalysisSnapshot snapshot, IReadOnlyList<RoomExplication> rooms)
     {
         var problems = new List<HeatingDesignProblem>();

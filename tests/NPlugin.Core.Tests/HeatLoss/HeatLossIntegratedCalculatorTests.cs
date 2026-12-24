@@ -92,7 +92,7 @@ public class HeatLossIntegratedCalculatorTests
         var rooms = new List<RoomExplication> { Room() };
         var legacy = LegacyInput(rooms, Row("wall", "НС1", 10, BoundaryEnvironment.OutdoorAir));
         var air = HeatLossIntegratedInputFactory.CreateAirInput(rooms, "geometry-v1", "doc", "Проект",
-            -20, "profile-v1", "Температура", "Расход");
+            -20, "profile-v1", "Температура", "Расход", windSpeedMPerSecond: 3);
         var input = HeatLossIntegratedInputFactory.Create(legacy, Properties(), "Проект", "profile-v1", -20, "geometry-v1", air);
         var result = new HeatLossIntegratedCalculator().Calculate(input);
         Assert.False(result.IsVerified);

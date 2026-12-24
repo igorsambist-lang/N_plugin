@@ -70,6 +70,12 @@ public sealed class Sp50GroundCalculator
             result.Problems.Add(Problem("MissingGroundIdentity", input.ZoneId, input.BoundaryId,
                 "Грунтовое ограждение требует BoundaryId и ZoneId."));
         var isFloor = input.Kind == GroundConstructionKind.Floor;
+        if (input.IsAutomaticGeometry && (!input.IsGeometryConfirmed || string.IsNullOrWhiteSpace(input.GeometrySource)))
+            result.Problems.Add(Problem("UnconfirmedGroundGeometry", input.ZoneId, input.BoundaryId, "Проверьте автоматически собранные зоны грунта, утепление и примыкания."));
+        if (input.IsAutomaticGeometry && !input.IsConstructionConfirmed)
+            result.Problems.Add(Problem("UnconfirmedGroundConstruction", input.ZoneId, input.BoundaryId, "Подтвердите утепление и расчётные характеристики грунтового ограждения."));
+        if (input.IsAutomaticGeometry && (input.Junctions?.Count ?? 0) == 0 && string.IsNullOrWhiteSpace(input.JunctionNotApplicableReason))
+            result.Problems.Add(Problem("MissingGroundJunctions", input.ZoneId, input.BoundaryId, "Задайте примыкания по СП 230 либо обоснуйте их неприменимость."));
         var isWall = input.Kind == GroundConstructionKind.Wall;
         if (!isFloor && !isWall)
             result.Problems.Add(Problem("UnsupportedGroundConstruction", input.ZoneId, input.BoundaryId,

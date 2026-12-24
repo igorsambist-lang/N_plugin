@@ -43,6 +43,11 @@ public sealed class GroundConstructionInput
     public string BoundaryId { get; set; }
     public string ZoneId { get; set; }
     public GroundConstructionKind Kind { get; set; }
+    public bool IsAutomaticGeometry { get; set; }
+    public bool IsGeometryConfirmed { get; set; }
+    public bool IsConstructionConfirmed { get; set; }
+    public string JunctionNotApplicableReason { get; set; }
+    public string GeometrySource { get; set; }
     public List<GroundZoneArea> Zones { get; set; } = new List<GroundZoneArea>();
     public double? SoilConductivityWPerMK { get; set; }
     public string SoilSource { get; set; }
@@ -226,4 +231,17 @@ public sealed class GroundWallGeometryResult
     public List<GroundZoneArea> Zones { get; set; } = new List<GroundZoneArea>();
     public List<GroundWallFragment> Fragments { get; set; } = new List<GroundWallFragment>();
     public List<GroundProblem> Problems { get; set; } = new List<GroundProblem>();
+}
+
+/// <summary>Геометрические исходные данные, снятые с физического участка в координатах хоста.</summary>
+public sealed class GroundGeometryDraft
+{
+    public string Source { get; set; }
+    public List<GroundZoneArea> Zones { get; set; } = new List<GroundZoneArea>();
+    public PlanarPolygon FloorFootprint { get; set; }
+    public PlanarPolygon SlabOutline { get; set; }
+    public double? BuriedDepthM { get; set; }
+    public double? InsulationThicknessM { get; set; }
+    public double? InsulationConductivityWPerMK { get; set; }
+    public string InsulationSource { get; set; }
 }

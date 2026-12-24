@@ -267,6 +267,8 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
         var contacts = FindAdjacent(zone, face, surfaceFrame, source);
         if (contacts.Count == 0)
         {
+            if (kind == BoundaryFaceKind.Side && Math.Abs(normal.Z) < 0.001 && _sources.IsEnvelope(source)
+                && EmitGroundWall(zone, source, surface, face, surfaceFrame, kind, openingData, evidence, diagnostic, fragmentIndex)) return;
             var ground = GroundContact(face, normal, source.DepthFrom(surfaceFrame));
             var environment = BoundaryEnvironment.Unknown;
             var message = diagnostic == BoundaryDiagnosticCode.None ? null : "Проём не удалось сопоставить с геометрией выреза.";
@@ -290,8 +292,10 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
                 message = "Среда за физическим ограждением не подтверждена 3D-оболочкой.";
                 diagnostic = BoundaryDiagnosticCode.UnknownEnvironment;
             }
+            var groundGeometry = environment == BoundaryEnvironment.Ground && kind == BoundaryFaceKind.Bottom
+                ? ReadGroundFloor(source, face, surfaceFrame) : null;
             Emit(zone, source, surface, face, kind, environment, null, normal, openingData.Openings,
-                evidence, diagnostic, message, FragmentKey(zone, source, face, kind, gross, fragmentIndex, normal));
+                evidence, diagnostic, message, FragmentKey(zone, source, face, kind, gross, fragmentIndex, normal), groundGeometry);
             return;
         }
 
@@ -360,6 +364,152 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
         }
     }
 
+    private bool EmitGroundWall(SpaceGeometry zone, BoundarySourceGeometry source, PlanarPolygon surface, Face face,
+        BoundarySurfaceFrame frame, BoundaryFaceKind kind, OpeningData openings, string evidence, BoundaryDiagnosticCode diagnostic, int fragmentIndex)
+    {
+        double groundM, slopeX = 0, slopeY = 0;
+        string gradeSource;
+        if (_sources.Topography.Count == 0 && _confirmedGroundPlaneFeet.HasValue)
+        {
+            groundM = BoundarySurfaceFrame.ToMeters(_confirmedGroundPlaneFeet.Value);
+            gradeSource = "Подтверждённая плоскость грунта " + groundM.ToString("R", CultureInfo.InvariantCulture) + " м";
+        }
+        else if (TryReadLinearTerrain(source, surface, frame, out groundM, out slopeX, out slopeY))
+            gradeSource = "Линейный профиль поверхности рельефа Revit (проверка отметок вдоль стены)";
+        else return false;
+        var originM = BoundarySurfaceFrame.ToMeters(frame.Origin.Z);
+        var below = GroundPlaneGeometry.Below(surface, originM, frame.XAxis.Z - slopeX, frame.YAxis.Z - slopeY, groundM);
+        if (below.Sum(PlanarPolygonGeometry.Area) <= AreaEpsilon) return false;
+        var air = PlanarPolygonSetGeometry.Difference(surface, below);
+        var parts = new List<(PlanarPolygon Polygon, int? GroundZone)>();
+        parts.AddRange(air.Select(item => (item, (int?)null)));
+        for (var i = 1; i <= 4; i++)
+            parts.AddRange(GroundPlaneGeometry.Band(surface, originM, frame.XAxis.Z - slopeX, frame.YAxis.Z - slopeY, groundM, i).Select(item => (item, (int?)i)));
+        var partPolygons = parts.Select(part => part.Polygon).ToList();
+        if (!BoundaryAreaCalculator.HasDisjointCoverage(surface, partPolygons)
+            || Math.Abs(partPolygons.Sum(PlanarPolygonGeometry.Area) - PlanarPolygonGeometry.Area(surface)) > 0.0001) return false;
+        var index = 0;
+        foreach (var part in parts)
+        {
+            var area = PlanarPolygonGeometry.Area(part.Polygon);
+            var draft = part.GroundZone.HasValue ? new GroundGeometryDraft
+            {
+                Source = gradeSource + "; зона по Г.7",
+                Zones = new List<GroundZoneArea> { new GroundZoneArea { Zone = part.GroundZone.Value } },
+            } : null;
+            Emit(zone, source, part.Polygon, face, kind, draft == null ? BoundaryEnvironment.OutdoorAir : BoundaryEnvironment.Ground,
+                null, frame.Normal, openings.Openings, evidence + "; " + gradeSource, diagnostic,
+                diagnostic == BoundaryDiagnosticCode.None ? null : "Проверьте геометрию проёмов.",
+                FragmentKey(zone, source, face, kind, area, fragmentIndex, frame.Normal) + ":grade:" + index++, draft);
+        }
+        return true;
+    }
+
+    private bool TryReadLinearTerrain(BoundarySourceGeometry source, PlanarPolygon surface, BoundarySurfaceFrame frame,
+        out double elevation, out double slopeX, out double slopeY)
+    {
+        elevation = slopeX = slopeY = 0;
+        if (_sources.Topography.Count == 0) return false;
+        var horizontal = XYZ.BasisZ.CrossProduct(frame.Normal).Normalize();
+        var positions = surface.Loops.SelectMany(loop => loop.Points)
+            .Select(point => frame.Restore(point).Subtract(frame.Origin).DotProduct(horizontal)).ToList();
+        if (positions.Count == 0) return false;
+        var start = positions.Min(); var end = positions.Max();
+        if (end - start < BoundarySurfaceFrame.ToFeet(0.02)) return false;
+        var count = Math.Max(4, (int)Math.Ceiling(BoundarySurfaceFrame.ToMeters(end - start) / 0.5));
+        var heights = new List<double>();
+        var offset = frame.Normal * source.DepthFrom(frame);
+        for (var i = 0; i <= count; i++)
+        {
+            var point = frame.Origin + horizontal * (start + (end - start) * i / count) + offset;
+            var height = TerrainHeight(point);
+            if (!height.HasValue) return false;
+            heights.Add(height.Value);
+        }
+        var slope = (heights[count] - heights[0]) / (end - start);
+        for (var i = 1; i < count; i++)
+            if (Math.Abs(heights[i] - (heights[0] + slope * (end - start) * i / count)) > BoundarySurfaceFrame.ToFeet(0.01))
+                return false;
+        elevation = BoundarySurfaceFrame.ToMeters(heights[0] - slope * start);
+        slopeX = slope * frame.XAxis.DotProduct(horizontal);
+        slopeY = slope * frame.YAxis.DotProduct(horizontal);
+        return true;
+    }
+
+    private double? TerrainHeight(XYZ point)
+    {
+        double? height = null;
+        foreach (var terrain in _sources.Topography)
+        {
+            var box = terrain.Box;
+            if (box == null || point.X < box.Min.X || point.X > box.Max.X || point.Y < box.Min.Y || point.Y > box.Max.Y) continue;
+            var low = new XYZ(point.X, point.Y, box.Min.Z - 1);
+            var high = new XYZ(point.X, point.Y, box.Max.Z + 1);
+            foreach (var solid in terrain.Solids)
+            {
+                try
+                {
+                    var intersection = solid.IntersectWithCurve(Line.CreateBound(low, high), new SolidCurveIntersectionOptions());
+                    for (var i = 0; i < intersection.SegmentCount; i++)
+                    {
+                        var segment = intersection.GetCurveSegment(i);
+                        var z = Math.Max(segment.GetEndPoint(0).Z, segment.GetEndPoint(1).Z);
+                        if (!height.HasValue || z > height.Value) height = z;
+                    }
+                }
+                catch { }
+            }
+            foreach (var triangle in terrain.Triangles)
+            {
+                var a = triangle[0]; var b = triangle[1]; var c = triangle[2];
+                var normal = (b - a).CrossProduct(c - a);
+                if (Math.Abs(normal.Z) < 1e-9 || !RayTriangle(low, XYZ.BasisZ, high.Z - low.Z, a, b, c)) continue;
+                var z = a.Z - (normal.X * (point.X - a.X) + normal.Y * (point.Y - a.Y)) / normal.Z;
+                if (!height.HasValue || z > height.Value) height = z;
+            }
+        }
+        return height;
+    }
+
+    private static void ReadGroundInsulation(Element element, GroundGeometryDraft draft)
+    {
+        try
+        {
+            var type = element.Document.GetElement(element.GetTypeId()) as HostObjAttributes;
+            var structure = type?.GetCompoundStructure();
+            if (structure == null || structure.IsVerticallyCompound) return;
+            var layers = structure.GetLayers().Where(layer => (int)layer.Function == 3 && layer.Width > 0).ToList();
+            var thickness = 0.0; var resistance = 0.0; var complete = true;
+            foreach (var layer in layers)
+            {
+                var width = BoundarySurfaceFrame.ToMeters(layer.Width);
+                thickness += width;
+                var material = element.Document.GetElement(layer.MaterialId) as Material;
+                var asset = material == null ? null : (element.Document.GetElement(material.ThermalAssetId) as PropertySetElement)?.GetThermalAsset();
+                var lambda = asset == null ? 0 : UnitUtils.ConvertFromInternalUnits(asset.ThermalConductivity, UnitTypeId.WattsPerMeterKelvin);
+                if (lambda <= 0 || double.IsNaN(lambda) || double.IsInfinity(lambda)) complete = false;
+                else resistance += width / lambda;
+            }
+            draft.InsulationThicknessM = thickness;
+            draft.InsulationConductivityWPerMK = complete && resistance > 0 ? thickness / resistance : (double?)null;
+            draft.InsulationSource = "Слои утепления типа Revit: " + type.Name;
+        }
+        catch { }
+    }
+    private GroundGeometryDraft ReadGroundFloor(BoundarySourceGeometry source, Face face, BoundarySurfaceFrame frame)
+    {
+        if (!(source.Element is Floor) || Math.Abs(frame.Normal.Z) < 0.999) return null;
+        var xy = new BoundarySurfaceFrame { Origin = XYZ.Zero, XAxis = XYZ.BasisX, YAxis = XYZ.BasisY, Normal = XYZ.BasisZ };
+        var footprint = BoundaryGeometrySolids.ToPolygon(face, xy);
+        var outline = source.Faces.OfType<PlanarFace>().Where(item => item.FaceNormal.Z > 0.999
+                && Math.Abs(item.Origin.Z - frame.Origin.Z) <= BoundarySurfaceFrame.ToFeet(0.05))
+            .Select(item => BoundaryGeometrySolids.ToPolygon(item, xy)).OrderByDescending(PlanarPolygonGeometry.Area).FirstOrDefault();
+        if (outline == null || Math.Abs(PlanarPolygonGeometry.IntersectionArea(footprint, outline) - PlanarPolygonGeometry.Area(footprint)) > 0.01) return null;
+        return new GroundGeometryDraft { FloorFootprint = footprint, SlabOutline = outline,
+            Source = "Горизонтальная грань Space и фактический контур плиты Revit",
+            BuriedDepthM = _confirmedGroundPlaneFeet.HasValue && _sources.Topography.Count == 0
+                ? Math.Max(0, BoundarySurfaceFrame.ToMeters(_confirmedGroundPlaneFeet.Value - frame.Origin.Z)) : (double?)null };
+    }
     private void ProcessNonPlanar(SpaceGeometry zone, Face face, BoundarySourceGeometry source, BoundaryFaceKind kind,
         double gross, XYZ normal, string evidence, int fragmentIndex)
     {
@@ -591,11 +741,12 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
     private BoundaryAreaSnapshot Emit(SpaceGeometry zone, BoundarySourceGeometry source, PlanarPolygon surface,
         Face originalFace, BoundaryFaceKind kind, BoundaryEnvironment environment, SpaceGeometry adjacent, XYZ normal,
         List<BoundaryOpeningSnapshot> openings, string evidence, BoundaryDiagnosticCode diagnostic, string message,
-        string fragmentKey)
+        string fragmentKey, GroundGeometryDraft groundGeometry = null)
     {
         var areas = BoundaryAreaCalculator.Calculate(surface, openings);
+        if (groundGeometry?.Zones.Count == 1) groundGeometry.Zones[0].AreaM2 = areas.OpaqueNetAreaM2;
         EmitArea(zone, source, originalFace, kind, environment, adjacent, normal, openings, evidence, diagnostic,
-            message, fragmentKey, areas);
+            message, fragmentKey, areas, groundGeometry);
         return areas;
     }
 
@@ -620,7 +771,7 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
 
     private void EmitArea(SpaceGeometry zone, BoundarySourceGeometry source, Face originalFace, BoundaryFaceKind kind,
         BoundaryEnvironment environment, SpaceGeometry adjacent, XYZ normal, List<BoundaryOpeningSnapshot> openings,
-        string evidence, BoundaryDiagnosticCode diagnostic, string message, string fragmentKey, BoundaryAreaSnapshot areas)
+        string evidence, BoundaryDiagnosticCode diagnostic, string message, string fragmentKey, BoundaryAreaSnapshot areas, GroundGeometryDraft groundGeometry = null)
     {
         var space = zone.Space;
         var adjacentId = adjacent?.Space.UniqueId;
@@ -656,7 +807,10 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
                 ? BoundaryDiagnosticCode.UnknownEnvironment : diagnostic,
             DiagnosticMessage = message,
             Openings = openings,
+            GroundGeometry = groundGeometry,
         };
+        if (groundGeometry != null && source != null) ReadGroundInsulation(source.Element, groundGeometry);
+        ReadBoundaryElevations(boundary, originalFace, normal, areas);
         boundary.GeometryRevision = PhysicalBoundaryIdentity.CreateGeometryRevision(boundary);
         _boundaries.Add(boundary);
 
@@ -694,6 +848,30 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
         }
     }
 
+    private void ReadBoundaryElevations(PhysicalBoundarySnapshot boundary, Face face, XYZ normal, BoundaryAreaSnapshot areas)
+    {
+        if (_confirmedGroundPlaneFeet.HasValue && _sources.Topography.Count == 0)
+            boundary.GroundElevationM = BoundarySurfaceFrame.ToMeters(_confirmedGroundPlaneFeet.Value);
+        try
+        {
+            var points = face.GetEdgesAsCurveLoops().SelectMany(loop => loop.SelectMany(curve => curve.Tessellate())).ToList();
+            if (points.Count > 0)
+            {
+                boundary.MinElevationM = BoundarySurfaceFrame.ToMeters(points.Min(point => point.Z));
+                boundary.MaxElevationM = BoundarySurfaceFrame.ToMeters(points.Max(point => point.Z));
+            }
+            if (!(face is PlanarFace planar)) return;
+            var frame = BoundarySurfaceFrame.From(planar, normal);
+            foreach (var fill in areas.Fillings)
+            {
+                var polygon = boundary.Openings.FirstOrDefault(opening => opening.OpeningId == fill.OpeningId)?.Filling;
+                var elevations = polygon?.Loops.SelectMany(loop => loop.Points).Select(point => frame.Restore(point).Z).ToList();
+                boundary.FillingAreas.Add(new BoundaryFillingArea { OpeningId = fill.OpeningId, AreaM2 = fill.AreaM2,
+                    ElevationM = elevations?.Count > 0 ? BoundarySurfaceFrame.ToMeters((elevations.Min() + elevations.Max()) / 2) : (double?)null });
+            }
+        }
+        catch { }
+    }
     private void AddSegment(SpaceGeometry zone, BoundarySourceGeometry hostSource, Element element,
         ConstructionTypeDef type, PhysicalBoundarySnapshot boundary, double area, bool opening)
     {

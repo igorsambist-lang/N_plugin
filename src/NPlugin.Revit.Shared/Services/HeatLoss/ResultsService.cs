@@ -408,7 +408,8 @@ public class ResultsService
             var geometryRevision = HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot);
             var air = HeatLossIntegratedInputFactory.CreateAirInput(roomInputs, geometryRevision,
                 _ctx?.HostDoc?.ProjectInformation?.UniqueId, _ctx?.HostDoc?.Title, _profile.DesignTOut,
-                profileRevision, _profile.Mapping.TemperatureParam, _profile.Mapping.VentilationParam, _profile.InfiltrationNotApplicableReason, _profile.ClimateSource);
+                profileRevision, _profile.Mapping.TemperatureParam, _profile.Mapping.VentilationParam, _profile.InfiltrationNotApplicableReason, _profile.ClimateSource, _profile.DesignWindSpeed);
+            HeatLossIntegratedInputFactory.AddModelInfiltrationPaths(air, snapshot);
             var input = HeatLossIntegratedInputFactory.Create(new HeatLossInput
             {
                 GeometryRows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows,
@@ -416,6 +417,7 @@ public class ResultsService
             }, ThermalProperties(profileRevision),
                 _profile.DesignTOut.HasValue ? _profile.ClimateSource : null,
                 _profile.DesignTOut.HasValue ? profileRevision : null, _profile.DesignTOut, geometryRevision, air);
+            input.Ground = GroundAutomaticInputFactory.Create(snapshot, input.Transmission);
             var supplementalProvided = _profile.AirInput != null || (_profile.GroundInputs?.Count ?? 0) > 0;
             if (supplementalProvided && _profile.SupplementalGeometryRevision != geometryRevision)
             {
@@ -429,8 +431,24 @@ public class ResultsService
             else if (supplementalProvided)
             {
                 if (_profile.AirInput != null)
-                    input.Air = _profile.AirInput;
-                input.Ground = _profile.GroundInputs ?? new List<GroundConstructionInput>();
+                {
+                    var previous = _profile.AirInput.Zones.ToDictionary(zone => zone.ZoneId, StringComparer.Ordinal);
+                    if (air.Zones.Any(zone => !previous.TryGetValue(zone.ZoneId, out var savedZone)
+                        || NPlugin.Core.Json.Serialize(savedZone.ModelAirflow) != NPlugin.Core.Json.Serialize(zone.ModelAirflow))
+                        || previous.Count != air.Zones.Count)
+                    {
+                        input.AdapterProblems.Add(new HeatingDesignProblem
+                        {
+                            Code = "ModelAirflowChanged",
+                            Message = "Расходы воздуха в модели изменились. Проверьте актуальные черновики и сохраните их повторно.",
+                            IsBlocking = true,
+                        });
+                    }
+                    else input.Air = _profile.AirInput;
+                }
+                var overrides = _profile.GroundInputs ?? new List<GroundConstructionInput>();
+                var overriddenIds = new HashSet<string>(overrides.Select(item => item.BoundaryId), StringComparer.Ordinal);
+                input.Ground = input.Ground.Where(item => !overriddenIds.Contains(item.BoundaryId)).Concat(overrides).ToList();
             }
             input.AdapterProblems.AddRange(HeatLossIntegratedInputFactory.ValidatePhysicalCoverage(snapshot, roomInputs));
             vm.SetCalculationInput(input);
@@ -558,6 +576,7 @@ public class ResultsService
                 RoomArea = space.Area * 0.09290304,
                 Volume = space.Volume * 0.028316846592,
                 Ventilation = ventilation ?? 0.0,
+                ModelAirflow = ReadModelAirflow(space),
                 IsVentilationConfirmed = ventilation.HasValue,
                 VentilationSource = ventilation.HasValue ? "Space." + _profile.Mapping.VentilationParam : null,
                 VentilationRevision = ventilation.HasValue ? "model:" + space.UniqueId : null,
@@ -566,6 +585,24 @@ public class ResultsService
         return list;
     }
 
+    internal static ModelAirflowSnapshot ReadModelAirflow(Space space)
+    {
+        double? Read(BuiltInParameter id)
+        {
+            var parameter = space.get_Parameter(id);
+            return parameter != null && ParamValue.TryReadDouble(parameter, SpecTypeId.AirFlow, out var value) && value >= 0 ? value : (double?)null;
+        }
+        return new ModelAirflowSnapshot
+        {
+            ActualSupplyM3PerHour = Read(BuiltInParameter.ROOM_ACTUAL_SUPPLY_AIRFLOW_PARAM),
+            ActualExhaustM3PerHour = Read(BuiltInParameter.ROOM_ACTUAL_EXHAUST_AIRFLOW_PARAM),
+            ActualReturnM3PerHour = Read(BuiltInParameter.ROOM_ACTUAL_RETURN_AIRFLOW_PARAM),
+            SpecifiedSupplyM3PerHour = Read(BuiltInParameter.ROOM_DESIGN_SUPPLY_AIRFLOW_PARAM),
+            SpecifiedExhaustM3PerHour = Read(BuiltInParameter.ROOM_DESIGN_EXHAUST_AIRFLOW_PARAM),
+            SpecifiedReturnM3PerHour = Read(BuiltInParameter.ROOM_DESIGN_RETURN_AIRFLOW_PARAM),
+            RequiredOutdoorM3PerHour = Read(BuiltInParameter.ROOM_OUTDOOR_AIRFLOW_PARAM),
+        };
+    }
     private AnalysisSnapshot _lastSnapshot;
 
     /// <summary>Восстановление сохранённого расчёта при открытии окна (вкладки не менялись — расчёт прежний).</summary>

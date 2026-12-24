@@ -91,6 +91,7 @@ public class HeatLossProfile
 
     /// <summary>Расчётная температура наружного воздуха для теплового расчёта, °C (null — −29 °C, тестовое значение).</summary>
     public double? DesignTOut { get; set; }
+    public double? DesignWindSpeed { get; set; }
     public string InfiltrationNotApplicableReason { get; set; }
     public string ClimateSource { get; set; }
     public Dictionary<string, SpatialLevelMapping> LevelMappings { get; set; } = new Dictionary<string, SpatialLevelMapping>();
@@ -147,6 +148,7 @@ public class HeatLossProfile
         GroundEdition = Sp50Edition.New;
         GroundLevelOffset = null;
         DesignTOut = null;
+        DesignWindSpeed = null;
         ClimateSource = null;
         InfiltrationNotApplicableReason = null;
         SupplementalGeometryRevision = null;

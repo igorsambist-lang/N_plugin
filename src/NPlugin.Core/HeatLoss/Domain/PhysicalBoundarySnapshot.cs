@@ -41,6 +41,7 @@ public sealed class BoundaryFillingArea
 {
     public string OpeningId { get; set; }
     public double AreaM2 { get; set; }
+    public double? ElevationM { get; set; }
 }
 
 public sealed class BoundaryAreaSnapshot
@@ -87,6 +88,11 @@ public sealed class PhysicalBoundarySnapshot
     public string DiagnosticMessage { get; set; }
     public bool IsManuallyConfirmed { get; set; }
     public List<BoundaryOpeningSnapshot> Openings { get; set; } = new List<BoundaryOpeningSnapshot>();
+    public GroundGeometryDraft GroundGeometry { get; set; }
+    public List<BoundaryFillingArea> FillingAreas { get; set; } = new List<BoundaryFillingArea>();
+    public double? MinElevationM { get; set; }
+    public double? MaxElevationM { get; set; }
+    public double? GroundElevationM { get; set; }
 
     public bool IsComplete => DiagnosticCode == BoundaryDiagnosticCode.None
                                && Environment != BoundaryEnvironment.Unknown
@@ -131,6 +137,9 @@ public static class PhysicalBoundaryIdentity
             AppendPolygon(builder, opening.Cut);
             AppendPolygon(builder, opening.Filling);
         }
+        builder.Append("|elevation:").Append(System.Text.Json.JsonSerializer.Serialize(new { boundary.MinElevationM, boundary.MaxElevationM, boundary.GroundElevationM, boundary.FillingAreas }));
+        if (boundary.GroundGeometry != null)
+            builder.Append("|ground:").Append(System.Text.Json.JsonSerializer.Serialize(boundary.GroundGeometry));
         return Hash(builder.ToString());
     }
 
