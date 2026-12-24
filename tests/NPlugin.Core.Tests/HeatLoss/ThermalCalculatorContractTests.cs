@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NPlugin.Core.HeatLoss.Calc;
 using NPlugin.Core.HeatLoss.Domain;
+using NPlugin.Core.HeatLoss.Rules;
 using Xunit;
 
 namespace NPlugin.Core.Tests.HeatLoss;
@@ -180,6 +181,7 @@ public class ThermalCalculatorContractTests
     [InlineData(0.0)]
     [InlineData(-1.0)]
     [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
     public void НекорректноеR_ОшибкаВместоЛожногоНуля(double resistance)
     {
         var boundary = Boundary("invalid-r", "space-a");
@@ -261,6 +263,85 @@ public class ThermalCalculatorContractTests
 
         Assert.Equal(first.LossesBySpace["space-a"], second.LossesBySpace["space-a"], 8);
         Assert.Equal(first.BoundaryFlows.Single().HeatFlowW, second.BoundaryFlows.Single().HeatFlowW);
+    }
+
+    [Fact]
+    public void ИзменениеТемпературыСоседа_ИспользуетАктуальныйСнимокБезПересъёмкиГеометрии()
+    {
+        var warm = Zone("space-a", "A", 20);
+        var cold = Zone("space-b", "B", 15);
+        var boundary = Boundary("common-a", "space-a", BoundaryEnvironment.AdjacentZone);
+        boundary.AdjacentZoneId = cold.ZoneId;
+        boundary.AdjacentTemperatureC = 15;
+        var calc = new Sp50HeatLossCalculator { TOut = -20 };
+        var input = new HeatLossInput
+        {
+            Zones = new[] { warm, cold },
+            Boundaries = new[] { boundary },
+        };
+
+        var first = calc.Calculate(input);
+        cold.TemperatureC = 10;
+        var second = calc.Calculate(input);
+
+        Assert.Equal(25.0, first.LossesBySpace["space-a"], 6);
+        Assert.Equal(50.0, second.LossesBySpace["space-a"], 6);
+        Assert.Equal(25.0, first.BoundaryFlows.Single().HeatFlowW.Value, 6);
+        Assert.Equal(15.0, boundary.AdjacentTemperatureC.Value, 6);
+    }
+
+    [Fact]
+    public void СоседВнеВыборки_ИспользуетПодтверждённуюТемпературуГраницы()
+    {
+        var boundary = Boundary("common-a", "space-a", BoundaryEnvironment.AdjacentZone);
+        boundary.AdjacentZoneId = "space-outside-selection";
+        boundary.AdjacentTemperatureC = 10;
+
+        var result = Calculate(Zone("space-a", "A", 20), boundary);
+
+        Assert.True(result.IsVerified);
+        Assert.Equal(50.0, result.LossesBySpace["space-a"], 6);
+    }
+
+    [Fact]
+    public void ГрунтБезПринятогоМодуля_БлокируетсяВместоРасчётаКакНаружныйВоздух()
+    {
+        var boundary = Boundary("ground", "space-a", BoundaryEnvironment.Ground);
+
+        var result = Calculate(Zone("space-a", "A", 20), boundary);
+
+        Assert.False(result.HasCalculation);
+        Assert.Contains(result.Errors, error => error.Code == "GroundModuleRequired");
+        Assert.Null(result.BoundaryFlows.Single().HeatFlowW);
+    }
+
+    [Fact]
+    public void ДублированныйBoundaryId_НеПереименовываетсяИБлокируетРасчёт()
+    {
+        var first = new ConstructionSegment
+        {
+            RoomInstanceId = "space-a", RoomNumber = "101", TypeCode = "НС1",
+            ClassName = "наружная", FOverride = 10, BoundaryId = "duplicate",
+        };
+        var second = new ConstructionSegment
+        {
+            RoomInstanceId = "space-a", RoomNumber = "101", TypeCode = "НС1",
+            ClassName = "наружная", FOverride = 10, BoundaryId = "duplicate",
+        };
+        var rows = ResultsAggregator.PhysicalRows(new[] { first, second });
+        var calc = new Sp50HeatLossCalculator { TOut = -20 };
+        calc.TypeParamsByCode["НС1"] = new Sp50HeatLossCalculator.TypeParams { R = 2 };
+
+        var result = calc.Calculate(new HeatLossInput
+        {
+            Rooms = new[] { new RoomExplication { SpaceId = "space-a", Number = "101", Temperature = 20 } },
+            GeometryRows = rows,
+        });
+
+        Assert.Equal(2, rows.Count(row => row.BoundaryId == "duplicate"));
+        Assert.False(result.HasCalculation);
+        Assert.Contains(result.Errors, error => error.Code == "DuplicateBoundaryId"
+            && error.ZoneId == "space-a" && error.BoundaryId == "duplicate");
     }
 
     [Fact]

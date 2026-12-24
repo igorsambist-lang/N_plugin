@@ -126,6 +126,12 @@ public sealed class Sp50HeatLossCalculator : IHeatLossCalculator
                 flow.Formula = "Внутри одной тепловой зоны";
                 continue;
             }
+            if (boundary.Environment == BoundaryEnvironment.Ground)
+            {
+                AddError(result, zone.ZoneId, boundary.BoundaryId, "GroundModuleRequired",
+                    "Грунтовая граница требует отдельного подтверждённого расчёта по СП 50, приложение Г.7.");
+                continue;
+            }
             if (!IsPositive(boundary.ResistanceM2KW))
             {
                 AddError(result, zone.ZoneId, boundary.BoundaryId, "InvalidResistance", "Требуется подтверждённое Rпр > 0 м²·К/Вт.");
@@ -150,10 +156,12 @@ public sealed class Sp50HeatLossCalculator : IHeatLossCalculator
             double? adjacentTemperature;
             if (boundary.Environment == BoundaryEnvironment.AdjacentZone)
             {
-                adjacentTemperature = boundary.AdjacentTemperatureC;
-                if (!IsFinite(adjacentTemperature) && !string.IsNullOrEmpty(boundary.AdjacentZoneId)
-                    && zonesById.TryGetValue(boundary.AdjacentZoneId, out var adjacentZone))
-                    adjacentTemperature = adjacentZone.TemperatureC;
+                ThermalZone adjacentZone = null;
+                var isAdjacentInSnapshot = !string.IsNullOrEmpty(boundary.AdjacentZoneId)
+                    && zonesById.TryGetValue(boundary.AdjacentZoneId, out adjacentZone);
+                adjacentTemperature = isAdjacentInSnapshot
+                    ? adjacentZone.TemperatureC
+                    : boundary.AdjacentTemperatureC;
                 if (!IsFinite(adjacentTemperature))
                 {
                     AddError(result, zone.ZoneId, boundary.BoundaryId, "MissingAdjacentTemperature", "Не задана температура смежной зоны.");

@@ -112,8 +112,6 @@ public static class ResultsAggregator
         {
             var row = CreateRow(segment);
             row.BoundaryId = segment.BoundaryId ?? segment.SourceId ?? segment.SourceElementId ?? "boundary:" + index;
-            if (result.Any(existing => existing.BoundaryId == row.BoundaryId))
-                row.BoundaryId += ":" + index;
             result.Add(row);
             index++;
         }
