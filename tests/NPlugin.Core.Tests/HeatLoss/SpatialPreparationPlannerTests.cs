@@ -332,6 +332,31 @@ public class SpatialPreparationPlannerTests
         Assert.NotEqual(first, second);
     }
 
+    [Fact]
+    public void СлабоеКасаниеПоКраюНеБлокируетОднозначнуюПару()
+    {
+        var room = Room("r1");
+        var space = Space("s1");
+        var sliver = Space("s2");
+        sliver.Boundary = Rectangle(9.997, 0, 20, 10);
+        var plan = SpatialPreparationPlanner.Build(new[] { room }, new[] { space, sliver });
+        Assert.Equal(space.Key, Assert.Single(plan.Matches).SpaceKey);
+    }
+
+    [Fact]
+    public void НезависимыйЭтажНеБлокируетСозданиеНаДругойПодтверждённойОтметке()
+    {
+        var room = Room("r1");
+        var existing = Space("s1");
+        room.HostLevelId = "level-1";
+        existing.LevelId = "level-2";
+        existing.LevelElevation = 4;
+        existing.ZMin = 4;
+        existing.ZMax = 7;
+        var plan = SpatialPreparationPlanner.Build(new[] { room }, new[] { existing });
+        Assert.Equal(SpacePreparationOperationKind.CreateSpace, Assert.Single(plan.Operations).Kind);
+    }
+
     private static SpaceBindingRecord Manual(SpatialElementSnapshot room, SpatialElementSnapshot space)
     {
         SpatialElementFingerprint.Refresh(room);

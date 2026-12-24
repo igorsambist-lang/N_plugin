@@ -16,15 +16,14 @@ internal static class SpacePreparationAdapter
     private const double FeetToMeters = 0.3048;
     private const double SquareFeetToMeters = FeetToMeters * FeetToMeters;
     private const double CubicFeetToMeters = SquareFeetToMeters * FeetToMeters;
-    private const double LevelToleranceFeet = 0.005 / FeetToMeters;
 
-    public static List<SpatialElementSnapshot> Rooms(ArSource source, Document hostDoc, IEnumerable<Room> rooms)
+    public static List<SpatialElementSnapshot> Rooms(ArSource source, Document hostDoc, IEnumerable<Room> rooms, IReadOnlyDictionary<string, SpatialLevelMapping> mappings = null)
     {
         var hostLevels = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>().ToList();
         var hostPhases = hostDoc.Phases.Cast<Phase>().ToList();
         var documentKey = DocumentKey(source.Doc);
         var linkId = source.Link?.UniqueId ?? "";
-        return rooms.Select(room => Snapshot(room, source.Doc, source.ToHost, documentKey, linkId, room.UniqueId, hostLevels, hostPhases)).ToList();
+        return rooms.Select(room => Snapshot(room, source.Doc, source.ToHost, documentKey, linkId, room.UniqueId, hostLevels, hostPhases, hostDoc, mappings)).ToList();
     }
 
     public static List<SpatialElementSnapshot> Spaces(Document hostDoc, IEnumerable<Space> spaces)
@@ -41,14 +40,14 @@ internal static class SpacePreparationAdapter
         string linkId,
         string uniqueId,
         List<Level> hostLevels,
-        List<Phase> hostPhases)
+        List<Phase> hostPhases, Document hostDoc = null, IReadOnlyDictionary<string, SpatialLevelMapping> mappings = null)
     {
         var location = (element.Location as LocationPoint)?.Point;
         var hostLocation = location == null ? null : toHost.OfPoint(location);
         var phaseId = element.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
         var phase = phaseId == null || phaseId == ElementId.InvalidElementId ? null : document.GetElement(phaseId) as Phase;
         var level = document.GetElement(element.LevelId) as Level;
-        var levelHostElevation = level == null ? 0.0 : toHost.OfPoint(new XYZ(0.0, 0.0, level.Elevation)).Z;
+        var levelHostElevation = level == null ? 0.0 : toHost.OfPoint(new XYZ(0.0, 0.0, level.ProjectElevation)).Z;
         var boundary = Boundary(element, toHost);
         GetVerticalInterval(element, toHost, hostLocation, out var zMin, out var zMax);
         var area = SafeDouble(() => element.Area) * SquareFeetToMeters;
@@ -80,11 +79,15 @@ internal static class SpacePreparationAdapter
 
         if (hostLevels != null && level != null)
         {
-            var levelCandidates = hostLevels.Where(candidate => Math.Abs(candidate.Elevation - levelHostElevation) <= LevelToleranceFeet).ToList();
-            if (levelCandidates.Count == 1)
+            var mappingKey = LevelMappingKey(hostDoc, documentKey, linkId, level.UniqueId);
+            SpatialLevelMapping manual = null;
+            mappings?.TryGetValue(mappingKey, out manual);
+            var match = SpatialLevelMatcher.Resolve(level.Name, snapshot.LevelElevation,
+                hostLevels.Select(LevelOption), manual);
+            if (match != null)
             {
-                snapshot.HostLevelId = levelCandidates[0].UniqueId;
-                snapshot.HostLevelName = levelCandidates[0].Name;
+                snapshot.HostLevelId = match.Id;
+                snapshot.HostLevelName = match.Name;
             }
         }
         if (hostPhases != null && phase != null)
@@ -195,6 +198,16 @@ internal static class SpacePreparationAdapter
         var phase = phaseId == null || phaseId == ElementId.InvalidElementId ? null : document.GetElement(phaseId) as Phase;
         return SpatialElementKey.Create(DocumentKey(document), linkInstanceId, element.UniqueId, phase?.UniqueId ?? "");
     }
+
+    internal static SpatialLevelOption LevelOption(Level level) => new SpatialLevelOption
+    {
+        Id = level.UniqueId,
+        Name = level.Name,
+        ElevationM = level.ProjectElevation * FeetToMeters,
+    };
+
+    internal static string LevelMappingKey(Document host, string sourceDocument, string linkId, string levelId)
+        => SpatialElementKey.Create(DocumentKey(host), linkId, sourceDocument + "|" + levelId, "level");
 
     private static string DocumentKey(Document document) => string.IsNullOrEmpty(document.PathName) ? document.Title : document.PathName;
 

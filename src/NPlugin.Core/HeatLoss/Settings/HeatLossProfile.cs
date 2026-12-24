@@ -93,6 +93,7 @@ public class HeatLossProfile
     public double? DesignTOut { get; set; }
     public string InfiltrationNotApplicableReason { get; set; }
     public string ClimateSource { get; set; }
+    public Dictionary<string, SpatialLevelMapping> LevelMappings { get; set; } = new Dictionary<string, SpatialLevelMapping>();
     public Dictionary<string, HeatLossZoneDecision> ZoneDecisions { get; set; } = new Dictionary<string, HeatLossZoneDecision>();
     public string SupplementalGeometryRevision { get; set; }
     public List<GroundConstructionInput> GroundInputs { get; set; } = new List<GroundConstructionInput>();
@@ -150,6 +151,7 @@ public class HeatLossProfile
         InfiltrationNotApplicableReason = null;
         SupplementalGeometryRevision = null;
         GroundInputs = new List<GroundConstructionInput>();
+        LevelMappings = new Dictionary<string, SpatialLevelMapping>();
         ZoneDecisions = new Dictionary<string, HeatLossZoneDecision>();
         AirInput = null;
         TypeThermal = new Dictionary<string, TypeThermalProps>();

@@ -114,6 +114,17 @@ public static class SpatialPreparationPlanner
                 continue;
             roomCandidates.TryGetValue(room.Key, out var candidates);
             candidates = candidates ?? new List<Overlap>();
+            var strong = candidates.Where(candidate => candidate.IsStrong).ToList();
+            if (strong.Count == 1 && candidates.All(candidate => candidate == strong[0] || candidate.IsBoundarySliver))
+            {
+                var strongOverlap = strong[0];
+                if (spaceCandidates.TryGetValue(strongOverlap.Space.Key, out var otherCandidates)
+                    && otherCandidates.All(candidate => candidate == strongOverlap || candidate.IsBoundarySliver))
+                {
+                    AddMatch(plan, room, strongOverlap.Space, false, matchedRooms, matchedSpaces);
+                    continue;
+                }
+            }
             if (candidates.Count != 1)
                 continue;
 
@@ -311,6 +322,11 @@ public static class SpatialPreparationPlanner
         {
             if (PlanarPolygonGeometry.IntersectionArea(room.Boundary, space.Boundary) <= MinimumOverlapArea)
                 continue;
+            if (VerticalOverlap(room, space) <= 0.0
+                && !string.IsNullOrEmpty(room.HostLevelId) && !string.IsNullOrEmpty(space.LevelId)
+                && room.HostLevelId != space.LevelId
+                && Math.Abs(room.LevelElevation - space.LevelElevation) > SpatialLevelMatcher.ToleranceM)
+                continue;
             if (!PhasesMatch(room, space))
             {
                 AddDiagnostic(plan, diagnostics, Diagnostic(SpacePreparationDiagnosticCode.PhaseMismatch, room, space, null));
@@ -445,6 +461,7 @@ public static class SpatialPreparationPlanner
         public double SpaceCoverage { get; }
         public double RoomVerticalCoverage { get; }
         public double SpaceVerticalCoverage { get; }
+        public bool IsBoundarySliver => IntersectionArea <= 0.05 && RoomCoverage <= 0.01 && SpaceCoverage <= 0.01;
         public bool IsStrong => RoomCoverage >= MinimumCoverage && SpaceCoverage >= MinimumCoverage
                                 && RoomVerticalCoverage >= MinimumCoverage && SpaceVerticalCoverage >= MinimumCoverage;
     }

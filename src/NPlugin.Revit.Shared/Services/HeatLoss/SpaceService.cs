@@ -172,6 +172,27 @@ public class SpaceService
         }
 
         var initialPlan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
+        if (includeCreate && initialPlan.Diagnostics.Any(d => d.Code == SpacePreparationDiagnosticCode.MissingHostLevel))
+        {
+            var missing = new HashSet<string>(initialPlan.Diagnostics.Where(d => d.Code == SpacePreparationDiagnosticCode.MissingHostLevel).Select(d => d.RoomKey));
+            var hostLevels = new FilteredElementCollector(hostDoc).OfClass(typeof(Level)).Cast<Level>()
+                .Select(SpacePreparationAdapter.LevelOption).ToList();
+            var rows = initialPlan.Rooms.Where(room => missing.Contains(room.Key) && !string.IsNullOrEmpty(room.LevelId))
+                .GroupBy(room => room.LevelId).Select(group =>
+                {
+                    var room = group.First();
+                    return new SpatialLevelMappingRow(SpacePreparationAdapter.LevelMappingKey(hostDoc, room.DocumentKey,
+                        room.LinkInstanceId, room.LevelId), room.LevelName, room.LevelElevation, group.Count(), hostLevels);
+                }).ToList();
+            if (rows.Count > 0 && new SpatialLevelMappingWindow(rows).ShowDialog() == true)
+            {
+                _profile.LevelMappings = _profile.LevelMappings ?? new Dictionary<string, SpatialLevelMapping>();
+                foreach (var row in rows.Where(row => !string.IsNullOrEmpty(row.SelectedLevel?.Id)))
+                    _profile.LevelMappings[row.Key] = new SpatialLevelMapping { HostLevelId = row.SelectedLevel.Id,
+                        SourceElevationM = row.SourceElevationM, HostElevationM = row.SelectedLevel.ElevationM };
+                initialPlan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
+            }
+        }
         var dialogVm = new SpacePreparationViewModel(initialPlan);
         if (new SpacePreparationWindow(dialogVm).ShowDialog() != true)
             return;
@@ -241,12 +262,24 @@ public class SpaceService
                         var space = hostDoc.Create.NewSpace(level, phase, new UV(operation.LocationX * MetersToFeet, operation.LocationY * MetersToFeet));
                         if (space == null)
                             throw new InvalidOperationException(Loc.Get("SpacePrepare_CreateFailed") + " " + operation.RoomNumber);
+                        var sourceLevel = ar.Doc.GetElement(room.LevelId) as Level;
+                        if (sourceLevel == null || room.UpperLimit == null) throw new InvalidOperationException("Не определены высотные границы АР: " + operation.RoomNumber);
+                        var sourceBase = ar.ToHost.OfPoint(new XYZ(0, 0, sourceLevel.ProjectElevation + room.BaseOffset)).Z;
+                        var sourceTop = ar.ToHost.OfPoint(new XYZ(0, 0, room.UpperLimit.ProjectElevation + room.LimitOffset)).Z;
+                        if (sourceTop <= sourceBase) throw new InvalidOperationException("Некорректная высота помещения АР: " + operation.RoomNumber);
+                        space.UpperLimit = level;
+                        space.LimitOffset = sourceTop - level.ProjectElevation;
+                        space.BaseOffset = sourceBase - level.ProjectElevation;
                         space.Number = operation.RoomNumber ?? "";
                         space.Name = operation.RoomName ?? "";
                         hostDoc.Regenerate();
                         var actualPhaseId = space.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
                         if (!(space.Location is LocationPoint) || space.LevelId != level.Id || actualPhaseId != phase.Id || space.Area <= 0.0)
                             throw new InvalidOperationException(Loc.Get("SpacePrepare_VerificationFailed") + " " + operation.RoomNumber);
+                        var sourceSnapshot = SpacePreparationAdapter.Rooms(ar, hostDoc, new[] { room }).Single();
+                        var targetSnapshot = SpacePreparationAdapter.Spaces(hostDoc, new[] { space }).Single();
+                        if (SpatialPreparationPlanner.ValidateManualBinding(sourceSnapshot, targetSnapshot).HasValue)
+                            throw new InvalidOperationException("Созданное пространство не пересекается с помещением АР в нужной фазе: " + operation.RoomNumber);
                     }
                     else
                     {
@@ -357,7 +390,7 @@ public class SpaceService
 
     private SpacePreparationPlan BuildPlan(ArSource ar, Document hostDoc, List<Room> rooms, List<Space> spaces, bool includeCreate)
     {
-        return BuildPlanCore(ar, hostDoc, rooms, spaces, _profile.SpaceBindings, includeCreate);
+        return BuildPlanCore(ar, hostDoc, rooms, spaces, _profile.SpaceBindings, includeCreate, _profile.LevelMappings);
     }
 
     private static SpacePreparationPlan BuildPlanCore(
@@ -366,9 +399,9 @@ public class SpaceService
         List<Room> rooms,
         List<Space> spaces,
         IEnumerable<SpaceBindingRecord> bindings,
-        bool includeCreate)
+        bool includeCreate, IReadOnlyDictionary<string, SpatialLevelMapping> mappings = null)
     {
-        var roomSnapshots = SpacePreparationAdapter.Rooms(ar, hostDoc, rooms);
+        var roomSnapshots = SpacePreparationAdapter.Rooms(ar, hostDoc, rooms, mappings);
         var spaceSnapshots = SpacePreparationAdapter.Spaces(hostDoc, spaces);
         return SpatialPreparationPlanner.Build(roomSnapshots, spaceSnapshots, bindings, includeCreate);
     }

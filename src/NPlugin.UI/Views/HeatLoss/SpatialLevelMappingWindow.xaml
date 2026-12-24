@@ -1,0 +1,29 @@
+<infra:NPluginWindow x:Class="NPlugin.UI.Views.HeatLoss.SpatialLevelMappingWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:infra="clr-namespace:NPlugin.UI.Infrastructure"
+    Title="Сопоставление уровней" Width="920" Height="460" MinWidth="680" MinHeight="300" WindowStartupLocation="CenterScreen">
+    <DockPanel Margin="14">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10"
+            Text="Для этих уровней АР нет однозначного соответствия в ОВиК. Выберите уровень по отметке и проверьте смещение. Высота будущего пространства будет взята из помещения АР. Строки без выбора останутся в диагностике." />
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Пропустить" IsCancel="True" Margin="0,0,8,0" />
+            <Button Content="Подтвердить соответствия" IsDefault="True" Click="ConfirmClick" />
+        </StackPanel>
+        <DataGrid ItemsSource="{Binding}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Уровень АР" Binding="{Binding SourceName}" Width="*" IsReadOnly="True" />
+                <DataGridTextColumn Header="Отметка, м" Binding="{Binding SourceElevationM, StringFormat={}{0:0.000}}" Width="110" IsReadOnly="True" />
+                <DataGridTextColumn Header="Помещений" Binding="{Binding RoomCount}" Width="100" IsReadOnly="True" />
+                <DataGridTemplateColumn Header="Уровень ОВиК" Width="2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedLevel, Mode=TwoWay}" DisplayMemberPath="Label" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Смещение, м" Binding="{Binding OffsetText, Mode=OneWay}" Width="115" IsReadOnly="True" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</infra:NPluginWindow>
