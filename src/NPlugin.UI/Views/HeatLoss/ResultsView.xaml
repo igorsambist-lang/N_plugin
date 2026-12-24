@@ -27,6 +27,8 @@
             <WrapPanel Margin="0,0,0,5">
                 <TextBlock Text="Наружная t, °C" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox Text="{Binding DesignTemperatureText, UpdateSourceTrigger=LostFocus}" Width="80" Margin="0,0,12,0" />
+                <TextBlock Text="Ветер, м/с" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Text="{Binding WindSpeedText, UpdateSourceTrigger=LostFocus}" Width="65" Margin="0,0,12,0" />
                 <TextBlock Text="Источник климата" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox Text="{Binding ClimateSource, UpdateSourceTrigger=LostFocus}" Width="220" Margin="0,0,12,0" />
                 <TextBlock Text="Основание отсутствия отдельной инфильтрации" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -38,6 +40,7 @@
             <TextBox Text="{Binding GroundLevelText, UpdateSourceTrigger=PropertyChanged}" Width="80" Margin="0,0,12,0" />
             <Button Content="{infra:Tr Results_SectorSettings}" Command="{Binding SectorSettingsCommand}" Margin="0,0,8,0" />
             <Button Content="{infra:Tr Results_Journal}" Command="{Binding JournalSettingsCommand}" Margin="0,0,8,0" />
+            <Button Content="Проверить грунт и воздух" Command="{Binding ReviewInputCommand}" Margin="0,0,6,0" />
             <Button Content="Шаблон Г.7 / воздух" Command="{Binding ExportInputCommand}" Margin="0,0,6,0" />
             <Button Content="Загрузить исходные данные" Command="{Binding ImportInputCommand}" Margin="0,0,6,0" />
             <Button Content="Сбросить данные" Command="{Binding ClearInputCommand}" />

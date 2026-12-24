@@ -684,6 +684,18 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         }
     }
 
+    public string WindSpeedText
+    {
+        get => _profile.DesignWindSpeed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value)) _profile.DesignWindSpeed = null;
+            else if (double.TryParse(value.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var speed)
+                && speed >= 0 && !double.IsInfinity(speed)) _profile.DesignWindSpeed = speed;
+            else return;
+            OnPropertyChanged(); MarkCurrentResultStale();
+        }
+    }
     public string ClimateSource
     {
         get => _profile.ClimateSource ?? "";
@@ -981,6 +993,7 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     private AnalysisSnapshot _snapshot;
 
     private HeatLossIntegratedInput _calculationInput;
+    public RelayCommand ReviewInputCommand { get; }
     public RelayCommand ExportInputCommand { get; }
     public RelayCommand ImportInputCommand { get; }
     public RelayCommand ClearInputCommand { get; }
@@ -1045,6 +1058,16 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         RowsView.Filter = FilterRow;
 
         CalculateCommand = new RelayCommand(_ => CalculateRequested?.Invoke(), _ => !Busy);
+        ReviewInputCommand = new RelayCommand(_ =>
+        {
+            var input = NPlugin.Core.Json.Deserialize<HeatLossIntegratedInput>(NPlugin.Core.Json.Serialize(_calculationInput));
+            if (new HeatLossInputsWindow(input).ShowDialog() != true) return;
+            _profile.SupplementalGeometryRevision = input.Transmission.GeometryRevision;
+            _profile.GroundInputs = input.Ground;
+            _profile.AirInput = input.Air;
+            MarkCurrentResultStale();
+            SetJournalNote("Исходные данные сохранены. Повторите расчёт для проверки.");
+        }, _ => !Busy && _calculationInput != null);
         ExportInputCommand = new RelayCommand(_ => ExportCalculationInput(), _ => !Busy && _calculationInput != null);
         ImportInputCommand = new RelayCommand(_ => ImportCalculationInput(), _ => !Busy && _calculationInput != null);
         ClearInputCommand = new RelayCommand(_ => { _profile.GroundInputs.Clear(); _profile.AirInput = null; _profile.SupplementalGeometryRevision = null; MarkCurrentResultStale(); }, _ => !Busy);
