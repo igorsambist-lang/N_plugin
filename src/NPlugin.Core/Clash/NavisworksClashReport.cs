@@ -53,6 +53,9 @@ public class NavisworksClashObject
     public long? ElementId { get; set; }
     public string UniqueId { get; set; } = "";
     public string LinkInstanceId { get; set; } = "";
+    public List<string> LinkInstancePath { get; set; } = new List<string>();
+    public string ModelId { get; set; } = "";
+    public string InstancePath { get; set; } = "";
     public string ItemName { get; set; } = "";
     public string Category { get; set; } = "";
     public string ModelName { get; set; } = "";
@@ -101,7 +104,10 @@ public static class NavisworksClashReportReader
                     var target = result.Objects[index];
                     target.UniqueId = source.UniqueId ?? target.UniqueId;
                     target.LinkInstanceId = source.LinkInstanceId ?? target.LinkInstanceId;
+                    target.LinkInstancePath = source.LinkInstancePath ?? target.LinkInstancePath;
                     target.ElementId = source.ElementId ?? target.ElementId;
+                    target.ModelId = source.ModelId ?? target.ModelId;
+                    target.InstancePath = source.InstancePath ?? target.InstancePath;
                 }
             }
         }

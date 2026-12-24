@@ -1,0 +1,268 @@
+{
+  "manifest": {
+    "schemaVersion": "1.0",
+    "projectId": "SYNTHETIC-P01",
+    "clashTaskId": "TASK-01",
+    "sourceRunId": "R202612210001",
+    "analysisRunId": "A202612210002",
+    "analysisProfileId": "clash-analysis-default",
+    "analysisProfileVersion": 1,
+    "priorityPolicyId": "clash-priority-default",
+    "priorityPolicyVersion": 1,
+    "featureSchemaVersion": "1.0",
+    "mlModelVersion": null,
+    "decisionBasis": "Rules; ML not trained",
+    "engineVersion": "E2.1-E2.2",
+    "state": "ReadyForReview",
+    "currentStage": "Готово к проверке координатором",
+    "progressPercent": 100,
+    "isIncomplete": false,
+    "publicationAllowed": true,
+    "createdAtUtc": "2026-12-21T10:00:00Z",
+    "updatedAtUtc": "2026-12-21T10:00:02Z",
+    "completedAtUtc": "2026-12-21T10:00:02Z",
+    "sourceSnapshotSha256": "c3ludGhldGljLW1hbmlmZXN0",
+    "sourceConfigurationSha256": "c3ludGhldGljLWNvbmZpZw==",
+    "sourceNwfSha256": "c3ludGhldGljLW53Zg==",
+    "sourceModelSha256": { "MEP": "c3ludGhldGljLW53Yw==" },
+    "resultCount": 1,
+    "groupCount": 1,
+    "pendingReviewCount": 1,
+    "lastError": ""
+  },
+  "results": [
+    {
+      "resultId": "11111111-1111-1111-1111-111111111111",
+      "analyticalGroupId": "AG-synthetic-01",
+      "duplicateOfResultId": "",
+      "record": {
+        "source": {
+          "projectId": "SYNTHETIC-P01",
+          "runId": "R202612210001",
+          "sourceRevision": "synthetic-revision-1",
+          "testId": "T-MEP-KR-HARD",
+          "resultId": "11111111-1111-1111-1111-111111111111",
+          "nativeGuid": "11111111-1111-1111-1111-111111111111",
+          "kind": "Hard",
+          "status": "New",
+          "elementA": {
+            "modelId": "MEP",
+            "linkInstanceId": "",
+            "uniqueId": "synthetic-duct-unique-id",
+            "elementId": 1001,
+            "stableItemGuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "displayName": "Synthetic duct"
+          },
+          "elementB": {
+            "modelId": "KR",
+            "linkInstanceId": "",
+            "uniqueId": "synthetic-beam-unique-id",
+            "elementId": 2001,
+            "stableItemGuid": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            "displayName": "Synthetic beam"
+          },
+          "point": { "x": 10.0, "y": 20.0, "z": 3.0 },
+          "distanceMeters": -0.05,
+          "groupId": "SOURCE-GROUP-UNCHANGED",
+          "isCritical": false,
+          "groupingValuesA": {
+            "builtin:Category": "Воздуховоды",
+            "builtin:System": "ОВ1",
+            "builtin:Level": "L1"
+          },
+          "groupingValuesB": {
+            "builtin:Category": "Балки",
+            "builtin:System": "КР",
+            "builtin:Level": "L1"
+          },
+          "comments": []
+        },
+        "elementA": {
+          "identity": {
+            "modelId": "MEP",
+            "linkInstanceId": "",
+            "uniqueId": "synthetic-duct-unique-id",
+            "elementId": 1001,
+            "stableItemGuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "displayName": "Synthetic duct"
+          },
+          "linkInstancePath": [],
+          "ifcGuid": "",
+          "discipline": "ОВ",
+          "category": "Воздуховоды",
+          "familyAndType": "Synthetic rectangular duct",
+          "system": "ОВ1",
+          "level": "L1",
+          "zone": "Z1",
+          "sourceSection": "ОВ",
+          "isPinned": false,
+          "isHosted": false,
+          "hasConnectorTopology": null,
+          "isGravityFlow": false,
+          "explicitMobility": "",
+          "outerWidthMillimeters": 400.0,
+          "outerHeightMillimeters": 300.0,
+          "outerDiameterMillimeters": null,
+          "localAxisInWorld": { "x": 1.0, "y": 0.0, "z": 0.0 },
+          "dataWarnings": [ "Read-only sidecar топологии Revit отсутствует." ],
+          "sourceQuality": { "identity": "VerifiedSnapshot", "connectors": "Missing" }
+        },
+        "elementB": {
+          "identity": {
+            "modelId": "KR",
+            "linkInstanceId": "",
+            "uniqueId": "synthetic-beam-unique-id",
+            "elementId": 2001,
+            "stableItemGuid": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            "displayName": "Synthetic beam"
+          },
+          "linkInstancePath": [],
+          "ifcGuid": "",
+          "discipline": "КР",
+          "category": "Балки",
+          "familyAndType": "Synthetic structural beam",
+          "system": "КР",
+          "level": "L1",
+          "zone": "Z1",
+          "sourceSection": "КР",
+          "isPinned": null,
+          "isHosted": null,
+          "hasConnectorTopology": null,
+          "isGravityFlow": null,
+          "explicitMobility": "",
+          "outerWidthMillimeters": 300.0,
+          "outerHeightMillimeters": 500.0,
+          "outerDiameterMillimeters": null,
+          "localAxisInWorld": { "x": 0.0, "y": 1.0, "z": 0.0 },
+          "dataWarnings": [],
+          "sourceQuality": { "identity": "VerifiedSnapshot", "connectors": "Missing" }
+        },
+        "toleranceMillimeters": 20.0,
+        "sourceToleranceUnit": "m",
+        "pointMillimeters": { "x": 10000.0, "y": 20000.0, "z": 3000.0 },
+        "worldCoordinateFrameId": "NavisworksDocumentWorld",
+        "distanceSemantics": "ClashDetectiveReportDistance_Unspecified",
+        "opening": {
+          "isExpected": false,
+          "isApprovedByResponsibleDiscipline": false,
+          "reference": "",
+          "responsibleDiscipline": "",
+          "hostStableKey": "",
+          "requiredWidthMillimeters": null,
+          "requiredHeightMillimeters": null
+        },
+        "hasVerifiedSolidGeometry": true,
+        "hasCompleteNeighborGeometry": true,
+        "isDuplicateReport": false,
+        "connectedClashCount": 0,
+        "dataWarnings": []
+      },
+      "assessment": {
+        "classification": "ActionableReal",
+        "severity": "Critical",
+        "disposition": "LocalReroute",
+        "decisionBasis": "Rules",
+        "mlModelVersion": null,
+        "calibratedConfidence": null,
+        "features": {
+          "schemaVersion": "1.0",
+          "numeric": {
+            "tolerance_mm": 20.0,
+            "has_verified_geometry": 1.0,
+            "has_complete_neighbors": 1.0,
+            "connected_clash_count": 0.0,
+            "opening_expected": 0.0,
+            "opening_approved": 0.0,
+            "a_outer_width_mm": 400.0,
+            "a_outer_height_mm": 300.0
+          },
+          "categorical": {
+            "clash_kind": "Hard",
+            "native_status": "New",
+            "category_pair": "Балки|Воздуховоды",
+            "system_pair": "КР|ОВ1",
+            "discipline_pair": "КР|ОВ"
+          },
+          "missing": [ "a_connector_topology", "b_connector_topology" ]
+        },
+        "evidence": [
+          {
+            "ruleId": "release-structure",
+            "message": "Конструктив КР зафиксирован; воздуховод является объектом будущего геометрического поиска.",
+            "source": "policy.snapshot.json",
+            "policyVersion": "clash-priority-default:v1"
+          }
+        ],
+        "warnings": [ "Пример не содержит подтверждённой топологии коннекторов." ],
+        "requiredDisciplineChecks": []
+      },
+      "candidates": [
+        {
+          "candidateId": "CANDIDATE-SCHEMATIC-01",
+          "kind": "Move",
+          "target": {
+            "modelId": "MEP",
+            "linkInstanceId": "",
+            "uniqueId": "synthetic-duct-unique-id",
+            "elementId": 1001,
+            "stableItemGuid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "displayName": "Synthetic duct"
+          },
+          "affectedElementIds": [ "synthetic-duct-unique-id" ],
+          "worldCoordinateFrameId": "NavisworksDocumentWorld",
+          "units": "mm",
+          "translation": { "x": 100.0, "y": 0.0, "z": 0.0 },
+          "proposedCenterline": [],
+          "fixedAnchors": [],
+          "dependentOperations": [],
+          "sourceRevisionHash": "c3ludGhldGljLXJldmlzaW9u",
+          "geometryValidation": "Approximate",
+          "constraintChecks": [
+            {
+              "checkId": "connector-topology",
+              "state": "NeedsData",
+              "details": "Коннекторы не извлечены.",
+              "source": "RevitSidecar"
+            }
+          ],
+          "requiredDisciplineChecks": [ "ОВ" ],
+          "alternativeCandidateIds": [],
+          "eligibleForExecutionHandoff": false,
+          "rejectionReasons": []
+        }
+      ],
+      "review": {
+        "state": "Pending",
+        "classification": null,
+        "severity": null,
+        "resolution": "Open",
+        "selectedCandidateId": "",
+        "reasonCode": "",
+        "comment": "",
+        "evidenceReference": "",
+        "scope": "Result",
+        "author": "",
+        "atUtc": null,
+        "synchronizationState": "NotRequired",
+        "lastActionId": ""
+      },
+      "nativeStatusBefore": "New",
+      "nativeStatusAfter": "New",
+      "revision": 0,
+      "isStale": false
+    }
+  ],
+  "groups": [
+    {
+      "groupId": "AG-synthetic-01",
+      "displayName": "Балки / Воздуховоды · результатов: 1",
+      "kind": "Single",
+      "resultIds": [ "11111111-1111-1111-1111-111111111111" ],
+      "sourceGroupIds": [ "SOURCE-GROUP-UNCHANGED" ],
+      "reasons": [],
+      "requiresManualSplit": false,
+      "isManuallyEdited": false
+    }
+  ],
+  "warnings": [ "Синтетический golden fixture; не является инженерным нормативом." ]
+}

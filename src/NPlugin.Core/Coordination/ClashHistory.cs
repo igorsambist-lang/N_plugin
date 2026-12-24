@@ -229,6 +229,8 @@ public sealed class RunHistoryStore
         var result = new List<ClashRunSnapshot>();
         foreach (var manifest in Directory.GetFiles(projectRoot, "manifest.json", SearchOption.AllDirectories))
         {
+            var runDirectory = Path.GetDirectoryName(manifest);
+            if (!string.Equals(Path.GetDirectoryName(runDirectory), projectRoot, StringComparison.OrdinalIgnoreCase)) continue;
             var snapshot = Json.Deserialize<ClashRunSnapshot>(File.ReadAllText(manifest));
             if (snapshot != null) result.Add(snapshot);
         }

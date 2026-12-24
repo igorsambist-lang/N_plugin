@@ -18,7 +18,16 @@
       <HintPath>$(ProgramFiles)\Autodesk\Navisworks Manage 2025\Autodesk.Navisworks.Clash.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Autodesk.Navisworks.ComApi">
+      <HintPath>$(ProgramFiles)\Autodesk\Navisworks Manage 2025\Autodesk.Navisworks.ComApi.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Autodesk.Navisworks.Interop.ComApi">
+      <HintPath>$(ProgramFiles)\Autodesk\Navisworks Manage 2025\Autodesk.Navisworks.Interop.ComApi.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="System.Drawing" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="WindowsBase" />
   </ItemGroup>
 </Project>

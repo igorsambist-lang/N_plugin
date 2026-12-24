@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nbim.pro/schemas/revit-topology-1.0.schema.json",
+  "title": "N Plugin read-only Revit topology sidecar",
+  "type": "object",
+  "required": [ "schemaVersion", "projectId", "sourceRunId", "createdAtUtc", "elements", "warnings" ],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "projectId": { "type": "string", "minLength": 1 },
+    "sourceRunId": { "type": "string", "minLength": 1 },
+    "sourceRevision": { "type": "string" },
+    "createdAtUtc": { "type": "string", "format": "date-time" },
+    "hostDocumentPath": { "type": "string" },
+    "elements": { "type": "array", "items": { "$ref": "#/$defs/element" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "element": {
+      "type": "object",
+      "required": [ "modelId", "uniqueId", "resolutionQuality", "isStraightSegment", "connectorTopologyVerified", "connectors", "warnings" ],
+      "properties": {
+        "modelId": { "type": "string" },
+        "modelName": { "type": "string" },
+        "linkInstancePath": { "type": "array", "items": { "type": "string" } },
+        "uniqueId": { "type": "string" },
+        "elementId": { "type": [ "integer", "null" ] },
+        "resolutionQuality": { "enum": [ "Resolved", "Unresolved", "Ambiguous" ] },
+        "sourceDocumentPath": { "type": "string" },
+        "sourceWriteTimeUtc": { "type": [ "string", "null" ], "format": "date-time" },
+        "sourceFileLength": { "type": [ "integer", "null" ], "minimum": 0 },
+        "sourceFileSha256": { "type": "string" },
+        "isPinned": { "type": [ "boolean", "null" ] },
+        "isHosted": { "type": [ "boolean", "null" ] },
+        "isGravityFlow": { "type": [ "boolean", "null" ] },
+        "slope": { "type": [ "number", "null" ] },
+        "nominalDiameterMillimeters": { "type": [ "number", "null" ], "exclusiveMinimum": 0 },
+        "nominalDiameterSource": { "type": "string" },
+        "profileShape": { "type": "string" },
+        "widthMillimeters": { "type": [ "number", "null" ], "exclusiveMinimum": 0 },
+        "heightMillimeters": { "type": [ "number", "null" ], "exclusiveMinimum": 0 },
+        "routingPrimarySizeMillimeters": { "type": [ "number", "null" ], "exclusiveMinimum": 0 },
+        "routingPrimarySizeSource": { "type": "string" },
+        "flowCubicMetersPerSecond": { "type": [ "number", "null" ], "exclusiveMinimum": 0 },
+        "flowSource": { "type": "string" },
+        "airTemperatureCelsius": { "type": [ "number", "null" ] },
+        "airTemperatureSource": { "type": "string" },
+        "roughnessMillimeters": { "type": [ "number", "null" ], "minimum": 0 },
+        "roughnessSource": { "type": "string" },
+        "isFlexibleDuct": { "type": [ "boolean", "null" ] },
+        "systemCriticalPathVerified": { "type": "boolean" },
+        "systemCriticalPathPressureLossPascals": { "type": [ "number", "null" ], "minimum": 0 },
+        "systemCriticalPathSource": { "type": "string" },
+        "systemName": { "type": "string" },
+        "isStraightSegment": { "type": "boolean" },
+        "segmentStart": { "$ref": "#/$defs/point" },
+        "segmentEnd": { "$ref": "#/$defs/point" },
+        "endpointsAllowTranslation": { "type": [ "boolean", "null" ] },
+        "connectorTopologyVerified": { "type": "boolean" },
+        "routingPreferencesVerified": { "type": "boolean" },
+        "preferredJunctionType": { "type": "string" },
+        "routingPreferences": { "type": "array", "items": { "$ref": "#/$defs/routingPreference" } },
+        "connectors": { "type": "array", "items": { "$ref": "#/$defs/connector" } },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "routingPreference": {
+      "type": "object",
+      "required": [ "groupType", "partName", "criteriaCount" ],
+      "properties": {
+        "groupType": { "type": "string" },
+        "partId": { "type": [ "integer", "null" ] },
+        "partName": { "type": "string" },
+        "description": { "type": "string" },
+        "criteriaCount": { "type": "integer", "minimum": 0 },
+        "criteriaVerified": { "type": "boolean" },
+        "criteria": { "type": "array", "items": { "$ref": "#/$defs/routingCriterion" } },
+        "supportedAnglesDegrees": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 } },
+        "supportedAnglesSource": { "type": "string" },
+        "lossCoefficient": { "type": [ "number", "null" ], "minimum": 0 },
+        "lossCoefficientSource": { "type": "string" }
+      }
+    },
+    "routingCriterion": {
+      "type": "object",
+      "required": [ "criterionType", "rangeSemantics" ],
+      "properties": {
+        "criterionType": { "type": "string" },
+        "rangeSemantics": { "enum": [ "All", "None", "Explicit", "Unknown" ] },
+        "minimumSizeMillimeters": { "type": [ "number", "null" ] },
+        "maximumSizeMillimeters": { "type": [ "number", "null" ] },
+        "sourceUnit": { "type": "string" }
+      }
+    },
+    "connector": {
+      "type": "object",
+      "required": [ "origin", "isConnected", "ownerUniqueId", "connectedOwnerUniqueIds" ],
+      "properties": {
+        "origin": { "$ref": "#/$defs/point" },
+        "isConnected": { "type": "boolean" },
+        "ownerUniqueId": { "type": "string" },
+        "connectedOwnerUniqueIds": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "point": {
+      "type": [ "object", "null" ],
+      "required": [ "x", "y", "z" ],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    }
+  }
+}

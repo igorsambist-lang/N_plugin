@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NPlugin.Core;
 using NPlugin.Core.Coordination;
+using NPlugin.Core.ClashAnalysis;
 
 namespace NPlugin.Manager.Services;
 
@@ -59,6 +60,7 @@ public sealed class CoordinationBackgroundWorker : IDisposable
                 if (item != null)
                 {
                     if (item.Kind == "clash.run") await ProcessAsync(item, owner);
+                    else if (item.Kind == "clash.analysis") await ProcessAnalysisAsync(item, owner);
                     continue;
                 }
             }
@@ -99,6 +101,8 @@ public sealed class CoordinationBackgroundWorker : IDisposable
         {
             await _runService.RunAsync(task, runCancellation.Token);
             _queue.Complete(item.JobId, owner, task.State == CoordinationTaskState.Completed ? "Completed" : "PartiallyCompleted");
+            if (task.State == CoordinationTaskState.Completed && task.RunAnalysisAfterSuccessfulRun && ClashAnalysisFeature.IsEnabled)
+                EnqueueAnalysis(task);
         }
         catch (OperationCanceledException)
         {
@@ -126,6 +130,63 @@ public sealed class CoordinationBackgroundWorker : IDisposable
                 EnqueueNextRun(task);
             Changed?.Invoke();
         }
+    }
+
+    private async Task ProcessAnalysisAsync(HeavyWorkItem item, string owner)
+    {
+        var payload = Json.Deserialize<AnalysisQueuePayload>(item.PayloadJson);
+        var task = payload == null ? null : _store.Get(payload.TaskId);
+        if (task == null)
+        {
+            _queue.Complete(item.JobId, owner, "Failed");
+            return;
+        }
+        using var heartbeat = new Timer(_ => _queue.Heartbeat(item.JobId, owner, DateTime.UtcNow), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+        using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        lock (_cancellationGate)
+        {
+            _activeTaskId = task.TaskId;
+            _activeRunCancellation = runCancellation;
+        }
+        try
+        {
+            await new ClashAnalysisRunService(_store).RunAsync(task, payload.SourceRunId, PriorityPolicyResolver.DefaultProfile(), runCancellation.Token);
+            _queue.Complete(item.JobId, owner, "Completed");
+        }
+        catch (OperationCanceledException) { _queue.Complete(item.JobId, owner, _cts.IsCancellationRequested ? "Interrupted" : "Canceled"); }
+        catch (Exception ex)
+        {
+            Log.Warn("Clash analysis " + task.TaskId + ": " + ex.Message);
+            _queue.Complete(item.JobId, owner, "Failed");
+        }
+        finally
+        {
+            lock (_cancellationGate)
+            {
+                _activeTaskId = null;
+                _activeRunCancellation = null;
+            }
+            Changed?.Invoke();
+        }
+    }
+
+    private void EnqueueAnalysis(CoordinationTask task)
+    {
+        var item = new HeavyWorkItem
+        {
+            UniqueKey = task.TaskId + ":clash-analysis:" + task.LastRunId + ":default-v1",
+            Kind = "clash.analysis",
+            ReadyAtUtc = DateTime.UtcNow,
+            PayloadJson = Json.Serialize(new AnalysisQueuePayload { TaskId = task.TaskId, SourceRunId = task.LastRunId }),
+        };
+        item.RunId = item.JobId;
+        _queue.Enqueue(item);
+    }
+
+    private sealed class AnalysisQueuePayload
+    {
+        public string TaskId { get; set; } = "";
+        public string SourceRunId { get; set; } = "";
     }
 
     private void EnqueueNextRun(CoordinationTask task)

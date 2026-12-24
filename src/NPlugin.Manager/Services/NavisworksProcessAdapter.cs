@@ -72,9 +72,9 @@ public sealed class NavisworksProcessAdapter
         if (!File.Exists(responsePath)) throw new InvalidDataException("Адаптер Manage не вернул JSON-результат.");
         var result = Json.Deserialize<NavisworksAdapterResponse>(File.ReadAllText(responsePath));
         if (!result.Succeeded || result.RunId != request.RunId) throw new InvalidDataException(result.Error ?? "RunId ответа Manage не совпадает с запросом.");
-        if (request.Operation == "AnalyzeNwc")
+        if (request.Operation == "AnalyzeNwc" || request.Operation == "ExtractAnalysisGeometry")
         {
-            if (!File.Exists(result.AnalysisJsonPath)) throw new FileNotFoundException("Анализ NWC не создан.", result.AnalysisJsonPath);
+            if (!File.Exists(result.AnalysisJsonPath)) throw new FileNotFoundException("Анализ NWC/снимок геометрии не создан.", result.AnalysisJsonPath);
             return result;
         }
         if (request.Operation == "VerifyNwd")

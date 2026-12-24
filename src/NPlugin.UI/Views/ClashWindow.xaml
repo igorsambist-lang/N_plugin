@@ -114,6 +114,7 @@
             <Button Content="{ui:Tr Clash_Isolate}" Command="{Binding IsolateCommand}" Margin="0,0,6,0" />
             <Button Content="{ui:Tr Clash_SectionBox}" Command="{Binding ShowViewCommand}" Margin="0,0,6,0" />
             <Button Content="Экспорт ответов JSON" Command="{Binding ExportResponsesCommand}" Margin="0,0,6,0" />
+            <Button Content="Sidecar топологии" Command="{Binding ExportTopologyCommand}" Margin="0,0,6,0" ToolTip="Read-only извлечение LocationCurve, коннекторов и связей без транзакции." />
             <Button Content="{ui:Tr Clash_ExportExcel}" Command="{Binding ExportExcelCommand}" />
         </StackPanel>
     </Grid>

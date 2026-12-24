@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NPlugin.Core;
 using NPlugin.Core.Clash;
+using NPlugin.Core.ClashAnalysis;
 using NPlugin.Core.Coordination;
 using NPlugin.Core.Exporting;
 using NPlugin.Core.Remote;
@@ -71,6 +72,7 @@ public sealed class CoordinationRunService
                 UpdateProgress(task, 85, "Сохранение и отчёты", "");
                 CoordinationReportWriter.CollectImages(request);
                 var snapshot = CreateSnapshot(task, runId, response, request.Tests);
+                snapshot.Artifacts.Add(new RunArtifact { Kind = "WorkingNWF", Path = response.WorkingNwfPath });
                 var archivedNwf = Path.Combine(runDirectory, "Snapshot-" + runId + ".nwf");
                 File.Copy(response.WorkingNwfPath, archivedNwf, true);
                 var nwfArtifact = snapshot.Artifacts.FirstOrDefault(artifact => artifact.Kind == "NWF");
@@ -293,6 +295,7 @@ public sealed class CoordinationRunService
             pair.Key.ExportedAtUtc = DateTime.UtcNow;
             pair.Key.ExporterVersion = template.RevitVersion;
             pair.Key.FreshnessUnknown = true;
+            if (File.Exists(pair.Key.RvtPath)) pair.Key.RvtSha256 = ClashAnalysisHash.File(pair.Key.RvtPath);
         }
         foreach (var file in Directory.GetFiles(localExportDirectory, "*.nwc"))
         {
@@ -441,6 +444,8 @@ public sealed class CoordinationRunService
         IList<NavisworksAdapterTest> executedTests)
     {
         var report = NavisworksClashReportReader.Load(response.ExchangeXmlPath);
+        var metadataPath = response.ExchangeXmlPath + ".nplugin.json";
+        var metadata = File.Exists(metadataPath) ? Json.Deserialize<ClashExchangeMetadata>(File.ReadAllText(metadataPath)) : null;
         var snapshot = new ClashRunSnapshot
         {
             ProjectId = task.ProjectId,
@@ -478,6 +483,8 @@ public sealed class CoordinationRunService
             foreach (var result in test.Results)
             {
                 var detailed = response.Results?.FirstOrDefault(item => item.NativeGuid == result.Guid && item.TestId == (planned?.TestId ?? test.Name));
+                var metadataResult = metadata?.Tests.FirstOrDefault(item => item.TestId == (planned?.TestId ?? "") || item.Name == test.Name)
+                    ?.Results.FirstOrDefault(item => item.NativeGuid == result.Guid || item.ResultId == result.Guid);
                 var record = new ClashResultRecord
                 {
                     ProjectId = task.ProjectId,
@@ -487,8 +494,8 @@ public sealed class CoordinationRunService
                     NativeGuid = result.Guid ?? "",
                     Status = NativeClashStatusInfo.Parse(string.IsNullOrWhiteSpace(result.Status) ? "New" : result.Status),
                     Kind = planned?.Kind ?? ClashKind.Hard,
-                    ElementA = Identity(result.Objects.ElementAtOrDefault(0)),
-                    ElementB = Identity(result.Objects.ElementAtOrDefault(1)),
+                    ElementA = Identity(result.Objects.ElementAtOrDefault(0), metadataResult?.Objects.ElementAtOrDefault(0)),
+                    ElementB = Identity(result.Objects.ElementAtOrDefault(1), metadataResult?.Objects.ElementAtOrDefault(1)),
                     GroupId = detailed?.GroupId ?? result.GroupName ?? "",
                     GroupingValuesA = detailed?.GroupingValuesA ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                     GroupingValuesB = detailed?.GroupingValuesB ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
@@ -499,6 +506,12 @@ public sealed class CoordinationRunService
                         Z = result.PointZFeet.Value * 0.3048,
                     } : null,
                     DistanceMeters = result.Distance,
+                    Comments = result.Comments.Select(comment => new ClashResultComment
+                    {
+                        Author = comment.Author ?? "",
+                        Text = comment.Body ?? "",
+                        CreatedAtUtc = comment.CreatedAt?.ToUniversalTime() ?? DateTime.MinValue,
+                    }).ToList(),
                 };
                 snapshot.Results.Add(record);
             }
@@ -511,14 +524,19 @@ public sealed class CoordinationRunService
         return snapshot;
     }
 
-    private static ClashElementIdentity Identity(NavisworksClashObject item)
+    private static ClashElementIdentity Identity(NavisworksClashObject item, ClashExchangeObjectMetadata metadata)
     {
-        if (item == null) return new ClashElementIdentity();
+        if (item == null && metadata == null) return new ClashElementIdentity();
         return new ClashElementIdentity
         {
-            ModelId = ModelIdentity.HashPath(string.IsNullOrWhiteSpace(item.ModelPath) ? item.ModelName : item.ModelPath),
-            ElementId = item.ElementId,
-            DisplayName = item.ItemName ?? "",
+            ModelId = !string.IsNullOrWhiteSpace(metadata?.ModelId) ? metadata.ModelId : string.IsNullOrWhiteSpace(item?.ModelPath) ? "" : ModelIdentity.HashPath(item.ModelPath),
+            ElementId = metadata?.ElementId ?? item?.ElementId,
+            UniqueId = metadata?.UniqueId ?? "",
+            LinkInstanceId = metadata?.LinkInstanceId ?? "",
+            LinkInstancePath = metadata?.LinkInstancePath ?? new List<string>(),
+            StableItemGuid = metadata?.StableItemGuid ?? "",
+            InstancePath = metadata?.InstancePath ?? "",
+            DisplayName = item?.ItemName ?? "",
         };
     }
 

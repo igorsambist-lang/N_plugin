@@ -53,6 +53,10 @@ public class ClashRow : ViewModelBase
     public string BUniqueId { get; set; } = "";
     public string ALinkInstanceId { get; set; } = "";
     public string BLinkInstanceId { get; set; } = "";
+    public string AModelId { get; set; } = "";
+    public string BModelId { get; set; } = "";
+    public string AInstancePath { get; set; } = "";
+    public string BInstancePath { get; set; } = "";
     public string ExistingComments { get; set; } = "";
     public double? PointXFeet { get; set; }
     public double? PointYFeet { get; set; }
@@ -170,6 +174,7 @@ public class ClashViewModel : ViewModelBase
     public event Action<ClashRow> IsolateRequested;
     public event Action<IEnumerable<ClashRow>> ExportExcelRequested;
     public event Action<IEnumerable<ClashRow>> ExportResponsesRequested;
+    public event Action<IEnumerable<ClashRow>> ExportTopologyRequested;
     public event Action<ClashRow> AutoCheckRequested;
 
     public RelayCommand RunCommand { get; }
@@ -180,6 +185,7 @@ public class ClashViewModel : ViewModelBase
     public RelayCommand IsolateCommand { get; }
     public RelayCommand ExportExcelCommand { get; }
     public RelayCommand ExportResponsesCommand { get; }
+    public RelayCommand ExportTopologyCommand { get; }
     public RelayCommand AutoCheckCommand { get; }
     public RelayCommand CancelCommand { get; }
 
@@ -201,6 +207,7 @@ public class ClashViewModel : ViewModelBase
         ExportExcelCommand = new RelayCommand(_ => ExportExcelRequested?.Invoke(Clashes),
             _ => Clashes.Count > 0 && !Busy);
         ExportResponsesCommand = new RelayCommand(_ => ExportResponses(), _ => Clashes.Count > 0 && !Busy);
+        ExportTopologyCommand = new RelayCommand(_ => ExportTopologyRequested?.Invoke(Clashes), _ => Clashes.Count > 0 && !Busy);
         AutoCheckCommand = new RelayCommand(_ => AutoCheckRequested?.Invoke(SelectedClash), _ => SelectedClash != null && !Busy);
         CancelCommand = new RelayCommand(_ => CancelRequested = true, _ => Busy);
     }
@@ -350,6 +357,10 @@ public class ClashViewModel : ViewModelBase
             BUniqueId = b.UniqueId ?? "",
             ALinkInstanceId = a.LinkInstanceId ?? "",
             BLinkInstanceId = b.LinkInstanceId ?? "",
+            AModelId = a.ModelId ?? "",
+            BModelId = b.ModelId ?? "",
+            AInstancePath = a.InstancePath ?? "",
+            BInstancePath = b.InstancePath ?? "",
             ExistingComments = string.Join("\n", result.Comments.Select(comment => comment.Author + ": " + comment.Body)),
             PointXFeet = result.PointXFeet,
             PointYFeet = result.PointYFeet,

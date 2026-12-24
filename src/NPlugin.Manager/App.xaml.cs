@@ -32,6 +32,50 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         var args = e.Args ?? Array.Empty<string>();
+        var previewProbe = args.ToList().IndexOf("--render-clash-preview-probe");
+        if (previewProbe >= 0 && previewProbe + 1 < args.Length)
+        {
+            base.OnStartup(e);
+            try { Views.ClashSchematicPreviewWindow.RenderProbe(args[previewProbe + 1]); Shutdown(0); }
+            catch (Exception ex) { Console.Error.WriteLine(ex); Shutdown(2); }
+            return;
+        }
+        var uiProbe = args.ToList().IndexOf("--clash-analysis-ui-probe");
+        if (uiProbe >= 0 && uiProbe + 2 < args.Length)
+        {
+            base.OnStartup(e);
+            try
+            {
+                var result = ClashAnalysisUiProbe.Run(int.Parse(args[uiProbe + 1], CultureInfo.InvariantCulture), args[uiProbe + 2]);
+                System.IO.File.WriteAllText(args[uiProbe + 2] + ".json", Json.Serialize(result));
+                Console.WriteLine(Json.Serialize(result));
+                Shutdown(0);
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); Shutdown(2); }
+            return;
+        }
+        var policyProbe = args.ToList().IndexOf("--priority-policy-editor-probe");
+        if (policyProbe >= 0 && policyProbe + 1 < args.Length)
+        {
+            base.OnStartup(e);
+            try { Views.PriorityPolicyEditorWindow.RenderProbe(args[policyProbe + 1]); Shutdown(0); }
+            catch (Exception ex) { Console.Error.WriteLine(ex); Shutdown(2); }
+            return;
+        }
+        var bcfProbe = args.ToList().IndexOf("--clash-analysis-bcf-probe");
+        if (bcfProbe >= 0 && bcfProbe + 2 < args.Length)
+        {
+            base.OnStartup(e);
+            try
+            {
+                var result = ClashAnalysisBcfProbe.Run(args[bcfProbe + 1], args[bcfProbe + 2]);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(args[bcfProbe + 1], "probe.json"), Json.Serialize(result));
+                Console.WriteLine(Json.Serialize(result));
+                Shutdown(result.Valid ? 0 : 2);
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); Shutdown(2); }
+            return;
+        }
         var isExit = HasArg(args, "--exit");
         IsSetupMode = HasArg(args, "--setup");
         var isUpdates = HasArg(args, "--updates");

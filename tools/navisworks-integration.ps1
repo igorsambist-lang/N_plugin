@@ -76,5 +76,8 @@ $probe | ConvertTo-Json -Depth 10 | Set-Content -Path $probeRequest -Encoding UT
 & $runner $probeRequest
 if ($LASTEXITCODE -ne 0) { throw "Manage integration probe failed with exit code $LASTEXITCODE" }
 
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\navisworks-identity-audit.ps1') -Directory $OutputDirectory
+if ($LASTEXITCODE -ne 0) { throw "Identity audit failed with exit code $LASTEXITCODE" }
+
 Write-Host "Integration artifacts: $OutputDirectory"
 Write-Host 'The replacement NWC has identical payload and exercises reference reload, not changed-geometry reconciliation.'

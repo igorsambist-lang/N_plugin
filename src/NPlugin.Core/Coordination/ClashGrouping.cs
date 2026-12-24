@@ -25,16 +25,20 @@ public sealed class ClashElementIdentity
 {
     public string ModelId { get; set; } = "";
     public string LinkInstanceId { get; set; } = "";
+    public List<string> LinkInstancePath { get; set; } = new List<string>();
     public string UniqueId { get; set; } = "";
     public long? ElementId { get; set; }
     public string StableItemGuid { get; set; } = "";
+    public string InstancePath { get; set; } = "";
     public string DisplayName { get; set; } = "";
 
     public string StableKey()
     {
-        if (!string.IsNullOrWhiteSpace(StableItemGuid)) return "item:" + StableItemGuid;
-        if (!string.IsNullOrWhiteSpace(UniqueId)) return "revit:" + ModelId + ":" + LinkInstanceId + ":" + UniqueId;
-        return "unknown:" + ModelId + ":" + LinkInstanceId + ":" + (ElementId?.ToString() ?? "");
+        var linkPath = LinkInstancePath != null && LinkInstancePath.Count > 0 ? string.Join("/", LinkInstancePath) : LinkInstanceId;
+        if (!string.IsNullOrWhiteSpace(StableItemGuid) && !string.Equals(StableItemGuid, Guid.Empty.ToString(), StringComparison.OrdinalIgnoreCase)) return "item:" + StableItemGuid;
+        if (!string.IsNullOrWhiteSpace(UniqueId)) return "revit:" + ModelId + ":" + linkPath + ":" + UniqueId;
+        if (!string.IsNullOrWhiteSpace(InstancePath)) return "path:" + ModelId + ":" + linkPath + ":" + InstancePath;
+        return "unknown:" + ModelId + ":" + linkPath + ":" + (ElementId?.ToString() ?? "");
     }
 }
 

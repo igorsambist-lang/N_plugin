@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "1.0",
+  "projectId": "SYNTHETIC-P01",
+  "sourceRunId": "R202612210001",
+  "sourceRevision": "synthetic-revision-1",
+  "createdAtUtc": "2026-12-21T12:00:00Z",
+  "hostDocumentPath": "C:/synthetic/host.rvt",
+  "elements": [
+    {
+      "modelId": "MEP",
+      "modelName": "synthetic-mep.rvt",
+      "linkInstancePath": [],
+      "uniqueId": "synthetic-duct-unique-id",
+      "elementId": 1001,
+      "resolutionQuality": "Resolved",
+      "sourceDocumentPath": "C:/synthetic/synthetic-mep.rvt",
+      "sourceWriteTimeUtc": "2026-12-20T10:00:00Z",
+      "sourceFileLength": 1000,
+      "sourceFileSha256": "c3ludGhldGljLXJ2dA==",
+      "isPinned": false,
+      "isHosted": false,
+      "isGravityFlow": false,
+      "slope": 0.0,
+      "nominalDiameterMillimeters": null,
+      "nominalDiameterSource": "",
+      "profileShape": "Rectangular",
+      "widthMillimeters": 200.0,
+      "heightMillimeters": 100.0,
+      "routingPrimarySizeMillimeters": 100.0,
+      "routingPrimarySizeSource": "NPlugin Routing Primary Size; project-defined PrimarySizeCriterion mapping",
+      "flowCubicMetersPerSecond": 0.2,
+      "flowSource": "RBS_DUCT_FLOW_PARAM; absolute value; Revit internal ft³/s",
+      "airTemperatureCelsius": 20.0,
+      "airTemperatureSource": "NPlugin Air Temperature Celsius; Revit internal Kelvin",
+      "roughnessMillimeters": 0.09,
+      "roughnessSource": "DuctType roughness; BuiltInParameter -1140204; Revit internal feet",
+      "isFlexibleDuct": false,
+      "systemCriticalPathVerified": true,
+      "systemCriticalPathPressureLossPascals": 1200.0,
+      "systemCriticalPathSource": "MEPSystem.GetCriticalPathSectionNumbers + MEPSection.TotalPressureLoss; kgf/ft² → Pa",
+      "systemName": "ОВ1",
+      "isStraightSegment": true,
+      "segmentStart": { "x": 0.0, "y": 0.0, "z": 3000.0 },
+      "segmentEnd": { "x": 1000.0, "y": 0.0, "z": 3000.0 },
+      "endpointsAllowTranslation": null,
+      "connectorTopologyVerified": true,
+      "routingPreferencesVerified": true,
+      "preferredJunctionType": "Tee",
+      "routingPreferences": [
+        {
+          "groupType": "Elbows",
+          "partId": 42,
+          "partName": "Synthetic elbow",
+          "description": "Synthetic rule; angle and fitting geometry are not verified",
+          "criteriaCount": 1,
+          "criteriaVerified": true,
+          "supportedAnglesDegrees": [ 45.0, 90.0 ],
+          "supportedAnglesSource": "NPlugin Supported Angles on MEPPartId; project-declared fitting constraint",
+          "lossCoefficient": 0.6,
+          "lossCoefficientSource": "ParameterTypeId.RbsLossCoefficient; DuctLossMethodType.Coefficient",
+          "criteria": [
+            {
+              "criterionType": "PrimarySizeCriterion",
+              "rangeSemantics": "Explicit",
+              "minimumSizeMillimeters": 50.0,
+              "maximumSizeMillimeters": 150.0,
+              "sourceUnit": "RevitInternalFeet"
+            }
+          ]
+        }
+      ],
+      "connectors": [
+        {
+          "origin": { "x": 0.0, "y": 0.0, "z": 3000.0 },
+          "isConnected": false,
+          "ownerUniqueId": "synthetic-duct-unique-id",
+          "connectedOwnerUniqueIds": []
+        },
+        {
+          "origin": { "x": 1000.0, "y": 0.0, "z": 3000.0 },
+          "isConnected": true,
+          "ownerUniqueId": "synthetic-duct-unique-id",
+          "connectedOwnerUniqueIds": [ "synthetic-next-duct" ]
+        }
+      ],
+      "warnings": [ "Синтетический пример; перенос endpoints не подтверждён." ]
+    }
+  ],
+  "warnings": []
+}

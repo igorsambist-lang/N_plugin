@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NPlugin.Core;
 using NPlugin.Core.Coordination;
+using NPlugin.Core.ClashAnalysis;
 using NPlugin.Manager.Services;
 using NPlugin.UI.Infrastructure;
 
@@ -102,6 +103,7 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
     public RelayCommand OpenWorkingNwfCommand { get; }
     public RelayCommand ScheduleCommand { get; }
     public RelayCommand DecisionsCommand { get; }
+    public RelayCommand AnalysisCommand { get; }
     public RelayCommand RefreshCommand { get; }
 
     public CoordinationTasksViewModel(CoordinationTaskStore store = null, CoordinationRunService runService = null)
@@ -128,6 +130,7 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
         }, _ => SelectedTask != null);
         ScheduleCommand = new RelayCommand(_ => OpenWizard(SelectedTask?.Task, 8), _ => SelectedTask != null);
         DecisionsCommand = new RelayCommand(_ => new Views.CoordinationDecisionWindow().ShowDialog());
+        AnalysisCommand = new RelayCommand(_ => OpenAnalysis(), _ => SelectedTask != null && ClashAnalysisFeature.IsEnabled);
         RefreshCommand = new RelayCommand(_ => Refresh());
         Refresh();
     }
@@ -170,6 +173,20 @@ public sealed class CoordinationTasksViewModel : ViewModelBase
             ReportsRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "NPlugin", "Clashes"),
             NavisworksVersion = new NavisworksDetector().DetectManage().LastOrDefault()?.Version ?? "",
         };
+    }
+
+    private void OpenAnalysis()
+    {
+        var task = SelectedTask == null ? null : _store.Get(SelectedTask.Task.TaskId);
+        if (task == null) return;
+        if (!ClashAnalysisFeature.IsEnabled)
+        {
+            Status = "Анализ коллизий отключён переменной NPLUGIN_CLASH_ANALYSIS.";
+            return;
+        }
+        try { new Views.ClashAnalysisWindow(task, _store).ShowDialog(); }
+        catch (Exception ex) { Status = "Не удалось открыть анализ коллизий: " + ex.Message; }
+        Refresh();
     }
 
     private void OpenWizard(CoordinationTask task, int step = 0)

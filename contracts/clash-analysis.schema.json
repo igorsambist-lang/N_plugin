@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nbim.pro/schemas/clash-analysis-1.0.schema.json",
+  "title": "N Plugin Clash Analysis snapshot",
+  "type": "object",
+  "required": [ "manifest", "results", "groups", "warnings" ],
+  "properties": {
+    "manifest": { "$ref": "#/$defs/manifest" },
+    "contentMode": { "enum": [ "JsonlReference" ] },
+    "resultsPath": { "type": "string", "minLength": 1 },
+    "results": { "type": "array", "items": { "$ref": "#/$defs/result" } },
+    "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "manifest": {
+      "type": "object",
+      "required": [ "schemaVersion", "projectId", "clashTaskId", "sourceRunId", "analysisRunId", "analysisProfileId", "analysisProfileVersion", "featureSchemaVersion", "state", "isIncomplete", "publicationAllowed" ],
+      "properties": {
+        "schemaVersion": { "const": "1.0" },
+        "projectId": { "type": "string", "minLength": 1 },
+        "clashTaskId": { "type": "string", "minLength": 1 },
+        "sourceRunId": { "type": "string", "minLength": 1 },
+        "analysisRunId": { "type": "string", "minLength": 1 },
+        "analysisProfileId": { "type": "string", "minLength": 1 },
+        "analysisProfileVersion": { "type": "integer", "minimum": 1 },
+        "priorityPolicyId": { "type": "string" },
+        "priorityPolicyVersion": { "type": "integer", "minimum": 0 },
+        "featureSchemaVersion": { "type": "string", "minLength": 1 },
+        "mlModelVersion": { "type": [ "string", "null" ] },
+        "state": { "$ref": "#/$defs/analysisState" },
+        "isIncomplete": { "type": "boolean" },
+        "publicationAllowed": { "type": "boolean" },
+        "resultCount": { "type": "integer", "minimum": 0 },
+        "groupCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [ "resultId", "analyticalGroupId", "record", "assessment", "candidates", "review", "nativeStatusBefore", "nativeStatusAfter", "revision", "isStale" ],
+      "properties": {
+        "resultId": { "type": "string", "minLength": 1 },
+        "analyticalGroupId": { "type": "string" },
+        "duplicateOfResultId": { "type": "string" },
+        "record": { "$ref": "#/$defs/record" },
+        "assessment": { "$ref": "#/$defs/assessment" },
+        "candidates": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
+        "review": { "$ref": "#/$defs/review" },
+        "nativeStatusBefore": { "$ref": "#/$defs/nativeStatus" },
+        "nativeStatusAfter": { "$ref": "#/$defs/nativeStatus" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "isStale": { "type": "boolean" }
+      }
+    },
+    "record": {
+      "type": "object",
+      "required": [ "source", "elementA", "elementB", "toleranceMillimeters", "worldCoordinateFrameId", "distanceSemantics" ],
+      "properties": {
+        "source": { "type": "object" },
+        "elementA": { "$ref": "#/$defs/element" },
+        "elementB": { "$ref": "#/$defs/element" },
+        "toleranceMillimeters": { "type": "number", "minimum": 0 },
+        "sourceToleranceUnit": { "type": "string" },
+        "pointMillimeters": { "$ref": "#/$defs/point" },
+        "worldCoordinateFrameId": { "type": "string", "minLength": 1 },
+        "distanceSemantics": { "type": "string", "minLength": 1 },
+        "hasVerifiedSolidGeometry": { "type": "boolean" },
+        "hasCompleteNeighborGeometry": { "type": "boolean" },
+        "isDuplicateReport": { "type": "boolean" }
+      }
+    },
+    "element": {
+      "type": "object",
+      "required": [ "identity", "linkInstancePath", "sourceQuality" ],
+      "properties": {
+        "identity": { "type": "object" },
+        "linkInstancePath": { "type": "array", "items": { "type": "string" } },
+        "category": { "type": "string" },
+        "system": { "type": "string" },
+        "discipline": { "type": "string" },
+        "isGravityFlow": { "type": [ "boolean", "null" ] },
+        "hasConnectorTopology": { "type": [ "boolean", "null" ] },
+        "sourceQuality": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "required": [ "classification", "severity", "disposition", "decisionBasis", "features", "evidence", "warnings" ],
+      "properties": {
+        "classification": { "enum": [ "ActionableReal", "SuspectedFalsePositive", "IntentionalAllowed", "PlannedOpening", "DuplicateReport", "NeedsReview" ] },
+        "severity": { "enum": [ "Critical", "High", "Medium", "Low", "Unrated" ] },
+        "disposition": { "enum": [ "Move", "LocalReroute", "OpeningRequest", "ModelCorrection", "DesignReview", "NoActionCandidate", "NoFeasibleSolution", "InsufficientData" ] },
+        "decisionBasis": { "type": "string" },
+        "mlModelVersion": { "type": [ "string", "null" ] },
+        "calibratedConfidence": { "type": [ "number", "null" ], "minimum": 0, "maximum": 1 },
+        "features": { "type": "object" },
+        "evidence": { "type": "array" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "required": [ "candidateId", "kind", "worldCoordinateFrameId", "units", "geometryValidation", "constraintChecks", "requiredDisciplineChecks", "eligibleForExecutionHandoff" ],
+      "properties": {
+        "candidateId": { "type": "string", "minLength": 1 },
+        "kind": { "enum": [ "Move", "LocalReroute", "OpeningRequest", "ModelCorrection", "DesignReview", "NoActionCandidate", "NoFeasibleSolution", "InsufficientData" ] },
+        "worldCoordinateFrameId": { "type": "string", "minLength": 1 },
+        "units": { "const": "mm" },
+        "translation": { "$ref": "#/$defs/point" },
+        "proposedCenterline": { "type": "array", "items": { "$ref": "#/$defs/point" } },
+        "requiredFittingAnglesDegrees": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 90 } },
+        "requiredFittingCount": { "type": "integer", "minimum": 0 },
+        "geometryValidation": { "enum": [ "VerifiedWithinSnapshot", "Approximate", "NeedsData", "Invalid", "NotEvaluated" ] },
+        "constraintChecks": { "type": "array" },
+        "requiredDisciplineChecks": { "type": "array", "items": { "type": "string" } },
+        "eligibleForExecutionHandoff": { "type": "boolean" }
+      }
+    },
+    "review": {
+      "type": "object",
+      "required": [ "state", "resolution", "scope", "synchronizationState" ],
+      "properties": {
+        "state": { "enum": [ "Pending", "Confirmed", "Rejected", "Edited", "Deferred", "Conflict", "Stale" ] },
+        "resolution": { "enum": [ "Open", "AuthorizedException", "ActionPlanned", "ActionIssued", "RecheckRequired", "VerifiedResolved" ] },
+        "scope": { "type": "string", "minLength": 1 },
+        "synchronizationState": { "type": "string" }
+      }
+    },
+    "group": {
+      "type": "object",
+      "required": [ "groupId", "displayName", "kind", "resultIds", "sourceGroupIds" ],
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1 },
+        "displayName": { "type": "string" },
+        "kind": { "type": "string" },
+        "resultIds": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "sourceGroupIds": { "type": "array", "items": { "type": "string" } },
+        "requiresManualSplit": { "type": "boolean" }
+      }
+    },
+    "point": {
+      "type": [ "object", "null" ],
+      "required": [ "x", "y", "z" ],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    },
+    "nativeStatus": { "enum": [ "New", "Active", "Reviewed", "Approved", "Resolved" ] },
+    "analysisState": { "enum": [ "Draft", "WaitingForClashRun", "ValidatingInputs", "Extracting", "Grouping", "Classifying", "GeneratingCandidates", "ValidatingCandidates", "ReadyForReview", "Reviewing", "Publishing", "Published", "Failed", "Cancelled", "Stale" ] }
+  }
+}

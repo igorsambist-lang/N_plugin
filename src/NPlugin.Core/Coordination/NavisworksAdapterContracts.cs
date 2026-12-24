@@ -31,6 +31,13 @@ public sealed class NavisworksAdapterRequest
     public List<NavisworksResponseUpdate> Responses { get; set; } = new List<NavisworksResponseUpdate>();
     public int UpdatedModelIndex { get; set; } = -1;
     public string UpdatedModelReplacementPath { get; set; } = "";
+    public string ExpectedNwfSha256 { get; set; } = "";
+    public bool RequireAllUpdates { get; set; }
+    public int GeometryTriangleLimitPerElement { get; set; } = 250000;
+    public int GeometryTriangleLimitTotal { get; set; } = 1000000;
+    public string PreviewImagePath { get; set; } = "";
+    public string PreviewBaselineImagePath { get; set; } = "";
+    public string PreviewSourcePath { get; set; } = "";
 }
 
 public sealed class NavisworksAdapterTest
@@ -61,6 +68,7 @@ public sealed class NavisworksResponseUpdate
     public string TestId { get; set; } = "";
     public string ResultGuid { get; set; } = "";
     public string Status { get; set; } = "";
+    public string ExpectedStatus { get; set; } = "";
     public string Comment { get; set; } = "";
     public string Author { get; set; } = "";
 }
@@ -85,6 +93,7 @@ public sealed class NavisworksAdapterResponse
     public string PublishedNwdPath { get; set; } = "";
     public string ExchangeXmlPath { get; set; } = "";
     public string AnalysisJsonPath { get; set; } = "";
+    public string GeometrySnapshotId { get; set; } = "";
     public bool ReopenVerified { get; set; }
     public bool UpdateVerified { get; set; }
     public bool NativeXmlExported { get; set; }

@@ -31,7 +31,9 @@ public sealed class ClashExchangeObjectMetadata
 {
     public string ModelId { get; set; } = "";
     public string LinkInstanceId { get; set; } = "";
+    public List<string> LinkInstancePath { get; set; } = new List<string>();
     public string UniqueId { get; set; } = "";
     public long? ElementId { get; set; }
     public string StableItemGuid { get; set; } = "";
+    public string InstancePath { get; set; } = "";
 }

@@ -1,0 +1,23 @@
+<ui:NPluginWindow x:Class="NPlugin.Manager.Views.ClashSchematicPreviewWindow"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:ui="clr-namespace:NPlugin.UI.Infrastructure;assembly=NPlugin.UI"
+                  Title="N Plugin · Схема кандидата" Width="1100" Height="720" WindowStartupLocation="CenterScreen">
+    <Grid Margin="12">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="310"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <GroupBox Grid.RowSpan="3" Header="Кандидаты" Margin="0,0,10,0">
+            <ListBox x:Name="CandidateList" DisplayMemberPath="Display" SelectionChanged="CandidateChanged" />
+        </GroupBox>
+        <WrapPanel Grid.Column="1" Margin="0,0,0,8">
+            <ComboBox x:Name="ProjectionList" Width="160" SelectionChanged="ProjectionChanged" />
+            <CheckBox x:Name="OriginalCheck" Content="До · штрих" IsChecked="True" Margin="12,0" VerticalAlignment="Center" Checked="Redraw" Unchecked="Redraw" />
+            <CheckBox x:Name="ProposedCheck" Content="После · сплошная" IsChecked="True" Margin="0,0,12,0" VerticalAlignment="Center" Checked="Redraw" Unchecked="Redraw" />
+            <Button Content="Вписать" Click="Fit" />
+        </WrapPanel>
+        <Border Grid.Row="1" Grid.Column="1" BorderBrush="#FFDDE3EA" BorderThickness="1" Background="White">
+            <Canvas x:Name="Scene" Background="White" ClipToBounds="True" MouseWheel="Zoom" MouseLeftButtonDown="PanStart" MouseMove="PanMove" MouseLeftButtonUp="PanEnd" SizeChanged="SceneSizeChanged" />
+        </Border>
+        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="Details" TextWrapping="Wrap" Style="{StaticResource NPluginHintText}" Margin="0,8,0,0" />
+    </Grid>
+</ui:NPluginWindow>

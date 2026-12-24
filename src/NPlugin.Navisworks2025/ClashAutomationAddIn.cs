@@ -19,7 +19,7 @@ namespace NPlugin.Navisworks2025;
 
 [Plugin("NPlugin.ClashAutomation", "NPLG", DisplayName = "N Plugin · Автоматизация коллизий", ToolTip = "Выполняет версионный JSON-запрос N Plugin.")]
 [AddInPlugin(AddInLocation.None)]
-public sealed class ClashAutomationAddIn : AddInPlugin
+public sealed partial class ClashAutomationAddIn : AddInPlugin
 {
     public const string PluginId = "NPlugin.ClashAutomation.NPLG";
 
@@ -52,6 +52,10 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 return ExecuteVerifyNwd(request, response);
             if (request.Operation == "ApplyResponses")
                 return ExecuteApplyResponses(request, response);
+            if (request.Operation == "ExtractAnalysisGeometry")
+                return ExecuteExtractAnalysisGeometry(request, response);
+            if (request.Operation == "PreviewRenderProbe")
+                return ExecutePreviewRenderProbe(request, response);
             if (request.Operation == "AnalyzeNwc")
                 return ExecuteAnalyzeNwc(request, response);
             if (request.Operation == "RunPlan")
@@ -194,6 +198,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
 
     private static int ExecuteApplyResponses(NavisworksAdapterRequest request, NavisworksAdapterResponse response)
     {
+        VerifyExpectedNwfHash(request);
         var document = Application.ActiveDocument;
         document.Clear();
         if (!document.TryOpenFile(request.WorkingNwfPath)) throw new IOException("Актуальный рабочий NWF недоступен.");
@@ -213,18 +218,49 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 continue;
             }
             var responseComment = "NPlugin.ResponseId=" + update.ResponseId + "\n" + (update.Comment ?? "");
-            if (result.Comments.Cast<Comment>().Any(comment => comment.Body == responseComment))
+            var responseCommentExists = result.Comments.Cast<Comment>().Any(comment => comment.Body == responseComment);
+            var validation = NavisworksResponseUpdatePolicy.Evaluate(result.Status.ToString(), update.ExpectedStatus, update.Status, responseCommentExists);
+            if (validation != "Validated")
             {
-                response.ResponseUpdates.Add(new NavisworksResponseUpdateResult { ResponseId = update.ResponseId, State = "Synchronized", Message = "Ответ уже применён." });
+                response.ResponseUpdates.Add(new NavisworksResponseUpdateResult
+                {
+                    ResponseId = update.ResponseId,
+                    State = validation,
+                    Message = validation == "Synchronized" ? "Ответ уже применён." : responseCommentExists
+                        ? "Комментарий ответа уже есть, но нативный статус не совпадает."
+                        : "Нативный статус изменился: ожидался " + update.ExpectedStatus + ", фактический " + result.Status + ".",
+                });
                 continue;
             }
+            response.ResponseUpdates.Add(new NavisworksResponseUpdateResult { ResponseId = update.ResponseId, State = "Validated" });
+        }
+        if (request.RequireAllUpdates && response.ResponseUpdates.Any(item => item.State != "Validated" && item.State != "Synchronized"))
+            throw new InvalidDataException("Предварительная проверка публикации не пройдена. NWF не изменён. " +
+                string.Join(" ", response.ResponseUpdates.Where(item => item.State != "Validated" && item.State != "Synchronized").Select(item => item.State + ": " + item.Message)));
+
+        foreach (var update in request.Responses)
+        {
+            var updateResult = response.ResponseUpdates.First(item => item.ResponseId == update.ResponseId);
+            if (updateResult.State != "Validated") continue;
+            var test = (ClashTest)tests.ResolveGuid(StableGuid(update.TestId));
+            var result = AllResults(test).First(item => item.Guid.ToString() == update.ResultGuid);
+            var status = (ClashResultStatus)Enum.Parse(typeof(ClashResultStatus), update.Status, true);
             tests.TestsEditResultStatus(result, status);
             var comments = new CommentCollection(result.Comments);
-            comments.Add(new Comment(responseComment, CommentStatus.New, update.Author ?? ""));
+            comments.Add(new Comment("NPlugin.ResponseId=" + update.ResponseId + "\n" + (update.Comment ?? ""), CommentStatus.New, update.Author ?? ""));
             tests.TestsEditResultComments(result, comments);
-            response.ResponseUpdates.Add(new NavisworksResponseUpdateResult { ResponseId = update.ResponseId, State = "Written" });
+            updateResult.State = "Written";
         }
 
+        if (response.ResponseUpdates.All(item => item.State == "Synchronized"))
+        {
+            response.WorkingNwfPath = request.WorkingNwfPath;
+            response.ReopenVerified = true;
+            response.Succeeded = true;
+            SaveResponse(request, response);
+            return 0;
+        }
+        VerifyExpectedNwfHash(request);
         var temporaryNwf = request.WorkingNwfPath + "." + request.RunId + ".tmp.nwf";
         document.SaveFile(temporaryNwf);
         CommitWithRetry(temporaryNwf, request.WorkingNwfPath, Path.Combine(request.OutputDirectory, "Previous.nwf"));
@@ -247,7 +283,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                     comment.Body == "NPlugin.ResponseId=" + update.ResponseId + "\n" + (update.Comment ?? "")))
             {
                 updateResult.State = "NotSynchronized";
-                updateResult.Message = "Контрольное чтение не подтвердило запись.";
+                updateResult.Message = "Контрольное чтение не подтвердило запись; смотрите резервную копию и журнал каждого результата.";
             }
             else updateResult.State = "Synchronized";
         }
@@ -258,6 +294,14 @@ public sealed class ClashAutomationAddIn : AddInPlugin
         response.Succeeded = true;
         SaveResponse(request, response);
         return 0;
+    }
+
+    private static void VerifyExpectedNwfHash(NavisworksAdapterRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.ExpectedNwfSha256)) return;
+        var actual = NPlugin.Core.ClashAnalysis.ClashAnalysisHash.File(request.WorkingNwfPath);
+        if (!string.Equals(actual, request.ExpectedNwfSha256, StringComparison.Ordinal))
+            throw new InvalidDataException("Рабочий NWF изменился после предпросмотра публикации. Изменения не записаны.");
     }
 
     private static int ExecuteAnalyzeNwc(NavisworksAdapterRequest request, NavisworksAdapterResponse response)
@@ -1069,6 +1113,19 @@ public sealed class ClashAutomationAddIn : AddInPlugin
             if (request.Responses == null || request.Responses.Count == 0) throw new InvalidDataException("Нет ответов для согласования.");
             return;
         }
+        if (request.Operation == "ExtractAnalysisGeometry")
+        {
+            if (!File.Exists(request.WorkingNwfPath)) throw new FileNotFoundException("Архивный NWF не найден.", request.WorkingNwfPath);
+            if (string.IsNullOrWhiteSpace(request.AnalysisJsonPath)) throw new InvalidDataException("Не задан AnalysisJsonPath для снимка геометрии.");
+            return;
+        }
+        if (request.Operation == "PreviewRenderProbe")
+        {
+            if (!File.Exists(request.WorkingNwfPath)) throw new FileNotFoundException("NWF preview не найден.", request.WorkingNwfPath);
+            if (string.IsNullOrWhiteSpace(request.PreviewImagePath) || string.IsNullOrWhiteSpace(request.PreviewBaselineImagePath))
+                throw new InvalidDataException("Не заданы пути baseline/overlay PNG.");
+            return;
+        }
         var isAnalysis = request.Operation == "AnalyzeNwc";
         if (request.NwcFiles == null || request.NwcFiles.Count == 0)
             throw new InvalidDataException("Не задан NWC-комплект.");
@@ -1715,31 +1772,55 @@ public sealed class ClashAutomationAddIn : AddInPlugin
                 {
                     ResultId = result.Guid.ToString(),
                     NativeGuid = result.Guid.ToString(),
-                    Objects = new List<ClashExchangeObjectMetadata> { MetadataObject(result.Item1, request), MetadataObject(result.Item2, request) },
+                    Objects = new List<ClashExchangeObjectMetadata> { MetadataObject(document, result.Item1, request), MetadataObject(document, result.Item2, request) },
                 });
             metadata.Tests.Add(testMetadata);
         }
         File.WriteAllText(request.ExchangeXmlPath + ".nplugin.json", Json.Serialize(metadata));
     }
 
-    private static ClashExchangeObjectMetadata MetadataObject(ModelItem item, NavisworksAdapterRequest request)
+    private static ClashExchangeObjectMetadata MetadataObject(Document document, ModelItem item, NavisworksAdapterRequest request)
     {
         if (item == null) return new ClashExchangeObjectMetadata();
-        var model = item.Model ?? item.AncestorsAndSelf.Cast<ModelItem>().FirstOrDefault(ancestor => ancestor.HasModel)?.Model;
-        var modelIndex = request.NwcFiles.ToList().FindIndex(path => string.Equals(Path.GetFileName(path), model?.FileName, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(Path.GetFileName(path), Path.GetFileName(model?.SourceFileName), StringComparison.OrdinalIgnoreCase));
-        var uniqueId = FindPropertyValue(item, "Unique ID", "UniqueId", "Уникальный идентификатор");
-        var linkId = FindPropertyValue(item, "Link Instance ID", "Revit Link Instance ID", "ID экземпляра связи");
-        var idText = FindPropertyValue(item, "Element ID", "ID элемента");
+        var indexPath = document.Models.CreateIndexPath(item);
+        var modelIndex = indexPath != null && indexPath.Count > 0 ? indexPath[0] : -1;
+        var logical = LogicalItem(item);
+        var linkPath = LogicalLinkPath(item);
+        var idText = LogicalPropertyValue(item, "Element ID", "ID элемента");
         long elementId;
         return new ClashExchangeObjectMetadata
         {
             ModelId = modelIndex >= 0 && request.ModelIds != null && modelIndex < request.ModelIds.Count ? request.ModelIds[modelIndex] : "",
-            UniqueId = uniqueId,
-            LinkInstanceId = linkId,
+            UniqueId = LogicalPropertyValue(item, "Unique ID", "UniqueId", "Уникальный идентификатор"),
+            LinkInstanceId = linkPath.LastOrDefault() ?? "",
+            LinkInstancePath = linkPath,
             ElementId = long.TryParse(idText, out elementId) ? elementId : (long?)null,
-            StableItemGuid = item.InstanceGuid.ToString(),
+            StableItemGuid = logical.InstanceGuid.ToString(),
+            InstancePath = string.Join(".", indexPath),
         };
+    }
+
+    private static ModelItem LogicalItem(ModelItem item) => item?.FindFirstObjectAncestor() ?? item;
+
+    private static string LogicalPropertyValue(ModelItem item, params string[] names)
+    {
+        var logical = LogicalItem(item);
+        if (logical == null) return "";
+        foreach (var candidate in logical.AncestorsAndSelf.Cast<ModelItem>())
+        {
+            var value = FindPropertyValue(candidate, names);
+            if (!string.IsNullOrWhiteSpace(value)) return value;
+        }
+        return "";
+    }
+
+    private static List<string> LogicalLinkPath(ModelItem item)
+    {
+        var logical = LogicalItem(item);
+        if (logical == null) return new List<string>();
+        return logical.AncestorsAndSelf.Cast<ModelItem>()
+            .Select(candidate => FindPropertyValue(candidate, "Link Instance ID", "Revit Link Instance ID", "ID экземпляра связи"))
+            .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.Ordinal).Reverse().ToList();
     }
 
     private static string FindPropertyValue(ModelItem item, params string[] names)
@@ -1806,14 +1887,11 @@ public sealed class ClashAutomationAddIn : AddInPlugin
     {
         if (item == null)
             return new XElement("clashobject");
-        var attributes = item.PropertyCategories.Cast<PropertyCategory>()
-            .SelectMany(category => category.Properties.Cast<DataProperty>())
-            .Where(property => property.DisplayName.IndexOf("Element ID", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                               property.Name.IndexOf("ElementId", StringComparison.OrdinalIgnoreCase) >= 0)
-            .Take(1)
-            .Select(property => new XElement("objectattribute",
-                new XElement("name", "Element ID"),
-                new XElement("value", property.Value.ToString())));
+        var elementId = LogicalPropertyValue(item, "Element ID", "ID элемента");
+        var attributes = string.IsNullOrWhiteSpace(elementId) ? Enumerable.Empty<XElement>() : new[]
+        {
+            new XElement("objectattribute", new XElement("name", "Element ID"), new XElement("value", elementId)),
+        };
         var path = item.AncestorsAndSelf.Cast<ModelItem>().Reverse().Select(modelItem => modelItem.DisplayName);
         return new XElement("clashobject",
             new XElement("pathlink", path.Select(value => new XElement("node", value))),
@@ -1821,7 +1899,7 @@ public sealed class ClashAutomationAddIn : AddInPlugin
             new XElement("smarttags",
                 new XElement("smarttag", new XElement("name", "Item Name"), new XElement("value", item.DisplayName)),
                 new XElement("smarttag", new XElement("name", "File Name"), new XElement("value", item.Model?.SourceFileName ?? item.Model?.FileName ?? "")),
-                new XElement("smarttag", new XElement("name", "Unique ID"), new XElement("value", FindPropertyValue(item, "Unique ID", "UniqueId", "Уникальный идентификатор"))),
+                new XElement("smarttag", new XElement("name", "Unique ID"), new XElement("value", LogicalPropertyValue(item, "Unique ID", "UniqueId", "Уникальный идентификатор"))),
                 new XElement("smarttag", new XElement("name", "Instance GUID"), new XElement("value", item.InstanceGuid))));
     }
 

@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NPlugin.Core\NPlugin.Core.csproj" />
+    <ProjectReference Include="..\NPlugin.ClashAnalysis.ML\NPlugin.ClashAnalysis.ML.csproj" />
+    <ProjectReference Include="..\NPlugin.ClashAnalysis.Reporting\NPlugin.ClashAnalysis.Reporting.csproj" />
     <ProjectReference Include="..\NPlugin.UI\NPlugin.UI.csproj" />
   </ItemGroup>
 

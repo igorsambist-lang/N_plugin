@@ -120,6 +120,7 @@ public sealed class CoordinationModel
     public string NwcPath { get; set; } = "";
     public string IfcPath { get; set; } = "";
     public string RvtPath { get; set; } = "";
+    public string RvtSha256 { get; set; } = "";
     public bool Selected { get; set; } = true;
     public string SourceRevision { get; set; } = "";
     public string NwcSha256 { get; set; } = "";
@@ -306,6 +307,7 @@ public sealed class CoordinationTask
     public CoordinationSchedule Schedule { get; set; } = new CoordinationSchedule();
     public ClashGroupingOptions Grouping { get; set; } = new ClashGroupingOptions();
     public bool GroupingEnabled { get; set; }
+    public bool RunAnalysisAfterSuccessfulRun { get; set; }
     public List<ExclusionRule> ExclusionRules { get; set; } = new List<ExclusionRule>();
     public string ReportsRoot { get; set; } = "";
     public string ReportFolderPattern { get; set; } = "";

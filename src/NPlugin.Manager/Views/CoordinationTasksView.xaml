@@ -10,6 +10,7 @@
             <MenuItem Header="Копировать задачу" Command="{Binding CopyCommand}" />
             <MenuItem Header="Удалить задачу" Command="{Binding DeleteCommand}" CommandParameter="{Binding SelectedTask}" />
             <MenuItem Header="Изменить будущие запуски" Command="{Binding ScheduleCommand}" />
+            <MenuItem Header="Анализ коллизий" Command="{Binding AnalysisCommand}" />
             <MenuItem Header="Повторить после ошибки" Command="{Binding RetryCommand}" />
             <MenuItem Header="Остановить / отменить" Command="{Binding CancelCommand}" />
             <Separator />
@@ -38,6 +39,7 @@
             <Button Content="+" Command="{Binding CreateCommand}" Style="{DynamicResource NPluginPrimaryButton}" Margin="0,0,8,0"
                     Padding="14,2" FontSize="20" FontWeight="SemiBold" ToolTip="Создать новую проверку" />
             <Button Content="Ответы инженеров" Command="{Binding DecisionsCommand}" Margin="0,0,6,0" />
+            <Button Content="Анализ коллизий" Command="{Binding AnalysisCommand}" Margin="0,0,6,0" />
             <TextBlock Text="Двойной щелчок — настройки · правая кнопка — действия" Style="{DynamicResource NPluginMutedText}" VerticalAlignment="Center" Margin="8,0,0,0" />
         </StackPanel>
         <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

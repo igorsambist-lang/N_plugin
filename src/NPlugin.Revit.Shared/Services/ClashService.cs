@@ -33,7 +33,30 @@ public class ClashService
         vm.IsolateRequested += row => _runner.Run(ui => ShowView(ui, row, true));
         vm.AutoCheckRequested += row => _runner.Run(ui => AutoCheck(ui, row));
         vm.ExportResponsesRequested += rows => ExportResponses(vm, rows);
+        vm.ExportTopologyRequested += rows => ExportTopology(vm, rows);
         vm.ExportExcelRequested += rows => ExportExcel(vm, rows);
+    }
+
+    private void ExportTopology(ClashViewModel vm, IEnumerable<ClashRow> rows)
+    {
+        var list = (rows ?? Enumerable.Empty<ClashRow>()).ToList();
+        if (list.Count == 0) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "JSON (*.json)|*.json",
+            FileName = list[0].RunId + ".topology.json",
+            InitialDirectory = Path.GetDirectoryName(list[0].SourcePath) ?? "",
+        };
+        if (dialog.ShowDialog() != true) return;
+        _runner.Run(ui =>
+        {
+            try
+            {
+                RevitTopologySidecarWriter.Write(ui.ActiveUIDocument.Document, list, dialog.FileName);
+                vm.Status = "Read-only sidecar сохранён: " + dialog.FileName;
+            }
+            catch (Exception ex) { vm.Status = "Ошибка sidecar: " + ex.Message; }
+        });
     }
 
     private static void ExportResponses(ClashViewModel vm, IEnumerable<ClashRow> rows)
@@ -351,7 +374,7 @@ public class ClashService
         row.ResponseMethod = "automatic";
     }
 
-    private class ResolvedElement
+    internal class ResolvedElement
     {
         public Element Element;
         public RevitLinkInstance Link;
@@ -359,7 +382,7 @@ public class ClashService
         public bool DataUnavailable;
     }
 
-    private static IEnumerable<ResolvedElement> ResolveGeometry(Document host, long id, string uniqueId, string modelName,
+    internal static IEnumerable<ResolvedElement> ResolveGeometry(Document host, long id, string uniqueId, string modelName,
         string linkInstanceId, Transform transform, ISet<string> visited)
     {
         var hostMatch = ModelNamesEqual(modelName, host.Title) || ModelNamesEqual(modelName, host.PathName);
