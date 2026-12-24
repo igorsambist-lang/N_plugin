@@ -389,7 +389,34 @@ public class ConstructionsViewModel : ViewModelBase, IHeatLossTab
     public ConstructionTypeDef SelectedType
     {
         get => _selectedType;
-        set => SetProperty(ref _selectedType, value);
+        set
+        {
+            if (SetProperty(ref _selectedType, value))
+                OnPropertyChanged(nameof(SelectedResistanceText));
+        }
+    }
+
+    public string SelectedResistanceText
+    {
+        get => SelectedType != null && _profile.TypeThermal.TryGetValue(SelectedType.Code ?? "", out var value)
+            ? value.R.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
+        set
+        {
+            if (SelectedType == null || string.IsNullOrWhiteSpace(SelectedType.Code))
+                return;
+            if (double.TryParse((value ?? "").Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var resistance)
+                && resistance > 0 && !double.IsInfinity(resistance))
+            {
+                if (!_profile.TypeThermal.TryGetValue(SelectedType.Code, out var existing))
+                    _profile.TypeThermal[SelectedType.Code] = existing = new TypeThermalProps();
+                existing.R = resistance;
+            }
+            else
+                _profile.TypeThermal.Remove(SelectedType.Code);
+            OnPropertyChanged();
+            Owner?.Results.MarkCurrentResultStale();
+        }
     }
 
     private string _previewText = "";
@@ -580,6 +607,34 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
     }
 
     /// <summary>Пользовательская отметка земли, м; пусто — по топотелу/0.000 (ТЗ п. 3.9.3).</summary>
+    public string DesignTemperatureText
+    {
+        get => _profile.DesignTOut?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "";
+        set
+        {
+            if (double.TryParse((value ?? "").Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var temperature)
+                && temperature > -273.15 && temperature < 100)
+                _profile.DesignTOut = temperature;
+            else
+                _profile.DesignTOut = null;
+            OnPropertyChanged();
+            MarkCurrentResultStale();
+        }
+    }
+
+    public string ClimateSource
+    {
+        get => _profile.ClimateSource ?? "";
+        set { _profile.ClimateSource = value; OnPropertyChanged(); MarkCurrentResultStale(); }
+    }
+
+    public string InfiltrationNotApplicableReason
+    {
+        get => _profile.InfiltrationNotApplicableReason ?? "";
+        set { _profile.InfiltrationNotApplicableReason = value; OnPropertyChanged(); MarkCurrentResultStale(); }
+    }
+
     public string GroundLevelText
     {
         get => _profile.GroundLevelOffset?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
@@ -864,6 +919,63 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
 
     private AnalysisSnapshot _snapshot;
 
+    private HeatLossIntegratedInput _calculationInput;
+    public RelayCommand ExportInputCommand { get; }
+    public RelayCommand ImportInputCommand { get; }
+    public RelayCommand ClearInputCommand { get; }
+
+    public void SetCalculationInput(HeatLossIntegratedInput input)
+    {
+        _calculationInput = input;
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void ExportCalculationInput()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "heatloss-input.json" };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var input = NPlugin.Core.Json.Deserialize<HeatLossIntegratedInput>(NPlugin.Core.Json.Serialize(_calculationInput));
+            var existing = new HashSet<string>(input.Ground.Select(item => item.BoundaryId));
+            foreach (var boundary in input.Transmission.Boundaries.Where(item => item.Environment == BoundaryEnvironment.Ground && !existing.Contains(item.BoundaryId)))
+            {
+                var zone = input.Transmission.Zones.FirstOrDefault(item => item.ZoneId == boundary.ZoneId);
+                input.Ground.Add(new GroundConstructionInput
+                {
+                    ZoneId = boundary.ZoneId,
+                    BoundaryId = boundary.BoundaryId,
+                    Kind = boundary.ConstructionTypeCode?.StartsWith("НСГ", StringComparison.Ordinal) == true ? GroundConstructionKind.Wall : GroundConstructionKind.Floor,
+                    TemperatureDeltaK = zone?.TemperatureC - input.Transmission.OutdoorTemperatureC,
+                    Zones = new List<GroundZoneArea>(),
+                });
+            }
+            System.IO.File.WriteAllText(dialog.FileName, NPlugin.Core.Json.Serialize(input));
+            SetJournalNote("Шаблон исходных данных выгружен. Заполните подтверждённые данные Г.7 и воздушного баланса.");
+        }
+        catch (Exception ex) { SetJournalNote("Ошибка выгрузки исходных данных: " + ex.Message); }
+    }
+
+    private void ImportCalculationInput()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "JSON (*.json)|*.json" };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var input = NPlugin.Core.Json.Deserialize<HeatLossIntegratedInput>(System.IO.File.ReadAllText(dialog.FileName));
+            var revision = input?.Transmission?.GeometryRevision;
+            if (string.IsNullOrWhiteSpace(revision) || _calculationInput == null
+                || revision != _calculationInput.Transmission.GeometryRevision)
+                throw new InvalidOperationException("Ревизия геометрии не совпадает. Рассчитайте модель и выгрузите актуальный шаблон.");
+            _profile.SupplementalGeometryRevision = revision;
+            _profile.GroundInputs = input.Ground ?? new List<GroundConstructionInput>();
+            _profile.AirInput = input.Air;
+            MarkCurrentResultStale();
+            SetJournalNote("Исходные данные импортированы. Повторите расчёт для проверки.");
+        }
+        catch (Exception ex) { SetJournalNote("Ошибка импорта исходных данных: " + ex.Message); }
+    }
+
     public ResultsViewModel(HeatLossProfile profile)
     {
         _profile = profile;
@@ -872,6 +984,9 @@ public class ResultsViewModel : ViewModelBase, IHeatLossTab
         RowsView.Filter = FilterRow;
 
         CalculateCommand = new RelayCommand(_ => CalculateRequested?.Invoke(), _ => !Busy);
+        ExportInputCommand = new RelayCommand(_ => ExportCalculationInput(), _ => !Busy && _calculationInput != null);
+        ImportInputCommand = new RelayCommand(_ => ImportCalculationInput(), _ => !Busy && _calculationInput != null);
+        ClearInputCommand = new RelayCommand(_ => { _profile.GroundInputs.Clear(); _profile.AirInput = null; _profile.SupplementalGeometryRevision = null; MarkCurrentResultStale(); }, _ => !Busy);
         CancelCommand = new RelayCommand(_ =>
         {
             CancelRequested = true;

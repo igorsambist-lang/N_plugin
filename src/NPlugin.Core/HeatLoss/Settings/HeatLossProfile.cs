@@ -91,6 +91,11 @@ public class HeatLossProfile
 
     /// <summary>Расчётная температура наружного воздуха для теплового расчёта, °C (null — −29 °C, тестовое значение).</summary>
     public double? DesignTOut { get; set; }
+    public string InfiltrationNotApplicableReason { get; set; }
+    public string ClimateSource { get; set; }
+    public string SupplementalGeometryRevision { get; set; }
+    public List<GroundConstructionInput> GroundInputs { get; set; } = new List<GroundConstructionInput>();
+    public AirBalanceInput AirInput { get; set; }
 
     /// <summary>Сопротивления теплопередаче по типам (код типа → R/n/добавка на двери). Пусто — значения по умолчанию по виду конструкции.</summary>
     public Dictionary<string, TypeThermalProps> TypeThermal { get; set; } = new Dictionary<string, TypeThermalProps>();
@@ -115,6 +120,14 @@ public class HeatLossProfile
     /// <summary>Однократная привязка номеров/имён пространств выполнена (ТЗ п. 3.2.4).</summary>
     public bool SpacesBound { get; set; }
 
+    public string GetRevision()
+    {
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this, new System.Text.Json.JsonSerializerOptions
+        { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals });
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            return "sha256:" + System.BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+
     /// <summary>Сброс всех настроек к умолчаниям (по разделам — на уровне UI).</summary>
     public void ResetToDefaults()
     {
@@ -127,6 +140,13 @@ public class HeatLossProfile
         Sectors = new SectorTable();
         GroundEdition = Sp50Edition.New;
         GroundLevelOffset = null;
+        DesignTOut = null;
+        ClimateSource = null;
+        InfiltrationNotApplicableReason = null;
+        SupplementalGeometryRevision = null;
+        GroundInputs = new List<GroundConstructionInput>();
+        AirInput = null;
+        TypeThermal = new Dictionary<string, TypeThermalProps>();
         Journal = new JournalSettings();
         ModelPath = null;
         ModelLinkInstanceId = null;

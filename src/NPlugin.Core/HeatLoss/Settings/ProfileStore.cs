@@ -44,6 +44,8 @@ public static class ProfileStore
     {
         // v3: устойчивые связи Room–Space и экземпляр выбранной связи АР.
         profile.SpaceBindings = profile.SpaceBindings ?? new System.Collections.Generic.List<Domain.SpaceBindingRecord>();
+        profile.GroundInputs = profile.GroundInputs ?? new System.Collections.Generic.List<Domain.GroundConstructionInput>();
+        profile.TypeThermal = profile.TypeThermal ?? new System.Collections.Generic.Dictionary<string, TypeThermalProps>();
         if (profile.Version < HeatLossProfile.CurrentVersion)
             profile.Version = HeatLossProfile.CurrentVersion;
     }

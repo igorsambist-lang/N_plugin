@@ -56,7 +56,7 @@ public static class HeatLossIntegratedInputFactory
                 VolumeM3 = room.Volume,
                 VentilationM3PerHour = room.Ventilation,
                 Regime = ThermalRegime.Heated,
-                Status = ThermalZoneStatus.Ready,
+                Status = room.BindingStatus == "RequiresReview" ? ThermalZoneStatus.RequiresReview : ThermalZoneStatus.Ready,
             });
         }
 
@@ -104,9 +104,11 @@ public static class HeatLossIntegratedInputFactory
         double? outdoorTemperatureC,
         string profileRevision,
         string temperatureParameter,
-        string ventilationParameter)
+        string ventilationParameter,
+        string infiltrationNotApplicableReason = null,
+        string confirmedClimateSource = null)
     {
-        var climateSource = "HeatLossProfile.DesignTOut";
+        var climateSource = confirmedClimateSource ?? "HeatLossProfile.DesignTOut";
         var climateReason = "Ручной климат действующего профиля. Ветер не используется: самостоятельные пути инфильтрации не заданы.";
         return new AirBalanceInput
         {
@@ -142,8 +144,8 @@ public static class HeatLossIntegratedInputFactory
                 IsTemperatureConfirmed = room.Temperature.HasValue,
                 HeatingSystemId = "local:" + room.SpaceId,
                 IsVentilationApplicable = true,
-                IsInfiltrationApplicable = false,
-                InfiltrationNotApplicableReason = "Самостоятельная инфильтрация не рассчитывается: пути, проницаемость и ветер не переданы в текущем профиле.",
+                IsInfiltrationApplicable = string.IsNullOrWhiteSpace(infiltrationNotApplicableReason),
+                InfiltrationNotApplicableReason = infiltrationNotApplicableReason,
                 InfiltrationBalanceMode = InfiltrationBalanceMode.Independent,
                 Flows = new List<AirFlowInput>
                 {
@@ -161,6 +163,38 @@ public static class HeatLossIntegratedInputFactory
         };
     }
 
+    public static List<HeatingDesignProblem> ValidatePhysicalCoverage(AnalysisSnapshot snapshot, IReadOnlyList<RoomExplication> rooms)
+    {
+        var problems = new List<HeatingDesignProblem>();
+        var boundaries = snapshot.PhysicalBoundaries ?? new List<PhysicalBoundarySnapshot>();
+        var rows = snapshot.PhysicalRows ?? new List<ConstructionRow>();
+        foreach (var room in rooms)
+        {
+            var relevant = boundaries.Where(boundary => boundary.ZoneAId == room.SpaceId || boundary.ZoneBId == room.SpaceId).ToList();
+            if (relevant.Count == 0)
+                problems.Add(Problem("MissingPhysicalShell", room.SpaceId, null, "Для пространства отсутствует физическая 3D-оболочка."));
+            foreach (var boundary in relevant)
+            {
+                if (boundary.Environment == BoundaryEnvironment.SameZone)
+                    continue;
+                if (!boundary.IsComplete || boundary.UnfilledOpeningAreaM2 > 0.0001)
+                {
+                    problems.Add(Problem("IncompletePhysicalBoundary", room.SpaceId, boundary.PhysicalBoundaryId,
+                        boundary.DiagnosticMessage ?? "Не подтверждена геометрия или заполнение проёма."));
+                    continue;
+                }
+                var area = rows.Where(row => row.RoomInstanceId == room.SpaceId && row.BoundaryId != null
+                    && row.BoundaryId.StartsWith(boundary.PhysicalBoundaryId + "|side:", StringComparison.Ordinal))
+                    .Sum(row => row.F * Math.Max(1, row.Count));
+                var expected = boundary.OpaqueNetAreaM2 + boundary.FillingAreaM2;
+                if (Math.Abs(area - expected) > Math.Max(0.01, expected * 0.001))
+                    problems.Add(Problem("PhysicalBoundaryNotAccounted", room.SpaceId, boundary.PhysicalBoundaryId,
+                        "Площадь расчётных строк не соответствует физической границе. Проверьте типы и проёмы."));
+            }
+        }
+        return problems;
+    }
+
     public static string CreateGeometryRevision(AnalysisSnapshot snapshot)
     {
         if (snapshot == null)
@@ -171,9 +205,11 @@ public static class HeatLossIntegratedInputFactory
                 .OrderBy(row => row.BoundaryId, StringComparer.Ordinal)
                 .ThenBy(row => row.RoomInstanceId, StringComparer.Ordinal)
                 .ThenBy(row => row.SourceElementId, StringComparer.Ordinal)
+                .Select(row => new { row.BoundaryId, row.RoomInstanceId, row.SourceElementId, row.TypeCode, row.FamilyType, row.A, row.B, row.F, row.Count, row.AdjacentZoneId })
                 .ToList(),
             Boundaries = (snapshot.PhysicalBoundaries ?? new List<PhysicalBoundarySnapshot>())
                 .OrderBy(boundary => boundary.PhysicalBoundaryId, StringComparer.Ordinal)
+                .Select(boundary => new { boundary.PhysicalBoundaryId, boundary.ZoneAId, boundary.ZoneBId, boundary.GeometryRevision, boundary.TransformRevision, boundary.Environment, boundary.FaceKind, boundary.GrossAreaM2, boundary.OpaqueNetAreaM2, boundary.OpeningUnionAreaM2, boundary.FillingAreaM2 })
                 .ToList(),
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(value);

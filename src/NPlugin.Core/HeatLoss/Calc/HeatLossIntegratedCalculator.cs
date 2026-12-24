@@ -45,6 +45,30 @@ public sealed class HeatLossIntegratedCalculator
             AddProblem(result, "UnreferencedGroundInput", groundInput.ZoneId, groundInput.BoundaryId,
                 "Грунтовой вход не связан с физической границей текущего снимка.");
 
+        var zoneById = transmissionInput.Zones.Where(zone => zone != null && !string.IsNullOrWhiteSpace(zone.ZoneId))
+            .GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        foreach (var groundInput in groundInputs.Where(item => item != null))
+        {
+            var boundary = transmissionInput.Boundaries.FirstOrDefault(item => item != null
+                && item.Environment == BoundaryEnvironment.Ground && item.BoundaryId == groundInput.BoundaryId);
+            if (boundary == null)
+                continue;
+            if (!string.Equals(boundary.ZoneId, groundInput.ZoneId, StringComparison.Ordinal))
+                AddProblem(result, "GroundZoneMismatch", boundary.ZoneId, boundary.BoundaryId,
+                    "Грунтовой вход относится к другой тепловой зоне.");
+            var area = (groundInput.Zones ?? new List<GroundZoneArea>()).Where(item => item != null).Sum(item => item.AreaM2);
+            if (double.IsNaN(area) || double.IsInfinity(area) || Math.Abs(boundary.AreaM2 - area) > Math.Max(0.01, boundary.AreaM2 * 0.001))
+                AddProblem(result, "GroundAreaMismatch", boundary.ZoneId, boundary.BoundaryId,
+                    "Площадь зон Г.7 не совпадает с площадью физической границы.");
+            if (zoneById.TryGetValue(boundary.ZoneId ?? string.Empty, out var zone) && zone.TemperatureC.HasValue
+                && transmissionInput.OutdoorTemperatureC.HasValue
+                && (!groundInput.TemperatureDeltaK.HasValue || Math.Abs(groundInput.TemperatureDeltaK.Value -
+                    (zone.TemperatureC.Value - transmissionInput.OutdoorTemperatureC.Value)) > 0.000001))
+                AddProblem(result, "GroundTemperatureMismatch", boundary.ZoneId, boundary.BoundaryId,
+                    "Перепад температур Г.7 не совпадает с текущим тепловым входом.");
+        }
+
         result.Ground = groundInputs.Count > 0
             ? new Sp50GroundCalculator().CalculateAssembly(groundInputs)
             : new GroundAssemblyResult();
@@ -77,6 +101,9 @@ public sealed class HeatLossIntegratedCalculator
                 else
                     value = null;
             }
+            if (result.Problems.Any(problem => problem.IsBlocking &&
+                string.Equals(problem.ZoneId, zone.ZoneId, StringComparison.Ordinal)))
+                value = null;
             transmissionByZone[zone.ZoneId ?? string.Empty] = value;
         }
 
@@ -104,6 +131,11 @@ public sealed class HeatLossIntegratedCalculator
                         "Воздушный вход ссылается на зону вне теплового снимка.");
                     continue;
                 }
+                var thermalZone = thermalZones[airZone.ZoneId ?? string.Empty];
+                if (airZone.TemperatureC.HasValue && thermalZone.TemperatureC.HasValue
+                    && Math.Abs(airZone.TemperatureC.Value - thermalZone.TemperatureC.Value) > 0.000001)
+                    AddProblem(result, "AirTemperatureMismatch", airZone.ZoneId, null,
+                        "Температура зоны в воздушном и тепловом входах различается.");
                 airZone.TransmissionW = transmissionByZone.TryGetValue(airZone.ZoneId ?? string.Empty, out var value)
                     ? value : null;
             }
@@ -112,6 +144,10 @@ public sealed class HeatLossIntegratedCalculator
                 AddProblem(result, "MissingAirZone", zone.ZoneId, null, "Для тепловой зоны не передан воздушный режим.");
 
             result.Air = new Sp60AirBalanceCalculator().Calculate(airInput);
+            if (result.Air.Climate?.OutdoorTemperatureC.HasValue == true && transmissionInput.OutdoorTemperatureC.HasValue
+                && Math.Abs(result.Air.Climate.OutdoorTemperatureC.Value - transmissionInput.OutdoorTemperatureC.Value) > 0.000001)
+                AddProblem(result, "AirClimateMismatch", null, null,
+                    "Расчётные наружные температуры воздушного и теплового входов различаются.");
             foreach (var problem in result.Air.Problems)
             {
                 result.Problems.Add(new HeatingDesignProblem

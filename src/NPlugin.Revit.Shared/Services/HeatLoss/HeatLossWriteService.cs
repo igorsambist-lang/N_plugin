@@ -95,7 +95,7 @@ public sealed class HeatLossWriteService
                     if (operation.Space == null || operation.Parameter == null)
                         throw new InvalidOperationException("Space или параметр стал недоступен: " + operation.Item.ZoneId);
                     ParamValue.WriteDouble(operation.Parameter, operation.Item.HeatingLoadW.Value);
-                    if (!ParamValue.TryReadDouble(operation.Parameter, out var actual)
+                    if (!ParamValue.TryReadDouble(operation.Parameter, SpecTypeId.HvacPower, out var actual)
                         || Math.Abs(actual - operation.Item.HeatingLoadW.Value) > Math.Max(0.000001, Math.Abs(operation.Item.HeatingLoadW.Value) * 0.000000001))
                     {
                         throw new InvalidOperationException("Контрольное чтение не совпало: " + operation.Item.ZoneId);
@@ -131,7 +131,7 @@ public sealed class HeatLossWriteService
     {
         if (report == null)
             return false;
-        if (!Nullable.Equals(report.OutdoorTemperatureC, _profile.DesignTOut) || !Nullable.Equals(report.DeltaThresholdK, _profile.DeltaThreshold))
+        if (!string.Equals(report.ProfileRevision, _profile.GetRevision(), StringComparison.Ordinal) || !Nullable.Equals(report.OutdoorTemperatureC, _profile.DesignTOut) || !Nullable.Equals(report.DeltaThresholdK, _profile.DeltaThreshold))
             return true;
         var current = _profile.TypeThermal ?? new Dictionary<string, TypeThermalProps>();
         if (current.Count != (report.ThermalTypes?.Count ?? 0))
@@ -170,12 +170,12 @@ public sealed class HeatLossWriteService
         {
             double? temperature = null;
             var temperatureParameter = space.LookupParameter(_profile.Mapping.TemperatureParam);
-            if (temperatureParameter != null && ParamValue.TryReadDouble(temperatureParameter, out var readTemperature))
+            if (temperatureParameter != null && ParamValue.TryReadDouble(temperatureParameter, SpecTypeId.HvacTemperature, out var readTemperature))
                 temperature = readTemperature;
             var ventilation = 0.0;
             double readVentilation = 0.0;
             var ventilationParameter = space.LookupParameter(_profile.Mapping.VentilationParam);
-            var ventilationConfirmed = ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out readVentilation);
+            var ventilationConfirmed = ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, SpecTypeId.AirFlow, out readVentilation);
             if (ventilationConfirmed)
                 ventilation = readVentilation;
             return HeatLossZoneFingerprint.Compute(new RoomExplication

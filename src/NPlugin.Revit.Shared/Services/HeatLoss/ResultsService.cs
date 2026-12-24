@@ -46,7 +46,10 @@ public class ResultsService
     }
 
     private HeatLossAnalyzer.AnalysisContext _ctx;
-    private Queue<Room> _queue;
+    private ThermalBoundaryExtractor _geometryExtractor;
+    private Autodesk.Revit.ApplicationServices.Application _observedApplication;
+    private bool _modelChanged;
+    private Queue<Space> _queue;
     private readonly List<HeatLossAnalyzer.RoomResult> _runResults = new List<HeatLossAnalyzer.RoomResult>();
     private readonly HashSet<string> _runCacheKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private AnalysisScope _scope;
@@ -81,7 +84,8 @@ public class ResultsService
         vm.SetBusy(true);
         vm.StartProgress(1, Loc.Get("Heat_ModelRead"));
         _cancelled = false;
-        _ctx = _analyzer.Prepare(ui);
+        try { _ctx = _analyzer.Prepare(ui, collectSegments: false); }
+        catch (Exception ex) { vm.ApplyBlocked(ex.Message); vm.SetBusy(false); return; }
         if (_cancelled || vm.CancelRequested)
         {
             vm.ApplyCancelled();
@@ -124,7 +128,7 @@ public class ResultsService
             _scope.SpaceCount = _scope.SpaceIds.Count;
         }
 
-        var rooms = RoomsInScope(_ctx, _scope).ToList();
+        var rooms = SpacesInScope(_ctx, _scope).ToList();
         if (_scope.Kind != AnalysisScopeKind.SingleSpace)
             _scope.SpaceCount = rooms.Count;
         if (rooms.Count == 0)
@@ -134,21 +138,105 @@ public class ResultsService
             return;
         }
 
+        _vm = vm;
+        _modelChanged = false;
+        StopObserving();
+        _observedApplication = ui.Application;
+        _observedApplication.DocumentChanged += OnModelChanged;
+        vm.StartProgress(1, "Подготовка 3D-оболочки");
+        Schedule(PrepareGeometry);
+    }
+
+    private void Schedule(Action<UIApplication> next)
+    {
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Background,
+            new Action(() => _runner.RunForDocument(_ctx.HostDoc, ui =>
+            {
+                try { next(ui); } catch (Exception ex) { AbortGeometry(ex.Message); }
+            }, () => AbortGeometry("Активный документ изменился."))));
+    }
+
+    private void OnModelChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs args)
+    {
+        var document = args.GetDocument();
+        if (_ctx?.HostDoc?.Equals(document) == true || _ctx?.Ar?.Doc?.Equals(document) == true)
+        {
+            _modelChanged = true;
+            _cancelled = true;
+        }
+    }
+
+    private void StopObserving()
+    {
+        if (_observedApplication == null) return;
+        _observedApplication.DocumentChanged -= OnModelChanged;
+        _observedApplication = null;
+    }
+
+    private void PrepareGeometry(UIApplication ui)
+    {
+        if (_cancelled || _vm.CancelRequested) { AbortGeometry(null); return; }
+        try
+        {
+            _geometryExtractor = new ThermalBoundaryExtractor(_profile, _log);
+            _geometryExtractor.BeginCollect(_ctx.HostDoc, _ctx.Ar);
+            _vm.StartProgress(Math.Max(1, _geometryExtractor.TotalSpaces), "Извлечение 3D-границ");
+            Schedule(ProcessGeometryChunk);
+        }
+        catch (Exception ex) { AbortGeometry(ex.Message); }
+    }
+
+    private void ProcessGeometryChunk(UIApplication ui)
+    {
+        if (_cancelled || _vm.CancelRequested) { AbortGeometry(null); return; }
+        try
+        {
+            var more = _geometryExtractor.ProcessNextSpace();
+            _vm.ReportProgress(_geometryExtractor.ProcessedSpaces, Math.Max(1, _geometryExtractor.TotalSpaces),
+                "", "", 0, 0, "Извлечение 3D-границ");
+            if (more) { Schedule(ProcessGeometryChunk); return; }
+            _analyzer.ApplyCollection(_ctx, _geometryExtractor.FinishCollect());
+            _geometryExtractor = null;
+            StartCalculation();
+        }
+        catch (Exception ex) { AbortGeometry(ex.Message); }
+    }
+
+    private void AbortGeometry(string error)
+    {
+        _geometryExtractor = null;
+        StopObserving();
+        foreach (var key in _runCacheKeys) _cache.Remove(key);
+        _runCacheKeys.Clear();
+        _runResults.Clear();
+        if (_modelChanged) error = "Модель изменилась во время анализа. Повторите расчёт.";
+        InvalidateCurrentResult(_vm);
+        if (string.IsNullOrEmpty(error)) _vm.ApplyCancelled();
+        else _vm.ApplyBlocked(error);
+        _vm.SetBusy(false);
+    }
+
+    private void StartCalculation()
+    {
+        var vm = _vm;
+        var rooms = SpacesInScope(_ctx, _scope).ToList();
         var version = GlobalVersion();
         var pending = rooms.Where(r => HashChanged(r, version)).ToList();
         if (pending.Count == 0 && _cache.Count > 0)
         {
             var snapshot = FinishSnapshot();
-            AttachLosses(snapshot);
+            AttachLosses(snapshot, vm);
             _lastSnapshot = snapshot;
             vm.ApplySnapshot(snapshot, _lastReport);
             vm.SetJournalNote(Loc.Get("Heat_NoChangesTableActual"));
+            StopObserving();
             vm.SetBusy(false);
             return;
         }
 
         _vm = vm;
-        _queue = new Queue<Room>(pending);
+        _queue = new Queue<Space>(pending);
         _runResults.Clear();
         _runCacheKeys.Clear();
         _total = pending.Count;
@@ -156,7 +244,7 @@ public class ResultsService
         _roomMsSum = 0.0;
         _cancelled = false;
         vm.StartProgress(_total, Loc.Get("Heat_GeometryCollection"));
-        _runner.Run(ProcessChunk);
+        Schedule(ProcessChunk);
     }
 
     /// <summary>Отмена (ТЗ п. 3.10.6): частичные результаты отбрасываются, журнал — частично + факт отмены.</summary>
@@ -168,7 +256,7 @@ public class ResultsService
             return;
         }
         _cancelled = true;
-        _queue = new Queue<Room>();
+        _queue = new Queue<Space>();
         InvalidateCurrentResult(vm);
     }
 
@@ -248,10 +336,10 @@ public class ResultsService
         {
             var room = _queue.Dequeue();
             var watch = Stopwatch.StartNew();
-            var result = _analyzer.AnalyzeRoom(_ctx, room);
+            var result = _analyzer.AnalyzeSpace3D(_ctx, room);
             watch.Stop();
 
-            var key = RoomKey(room);
+            var key = SpaceKey(room);
             _cache[key] = new CachedRoom { Hash = CurrentHash(room, GlobalVersionCached()), Result = result };
             _runCacheKeys.Add(key);
             _runResults.Add(result);
@@ -272,46 +360,67 @@ public class ResultsService
             _runResults.Clear();
             _log.Warn(Loc.Get("Heat_CalcCancelledAt") + _processed + Loc.Get("Common_Of") + _total + Loc.Get("Heat_RoomsSuffix"));
             WriteJournal(null, cancelled: true);
-            vm.ApplyCancelled();
+            StopObserving();
+            if (_modelChanged) vm.ApplyBlocked("Модель изменилась во время анализа. Повторите расчёт.");
+            else vm.ApplyCancelled();
             vm.SetBusy(false);
             return;
         }
 
         if (_queue.Count > 0)
         {
-            _runner.Run(ProcessChunk); // следующая порция — pump Revit обрабатывает, UI не зависает
+            Schedule(ProcessChunk); // следующая порция — pump Revit обрабатывает, UI не зависает
             return;
         }
 
         var snapshot = FinishSnapshot();
-        AttachLosses(snapshot);
+        AttachLosses(snapshot, vm);
         vm.ApplySnapshot(snapshot, _lastReport);
         vm.SetBusy(false);
         _lastSnapshot = snapshot;
         SnapshotStore.Save(snapshot);
         WriteJournal(snapshot, cancelled: false);
+        StopObserving();
     }
 
     /// <summary>Сквозной расчёт по физическим границам, Г.7 и подтверждённым воздушным входам.</summary>
-    private void AttachLosses(AnalysisSnapshot snapshot)
+    private void AttachLosses(AnalysisSnapshot snapshot, ResultsViewModel vm)
     {
         _lastLosses = null;
         _lastIntegrated = null;
-        var roomInputs = RoomsExplication(snapshot);
+        var roomInputs = RoomsExplication();
         try
         {
-            var profileRevision = "HeatLossProfile-v" + _profile.Version;
+            var profileRevision = _profile.GetRevision();
             var geometryRevision = HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot);
             var air = HeatLossIntegratedInputFactory.CreateAirInput(roomInputs, geometryRevision,
                 _ctx?.HostDoc?.ProjectInformation?.UniqueId, _ctx?.HostDoc?.Title, _profile.DesignTOut,
-                profileRevision, _profile.Mapping.TemperatureParam, _profile.Mapping.VentilationParam);
+                profileRevision, _profile.Mapping.TemperatureParam, _profile.Mapping.VentilationParam, _profile.InfiltrationNotApplicableReason, _profile.ClimateSource);
             var input = HeatLossIntegratedInputFactory.Create(new HeatLossInput
             {
                 GeometryRows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows,
                 Rooms = roomInputs,
             }, ThermalProperties(profileRevision),
-                _profile.DesignTOut.HasValue ? "HeatLossProfile.DesignTOut" : null,
+                _profile.DesignTOut.HasValue ? _profile.ClimateSource : null,
                 _profile.DesignTOut.HasValue ? profileRevision : null, _profile.DesignTOut, geometryRevision, air);
+            var supplementalProvided = _profile.AirInput != null || (_profile.GroundInputs?.Count ?? 0) > 0;
+            if (supplementalProvided && _profile.SupplementalGeometryRevision != geometryRevision)
+            {
+                input.AdapterProblems.Add(new HeatingDesignProblem
+                {
+                    Code = "SupplementalGeometryChanged",
+                    Message = "Дополнительные исходные данные относятся к другой ревизии. Повторно выгрузите шаблон.",
+                    IsBlocking = true,
+                });
+            }
+            else if (supplementalProvided)
+            {
+                if (_profile.AirInput != null)
+                    input.Air = _profile.AirInput;
+                input.Ground = _profile.GroundInputs ?? new List<GroundConstructionInput>();
+            }
+            input.AdapterProblems.AddRange(HeatLossIntegratedInputFactory.ValidatePhysicalCoverage(snapshot, roomInputs));
+            vm.SetCalculationInput(input);
             _lastIntegrated = _calculator.Calculate(input);
             _lastLosses = HeatLossIntegratedCalculator.ToLegacyResult(_lastIntegrated);
             if (_lastLosses.Errors.Count > 0)
@@ -358,11 +467,11 @@ public class ResultsService
         IReadOnlyList<RoomExplication> rooms,
         HeatLossIntegratedResult integrated = null)
     {
-        var profileRevision = "HeatLossProfile-v" + _profile.Version;
+        var profileRevision = _profile.GetRevision();
         var metadata = new HeatLossReportMetadata
         {
             OutdoorTemperatureC = _profile.DesignTOut,
-            ClimateSource = _profile.DesignTOut.HasValue ? "HeatLossProfile.DesignTOut" : null,
+            ClimateSource = _profile.DesignTOut.HasValue ? _profile.ClimateSource : null,
             ClimateRevision = _profile.DesignTOut.HasValue ? profileRevision : null,
             DeltaThresholdK = _profile.DeltaThreshold,
             DocumentUniqueId = _ctx?.HostDoc?.ProjectInformation?.UniqueId,
@@ -409,30 +518,25 @@ public class ResultsService
     }
 
     /// <summary>Экспликация по SpaceId; номер остаётся только отображаемым атрибутом.</summary>
-    private List<RoomExplication> RoomsExplication(AnalysisSnapshot snapshot)
+    private List<RoomExplication> RoomsExplication()
     {
-        var rows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows;
-        var spaceIds = new HashSet<string>(rows.Select(row => row.RoomInstanceId).Where(id => !string.IsNullOrEmpty(id)), StringComparer.Ordinal);
-        var numbers = new HashSet<string>(rows.Select(row => row.RoomNumber ?? string.Empty), StringComparer.Ordinal);
         var list = new List<RoomExplication>();
-        foreach (var room in _ctx.Rooms)
+        foreach (var space in SpacesInScope(_ctx, _scope))
         {
-            if (!_ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
-                continue;
-            if (spaceIds.Count > 0 ? !spaceIds.Contains(space.UniqueId) : !numbers.Contains(room.Number ?? string.Empty))
-                continue;
+            _ctx.SpaceToRoom.TryGetValue(space.UniqueId, out var room);
             var temp = _ctx.Temperatures.TryGetValue(space.UniqueId, out var value) ? value : null;
             double? ventilation = null;
             var ventilationParameter = space.LookupParameter(_profile.Mapping.VentilationParam);
-            if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out var readVentilation))
+            if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, SpecTypeId.AirFlow, out var readVentilation))
                 ventilation = readVentilation;
             list.Add(new RoomExplication
             {
                 SpaceId = space.UniqueId,
-                Number = room.Number ?? string.Empty,
-                Name = room.Name ?? string.Empty,
-                LevelName = _ctx.HostDoc.GetElement(room.LevelId) is Level lvl ? lvl.Name : string.Empty,
+                Number = space.Number ?? string.Empty,
+                Name = space.Name ?? string.Empty,
+                LevelName = _ctx.HostDoc.GetElement(space.LevelId) is Level lvl ? lvl.Name : string.Empty,
                 Temperature = temp,
+                BindingStatus = room == null ? "RequiresReview" : null,
                 RoomArea = space.Area * 0.09290304,
                 Volume = space.Volume * 0.028316846592,
                 Ventilation = ventilation ?? 0.0,
@@ -534,6 +638,30 @@ public class ResultsService
         }
     }
 
+    private bool CheckWriteGeometry(UIApplication ui, ResultsViewModel vm)
+    {
+        if (_lastReport?.Status != HeatLossReportStatus.Verified)
+            return true; // the normal write planner explains a preliminary report
+        try
+        {
+            var context = _analyzer.Prepare(ui);
+            if (!context.Blocked && _scope != null)
+            {
+                var spaces = SpacesInScope(context, _scope).ToList();
+                var snapshot = _analyzer.Finalize(context, _scope, spaces.Select(space => _analyzer.AnalyzeSpace3D(context, space)).ToList());
+                if (string.Equals(_lastReport.GeometryRevision, HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot), StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Повторная проверка геометрии: " + ex.Message);
+        }
+        InvalidateCurrentResult(vm);
+        vm.SetJournalNote("Геометрия изменилась или не доступна. Перед записью повторите расчёт.");
+        return false;
+    }
+
     public void PreviewWrite(UIApplication ui, ResultsViewModel vm)
     {
         if (_lastReport == null)
@@ -541,6 +669,7 @@ public class ResultsService
             vm.SetJournalNote(Loc.Get("Heat_WriteNoReport"));
             return;
         }
+        if (!CheckWriteGeometry(ui, vm)) return;
         var preview = _writeService.Preview(ui, _lastReport);
         vm.SetJournalNote(Loc.Get("Heat_WritePreviewReady"));
         System.Windows.MessageBox.Show(_writeService.FormatPreview(preview), Loc.Get("Heat_WritePreviewTitle"),
@@ -554,6 +683,7 @@ public class ResultsService
             vm.SetJournalNote(Loc.Get("Heat_WriteNoReport"));
             return;
         }
+        if (!CheckWriteGeometry(ui, vm)) return;
         var preview = _writeService.Preview(ui, _lastReport);
         if (!preview.CanApply)
         {
@@ -583,12 +713,14 @@ public class ResultsService
     {
         var results = _scope == null
             ? _runResults
-            : RoomsInScope(_ctx, _scope)
-                .Select(r => _cache.TryGetValue(RoomKey(r), out var cached) ? cached.Result : null)
+            : SpacesInScope(_ctx, _scope)
+                .Select(r => _cache.TryGetValue(SpaceKey(r), out var cached) ? cached.Result : null)
                 .Where(r => r != null)
                 .ToList();
         var snapshot = _analyzer.Finalize(_ctx, _scope, results);
-        var scopeRoomIds = new HashSet<string>(RoomsInScope(_ctx, _scope).Select(r => r.UniqueId), StringComparer.OrdinalIgnoreCase);
+        var scopeRoomIds = new HashSet<string>(_ctx.Rooms.Where(room => _scope.Kind == AnalysisScopeKind.WholeModel
+            || _scope.Kind == AnalysisScopeKind.Level && _ctx.Ar.Doc.GetElement(room.LevelId) is Level level && level.Name == _scope.LevelName)
+            .Select(room => room.UniqueId), StringComparer.OrdinalIgnoreCase);
         ((List<ProblemItem>)snapshot.Problems).AddRange(_noSpaceProblems.Where(p => scopeRoomIds.Contains(p.ElementId)));
 
         // Пространства ОВиК без помещения АР (П5) + проблемы границ — по области.
@@ -605,11 +737,13 @@ public class ResultsService
                 Kind = ProblemKind.NoArRoom,
                 Message = Loc.Get("Heat_SpaceNoArRoom") + (space.Number ?? "?") + " «" + (space.Name ?? "") + Loc.Get("Heat_NotIncludedInCalc"),
                 ElementId = space.UniqueId,
+                ZoneId = space.UniqueId,
                 RoomNumber = space.Number ?? "",
             });
         }
 
         snapshot.Summary.ProblemsCount = snapshot.Problems.Count(p => !p.Resolved);
+        snapshot.Summary.HasErrors |= snapshot.Problems.Any(problem => !problem.Resolved && (problem.Kind == ProblemKind.NoSpace || problem.Kind == ProblemKind.NoArRoom));
         return snapshot;
     }
 
@@ -646,12 +780,11 @@ public class ResultsService
             .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var spaces = ctx.Rooms
-            .Where(r => ctx.RoomToSpace.ContainsKey(r.UniqueId))
-            .Select(r => new ScopeSpaceOption
+        var spaces = SpatialCollector.Spaces(ctx.HostDoc)
+            .Select(space => new ScopeSpaceOption
             {
-                Id = ctx.RoomToSpace[r.UniqueId].UniqueId,
-                Label = "№" + (r.Number ?? "?") + " «" + (r.Name ?? "") + "»",
+                Id = space.UniqueId,
+                Label = "№" + (space.Number ?? "?") + " «" + (space.Name ?? "") + "»",
             })
             .OrderBy(s => s.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -664,33 +797,12 @@ public class ResultsService
         vm.SetScopeOptions(levels, spaces);
     }
 
-    private IEnumerable<Room> RoomsInScope(HeatLossAnalyzer.AnalysisContext ctx, AnalysisScope scope)
+    private IEnumerable<Space> SpacesInScope(HeatLossAnalyzer.AnalysisContext ctx, AnalysisScope scope)
     {
-        foreach (var room in ctx.Rooms)
-        {
-            if (!ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
-                continue;
-
-            switch (scope.Kind)
-            {
-                case AnalysisScopeKind.SingleSpace:
-                    if (scope.SpaceIds != null && ctx.RoomToSpace.TryGetValue(room.UniqueId, out var selectedSpace)
-                        && scope.SpaceIds.Contains(selectedSpace.UniqueId))
-                        yield return room;
-                    break;
-                case AnalysisScopeKind.Level:
-                    if (ctx.HostDoc.GetElement(space.LevelId) is Level level && level.Name == scope.LevelName)
-                        yield return room;
-                    break;
-                case AnalysisScopeKind.WholeModel:
-                    yield return room;
-                    break;
-            }
-        }
+        return SpatialCollector.Spaces(ctx.HostDoc).Where(space => SpaceInScope(ctx, scope, space));
     }
 
-    private static string RoomKey(Room room) => room.UniqueId; // П2: ключ — экземпляр, не номер
-
+    private static string SpaceKey(Space space) => space.UniqueId;
     private string _globalVersion;
 
     private string GlobalVersion()
@@ -728,18 +840,18 @@ public class ResultsService
 
     private string GlobalVersionCached() => _globalVersion ?? GlobalVersion();
 
-    private bool HashChanged(Room room, string version)
+    private bool HashChanged(Space room, string version)
     {
-        return !_cache.TryGetValue(RoomKey(room), out var cached) || cached.Hash != CurrentHash(room, version);
+        return !_cache.TryGetValue(SpaceKey(room), out var cached) || cached.Hash != CurrentHash(room, version);
     }
 
-    private string CurrentHash(Room room, string version)
+    private string CurrentHash(Space room, string version)
     {
-        var space = _ctx.RoomToSpace.TryGetValue(room.UniqueId, out var s) ? s : null;
+        var space = room;
         var temp = space != null && _ctx.Temperatures.TryGetValue(space.UniqueId, out var t) ? t : null;
         double? ventilation = null;
         var ventilationParameter = space?.LookupParameter(_profile.Mapping.VentilationParam);
-        if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out var readVentilation))
+        if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, SpecTypeId.AirFlow, out var readVentilation))
             ventilation = readVentilation;
         var geometry = space == null
             ? ""

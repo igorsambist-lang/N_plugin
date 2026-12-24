@@ -102,6 +102,8 @@ public static class HeatLossReportFactory
                 IssueId = "analysis:" + problemIndex.ToString(CultureInfo.InvariantCulture),
                 Code = problem.Kind.ToString(),
                 ElementId = problem.ElementId,
+                ZoneId = problem.ZoneId,
+                IsBlocking = !problem.Resolved && (problem.Kind == ProblemKind.Unclassified || problem.Kind == ProblemKind.NoBoundary || problem.Kind == ProblemKind.NoSpace || problem.Kind == ProblemKind.NoArRoom),
                 Message = problem.Message,
                 IsResolved = problem.Resolved,
             });

@@ -160,7 +160,12 @@ public class HeatLossAnalyzer
         }
 
         // Геометрия — границы пространств хоста (конструкции хоста и связей с включёнными «Границами помещения»).
-        var collected = new ConstructionCollector(_profile, _log).Collect(hostDoc, ar);
+        ApplyCollection(ctx, new ConstructionCollector(_profile, _log).Collect(hostDoc, ar));
+        return ctx;
+    }
+
+    public void ApplyCollection(AnalysisContext ctx, ConstructionCollector.CollectionResult collected)
+    {
         ctx.Has3DShell = true;
         ctx.PhysicalBoundaries = collected.PhysicalBoundaries;
         ctx.SegmentsBySpace = new Dictionary<string, List<ConstructionCollector.CollectedSegment>>();
@@ -184,13 +189,13 @@ public class HeatLossAnalyzer
         ctx.WindowsByRoom = collected.WindowsByRoom;
 
         // Полигоны всех пространств хоста (включая шахты) — для детекта внутренней пустоты за границей.
-        foreach (var hostSpace in SpatialCollector.Spaces(hostDoc))
+        foreach (var hostSpace in SpatialCollector.Spaces(ctx.HostDoc))
         {
             var poly = SpatialQuery.OuterPolygon(hostSpace);
             if (poly.Count >= 3)
                 ctx.HostSpacePolys.Add(poly);
         }
-        return ctx;
+
     }
 
     /// <summary>Анализ одного помещения (со всеми сегментами его пространства, включая грунт).</summary>
@@ -198,7 +203,7 @@ public class HeatLossAnalyzer
     {
         var result = new RoomResult();
         if (ctx.Has3DShell)
-            return AnalyzeRoom3D(ctx, room, result);
+            return ctx.RoomToSpace.TryGetValue(room.UniqueId, out var physicalSpace) ? AnalyzeSpace3D(ctx, physicalSpace) : result;
         if (!ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
             return result;
 
@@ -438,10 +443,9 @@ public class HeatLossAnalyzer
         }
     }
 
-    private RoomResult AnalyzeRoom3D(AnalysisContext ctx, Room room, RoomResult result)
+    public RoomResult AnalyzeSpace3D(AnalysisContext ctx, Space space)
     {
-        if (!ctx.RoomToSpace.TryGetValue(room.UniqueId, out var space))
-            return result;
+        var result = new RoomResult();
         var roomTemp = ctx.Temperatures.TryGetValue(space.UniqueId, out var temperature) ? temperature : null;
         if (!ctx.SegmentsBySpace.TryGetValue(space.UniqueId, out var segments))
             return result;
@@ -476,22 +480,20 @@ public class HeatLossAnalyzer
             result.ClassTally[cls.ToString()] = result.ClassTally.TryGetValue(cls.ToString(), out var tally) ? tally + 1 : 1;
             if (cs.IsHostedOpening)
                 result.OpeningsIncluded++;
-            if (TraceRooms != null && (TraceRooms.Contains(room.Number ?? "") || TraceRooms.Contains(room.Name ?? "")))
+            if (TraceRooms != null && (TraceRooms.Contains(space.Number ?? "") || TraceRooms.Contains(space.Name ?? "")))
             {
                 result.SegmentTrace.Add(cs.Segment.TypeCode + " " + cls + " " + environment
                     + " gross=" + cs.GrossAreaM2.ToString("0.###") + " union=" + cs.OpeningUnionAreaM2.ToString("0.###")
                     + " net=" + cs.OpaqueNetAreaM2.ToString("0.###") + " filling=" + cs.FillingAreaM2.ToString("0.###")
                     + " | " + cs.ClassificationEvidence);
             }
-            if (!CountsFor(cls, roomTemp, adjacentTemp))
-                continue;
 
             var segment = cs.Segment.Clone();
             segment.RoomTemperature = roomTemp;
             segment.AdjacentTemperature = adjacentTemp;
             segment.AdjacentZoneId = adjacentZoneId;
             segment.AdjacentRegime = cs.AdjacentRegime;
-            segment.BoundaryEnvironment = environment;
+            segment.BoundaryEnvironment = cs.DiagnosticCode == BoundaryDiagnosticCode.None ? environment : BoundaryEnvironment.Unknown;
             segment.SourceElementId = cs.Element?.UniqueId;
             segment.RoomName = NameNormalizer.StripDuplicateNumber(segment.RoomName, segment.RoomNumber);
             if (kind == ConstructionKind.Wall && cls != ConstructionClass.Exterior)
@@ -515,6 +517,8 @@ public class HeatLossAnalyzer
             segment.Orientation = rumb;
             segment.ClassName = environment == BoundaryEnvironment.OutdoorAir || environment == BoundaryEnvironment.Ground
                 ? "наружная" : "внутренняя";
+            if (environment == BoundaryEnvironment.Ground)
+                segment.TypeCode = cs.FaceKind == BoundaryFaceKind.Side ? ctx.GroundCodes.groundWallNew : ctx.GroundCodes.groundFloorNew;
             segment.ConstructionName = environment == BoundaryEnvironment.Ground
                 ? (cs.FaceKind == BoundaryFaceKind.Side ? Loc.Get("Heat_WallOnGround") : Loc.Get("Heat_FloorOnGround"))
                 : NameFor(kind, cls);
@@ -534,7 +538,12 @@ public class HeatLossAnalyzer
             allProblems.AddRange(roomResult.Problems);
         }
 
-        allProblems.AddRange(ctx.SpaceProblems);
+        var scopeIds = new HashSet<string>(SpatialCollector.Spaces(ctx.HostDoc)
+            .Where(space => scope.Kind == AnalysisScopeKind.WholeModel
+                || scope.Kind == AnalysisScopeKind.SingleSpace && scope.SpaceIds != null && scope.SpaceIds.Contains(space.UniqueId)
+                || scope.Kind == AnalysisScopeKind.Level && ctx.HostDoc.GetElement(space.LevelId) is Level level && level.Name == scope.LevelName)
+            .Select(space => space.UniqueId), StringComparer.Ordinal);
+        allProblems.AddRange(ctx.SpaceProblems.Where(problem => string.IsNullOrEmpty(problem.ZoneId) || scopeIds.Contains(problem.ZoneId)));
 
         // Все температуры = 0 — расчёт формально пройдёт, но классификация будет «всё холодное».
         var tempValues = ctx.Temperatures.Values.Where(t => t.HasValue).Select(t => t.Value).ToList();
@@ -555,7 +564,7 @@ public class HeatLossAnalyzer
             Scope = scope,
             Rows = aggregation.Rows,
             PhysicalRows = ResultsAggregator.PhysicalRows(allSegments),
-            PhysicalBoundaries = ctx.PhysicalBoundaries,
+            PhysicalBoundaries = ctx.PhysicalBoundaries.Where(boundary => scopeIds.Contains(boundary.ZoneAId) || scopeIds.Contains(boundary.ZoneBId)).ToList(),
             Problems = allProblems,
             UnapprovedTypes = ctx.Unapproved,
             Summary = new AnalysisSummary
@@ -747,7 +756,7 @@ public class HeatLossAnalyzer
         var parameter = room.LookupParameter(_profile.Mapping.TemperatureParam) ?? room.LookupParameter(Loc.Get("Common_Temperature"));
         if (parameter == null || !parameter.HasValue)
             return null;
-        if (!ParamValue.TryReadDouble(parameter, out var value))
+        if (!ParamValue.TryReadDouble(parameter, SpecTypeId.HvacTemperature, out var value))
             return null;
         return value > -100.0 && value < 100.0 ? (double?)value : null;
     }
@@ -889,9 +898,8 @@ public class HeatLossAnalyzer
         if (_profile.North == NorthMode.ProjectNorth)
             return 0.0;
 
-        var angle = doc.ActiveProjectLocation.GetProjectPosition(XYZ.Zero)?.Angle ?? 0.0;
-        var degrees = angle * 180.0 / Math.PI;
-        if (Math.Abs(degrees) < 1e-9)
+        var position = doc.ActiveProjectLocation?.GetProjectPosition(XYZ.Zero);
+        if (position == null)
         {
             problems.Add(new ProblemItem
             {
@@ -902,7 +910,7 @@ public class HeatLossAnalyzer
             return 0.0;
         }
 
-        return -degrees; // знак поворота уточняется на тестовых моделях (единая точка изменения)
+        return -position.Angle * 180.0 / Math.PI;
     }
 
     /// <summary>Уровень земли: топотело/отметка/0.000 в документе АР, результат — в координатах хоста, м.</summary>
@@ -971,7 +979,7 @@ public class HeatLossAnalyzer
     private double? ReadTemperature(Space space)
     {
         var parameter = space.LookupParameter(_profile.Mapping.TemperatureParam);
-        return parameter != null && ParamValue.TryReadDouble(parameter, out var value) ? value : (double?)null;
+        return parameter != null && ParamValue.TryReadDouble(parameter, SpecTypeId.HvacTemperature, out var value) ? value : (double?)null;
     }
 
     private ConstructionKind KindOf(string code)

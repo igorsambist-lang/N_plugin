@@ -61,8 +61,7 @@ public class ArSource
             }
 
             var linked = FindLink(hostDoc, modelPath, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            if (linked != null)
-                return linked;
+            return linked;
         }
 
         // По умолчанию — активный документ.

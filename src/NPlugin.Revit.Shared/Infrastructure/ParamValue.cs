@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using Autodesk.Revit.DB;
 
 using Loc = NPlugin.Core.Localization.Loc;
@@ -31,6 +32,36 @@ public static class ParamValue
             default:
                 return false;
         }
+    }
+
+    /// <summary>Читает инженерную величину только из согласованного типа параметра.</summary>
+    public static bool TryReadDouble(Parameter parameter, ForgeTypeId expectedType, out double value)
+    {
+        value = 0;
+        if (!IsCompatibleQuantity(parameter, expectedType) || !parameter.HasValue)
+            return false;
+        if (parameter.StorageType == StorageType.String)
+        {
+            var text = parameter.AsString()?.Trim() ?? "";
+            var temperature = text.EndsWith("°C", StringComparison.OrdinalIgnoreCase) || text.EndsWith("°С", StringComparison.OrdinalIgnoreCase);
+            var flow = new[] { "м³/ч", "м3/ч", "m³/h", "m3/h" }.Any(suffix => text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+            var power = text.EndsWith("Вт", StringComparison.OrdinalIgnoreCase) || text.EndsWith("W", StringComparison.OrdinalIgnoreCase);
+            if (temperature && expectedType != SpecTypeId.HvacTemperature || flow && expectedType != SpecTypeId.AirFlow
+                || power && expectedType != SpecTypeId.HvacPower)
+                return false;
+        }
+        return TryReadDouble(parameter, out value) && !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    public static bool IsCompatibleQuantity(Parameter parameter, ForgeTypeId expectedType)
+    {
+        if (parameter == null)
+            return false;
+        if (parameter.StorageType == StorageType.String)
+            return true;
+        var dataType = parameter.Definition?.GetDataType();
+        return (parameter.StorageType == StorageType.Double || parameter.StorageType == StorageType.Integer)
+            && (dataType == expectedType || dataType == SpecTypeId.Number || dataType == SpecTypeId.Int.Integer);
     }
 
     /// <summary>Читает булево: YesNo/Integer — по integer (0/1), строка — «да/нет», «yes/no», «1/0», «истина/ложь».</summary>
@@ -123,7 +154,7 @@ public static class ParamValue
         var normalized = text.Trim().Replace(',', '.');
         if (normalized.StartsWith("+", StringComparison.Ordinal))
             normalized = normalized.Substring(1);
-        var suffixes = new[] { "м³/ч", "м3/ч", "m³/h", "m3/h", "°C", "Вт", "W" };
+        var suffixes = new[] { "м³/ч", "м3/ч", "m³/h", "m3/h", "°C", "°С", "Вт", "W" };
         foreach (var suffix in suffixes)
         {
             if (!normalized.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))

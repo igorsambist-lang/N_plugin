@@ -517,7 +517,8 @@ public class SpaceService
         var parameter = space.LookupParameter(parameterName);
         if (parameter == null)
             return null;
-        return ParamValue.TryReadDouble(parameter, out var value) ? value : (double?)null;
+        var expected = parameterName == _profile.Mapping.VentilationParam ? SpecTypeId.AirFlow : SpecTypeId.HvacTemperature;
+        return ParamValue.TryReadDouble(parameter, expected, out var value) ? value : (double?)null;
     }
 
     private void WriteDoubleParam(Space space, string parameterName, double? value)
@@ -529,6 +530,9 @@ public class SpaceService
             return;
         }
 
+        var expected = parameterName == _profile.Mapping.VentilationParam ? SpecTypeId.AirFlow : SpecTypeId.HvacTemperature;
+        if (!ParamValue.IsCompatibleQuantity(parameter, expected))
+            throw new InvalidOperationException("Неверная размерность параметра: " + parameterName);
         if (value.HasValue)
         {
             ParamValue.WriteDouble(parameter, value.Value);

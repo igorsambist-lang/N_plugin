@@ -18,7 +18,7 @@
             <Button Content="{infra:Tr Explication_SelectModel}" Command="{Binding SelectModelCommand}" Margin="0,0,8,4" />
             <TextBlock VerticalAlignment="Center" Margin="0,0,14,4">
                 <Run Text="{infra:Tr Explication_ArModelLabel}" />
-                <Run Text="{Binding ModelLabel}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                <Run Text="{Binding ModelLabel, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
             </TextBlock>
             <Button Content="{infra:Tr Explication_PlaceSpaces}" Command="{Binding PlaceSpacesCommand}" Margin="0,0,8,4"
                     ToolTip="{infra:Tr Explication_PlaceSpacesTip}" />
@@ -74,7 +74,7 @@
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
                                 <TextBlock FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3">
-                                    <Run Text="{infra:Tr Group_Level}" /><Run Text=" " /><Run Text="{Binding Name}" />
+                                    <Run Text="{infra:Tr Group_Level}" /><Run Text=" " /><Run Text="{Binding Name, Mode=OneWay}" />
                                 </TextBlock>
                             </DataTemplate>
                         </GroupStyle.HeaderTemplate>

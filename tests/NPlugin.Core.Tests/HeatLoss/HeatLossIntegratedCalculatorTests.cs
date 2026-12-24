@@ -44,7 +44,7 @@ public class HeatLossIntegratedCalculatorTests
         var legacy = LegacyInput(rooms, Row("wall", "НС1", 10, BoundaryEnvironment.OutdoorAir));
         var geometry = "geometry-v1";
         var air = HeatLossIntegratedInputFactory.CreateAirInput(rooms, geometry, "document-1", "Проект",
-            -20, "profile-v1", "ADSK_Температура помещения", "ADSK_Нагрев вентиляции");
+            -20, "profile-v1", "ADSK_Температура помещения", "ADSK_Нагрев вентиляции", "Тест: наружный воздух учтён в притоке.");
         var before = JsonSerializer.Serialize(air);
         var input = HeatLossIntegratedInputFactory.Create(legacy, Properties(), "HeatLossProfile.DesignTOut",
             "profile-v1", -20, geometry, air);
@@ -84,6 +84,86 @@ public class HeatLossIntegratedCalculatorTests
         Assert.Equal(3349.346702115573, result.Air.Building.TotalDesignLoadW.Value, 6);
         Assert.Contains(result.Boundaries, boundary => boundary.BoundaryId == "ground-floor" && boundary.IsVerified);
         Assert.DoesNotContain(result.Problems, problem => problem.Code == "GroundModuleRequired");
+    }
+
+    [Fact]
+    public void НеизвестнаяИнфильтрация_ТребуетИсходныхДанных()
+    {
+        var rooms = new List<RoomExplication> { Room() };
+        var legacy = LegacyInput(rooms, Row("wall", "НС1", 10, BoundaryEnvironment.OutdoorAir));
+        var air = HeatLossIntegratedInputFactory.CreateAirInput(rooms, "geometry-v1", "doc", "Проект",
+            -20, "profile-v1", "Температура", "Расход");
+        var input = HeatLossIntegratedInputFactory.Create(legacy, Properties(), "Проект", "profile-v1", -20, "geometry-v1", air);
+        var result = new HeatLossIntegratedCalculator().Calculate(input);
+        Assert.False(result.IsVerified);
+        Assert.Contains(result.Problems, item => item.Code == "MissingInfiltrationPaths");
+    }
+
+    [Fact]
+    public void Оболочка_НеполноеПокрытиеИСкрытоеОтсутствиеТипаБлокируютПроверку()
+    {
+        var snapshot = new AnalysisSnapshot
+        {
+            PhysicalBoundaries = new[] { new PhysicalBoundarySnapshot
+            {
+                PhysicalBoundaryId = "physical-wall", ZoneAId = "space-a", Environment = BoundaryEnvironment.OutdoorAir,
+                GrossAreaM2 = 10, OpaqueNetAreaM2 = 8, OpeningUnionAreaM2 = 2, FillingAreaM2 = 2,
+            }},
+            PhysicalRows = new[] { Row("physical-wall|side:space-a|opaque", "НС1", 8, BoundaryEnvironment.OutdoorAir) }
+        };
+        var rooms = new List<RoomExplication> { Room() };
+        Assert.Contains(HeatLossIntegratedInputFactory.ValidatePhysicalCoverage(snapshot, rooms), item => item.Code == "PhysicalBoundaryNotAccounted");
+        snapshot.PhysicalRows = new[]
+        {
+            Row("physical-wall|side:space-a|opaque", "НС1", 8, BoundaryEnvironment.OutdoorAir),
+            Row("physical-wall|side:space-a|fill:window", "ОК1", 2, BoundaryEnvironment.OutdoorAir)
+        };
+        Assert.Empty(HeatLossIntegratedInputFactory.ValidatePhysicalCoverage(snapshot, rooms));
+        snapshot.PhysicalBoundaries[0].DiagnosticCode = BoundaryDiagnosticCode.AreaMismatch;
+        Assert.Contains(HeatLossIntegratedInputFactory.ValidatePhysicalCoverage(snapshot, rooms), item => item.Code == "IncompletePhysicalBoundary");
+        snapshot.PhysicalBoundaries = new List<PhysicalBoundarySnapshot>();
+        Assert.Contains(HeatLossIntegratedInputFactory.ValidatePhysicalCoverage(snapshot, rooms), item => item.Code == "MissingPhysicalShell");
+    }
+
+    [Fact]
+    public void ГеометрическаяРевизия_НеЗависитОтТемпературыНоЗависитОтПлощади()
+    {
+        var row = Row("wall", "НС1", 10, BoundaryEnvironment.OutdoorAir);
+        var boundary = new PhysicalBoundarySnapshot { PhysicalBoundaryId="wall", ZoneAId="space-a", GrossAreaM2=10, OpaqueNetAreaM2=10 };
+        var snapshot = new AnalysisSnapshot { PhysicalRows = new[] { row }, PhysicalBoundaries = new[] { boundary } };
+        var original = HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot);
+        boundary.AdjacentTemperatureC = 15;
+        row.AdjacentTemperature = 15;
+        Assert.Equal(original, HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot));
+        row.F = 11;
+        Assert.NotEqual(original, HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot));
+    }
+
+    [Theory]
+    [InlineData("GroundZoneMismatch")]
+    [InlineData("GroundAreaMismatch")]
+    [InlineData("GroundTemperatureMismatch")]
+    [InlineData("AirTemperatureMismatch")]
+    [InlineData("AirClimateMismatch")]
+    public void СквозныеНесогласованныеВходы_БлокируютПодтверждение(string expected)
+    {
+        var rooms = new List<RoomExplication> { Room() };
+        var legacy = LegacyInput(rooms, Row("ground-floor", "ПЛ", 100, BoundaryEnvironment.Ground));
+        var air = AirInput(rooms);
+        var ground = Ground();
+        switch (expected)
+        {
+            case "GroundZoneMismatch": ground.ZoneId = "other-zone"; break;
+            case "GroundAreaMismatch": ground.Zones[0].AreaM2 = 50; break;
+            case "GroundTemperatureMismatch": ground.TemperatureDeltaK = 30; break;
+            case "AirTemperatureMismatch": air.Zones[0].TemperatureC = 15; break;
+            case "AirClimateMismatch": air.Climate.ManualOutdoorTemperatureC = -15; break;
+        }
+        var input = HeatLossIntegratedInputFactory.Create(legacy, Properties(), "HeatLossProfile.DesignTOut",
+            "profile-v1", -20, "geometry-v1", air, new[] { ground });
+        var result = new HeatLossIntegratedCalculator().Calculate(input);
+        Assert.False(result.IsVerified);
+        Assert.Contains(result.Problems, problem => problem.Code == expected);
     }
 
     [Fact]
@@ -221,7 +301,7 @@ public class HeatLossIntegratedCalculatorTests
 
     private static AirBalanceInput AirInput(List<RoomExplication> rooms) =>
         HeatLossIntegratedInputFactory.CreateAirInput(rooms, "geometry-v1", "document-1", "Проект",
-            -20, "profile-v1", "ADSK_Температура помещения", "ADSK_Нагрев вентиляции");
+            -20, "profile-v1", "ADSK_Температура помещения", "ADSK_Нагрев вентиляции", "Тест: наружный воздух учтён в притоке.");
 
     private static RoomExplication Room() => new RoomExplication
     {

@@ -26,6 +26,7 @@ public class ProblemItem
 
     /// <summary>Стабильный идентификатор элемента в модели (UniqueId) — для перехода «Показать в Revit».</summary>
     public string ElementId { get; set; }
+    public string ZoneId { get; set; }
 
     /// <summary>Номер помещения, к которому относится проблема (если применимо).</summary>
     public string RoomNumber { get; set; }

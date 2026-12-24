@@ -77,6 +77,17 @@ internal sealed class BoundarySourceGeometry
         return Math.Max(BoundarySurfaceFrame.ToFeet(0.15), maximum + BoundarySurfaceFrame.ToFeet(0.15));
     }
 
+    public static BoundingBoxXYZ WorldBounds(BoundingBoxXYZ box)
+    {
+        if (box == null) return null;
+        var points = Corners(box).Select(box.Transform.OfPoint).ToList();
+        return new BoundingBoxXYZ
+        {
+            Min = new XYZ(points.Min(point => point.X), points.Min(point => point.Y), points.Min(point => point.Z)),
+            Max = new XYZ(points.Max(point => point.X), points.Max(point => point.Y), points.Max(point => point.Z)),
+        };
+    }
+
     public static BoundingBoxXYZ Union(BoundingBoxXYZ first, BoundingBoxXYZ second)
     {
         if (first == null)
@@ -133,7 +144,7 @@ internal sealed class BoundarySourceIndex
     private readonly Document _hostDoc;
     private readonly HashSet<string> _envelope = new HashSet<string>(StringComparer.Ordinal);
 
-    public BoundarySourceIndex(Document hostDoc, SessionLog log)
+    public BoundarySourceIndex(Document hostDoc, Document architecture, SessionLog log)
     {
         _hostDoc = hostDoc;
         AddDocument(hostDoc, null, Transform.Identity);
@@ -150,7 +161,9 @@ internal sealed class BoundarySourceIndex
                 log.Warn("HeatLoss 3D: связь не загружена: " + ex.Message);
             }
         }
-        ReadEnvelope(log);
+        ReadEnvelope(_hostDoc, log);
+        if (architecture != null && architecture != hostDoc)
+            ReadEnvelope(architecture, log);
     }
 
     public List<BoundarySourceGeometry> Sources { get; } = new List<BoundarySourceGeometry>();
@@ -209,9 +222,10 @@ internal sealed class BoundarySourceIndex
         if (probe == null)
             return null;
         var scores = new List<KeyValuePair<BoundarySourceGeometry, double>>();
+        var probeBox = BoundarySourceGeometry.WorldBounds(probe.GetBoundingBox());
         foreach (var source in Sources)
         {
-            if (!BoundarySourceGeometry.BoxesOverlap(probe.GetBoundingBox(), source.Box))
+            if (!BoundarySourceGeometry.BoxesOverlap(probeBox, source.Box))
                 continue;
             var score = 0.0;
             foreach (var solid in source.Solids)
@@ -239,7 +253,8 @@ internal sealed class BoundarySourceIndex
             var category = CategoryInt(element.Category);
             if (!category.HasValue)
                 continue;
-            var isTopography = category.Value == (int)BuiltInCategory.OST_Topography;
+            var isTopography = category.Value == (int)BuiltInCategory.OST_Topography
+                || Enum.TryParse<BuiltInCategory>("OST_Toposolid", out var toposolid) && category.Value == (int)toposolid;
             if (!isTopography && !Categories.Contains(category.Value))
                 continue;
             var source = new BoundarySourceGeometry
@@ -257,7 +272,7 @@ internal sealed class BoundarySourceIndex
                 AddGeometry(element.get_Geometry(options), toHost, source.Solids, source.Triangles);
                 foreach (var solid in source.Solids)
                 {
-                    source.Box = BoundarySourceGeometry.Union(source.Box, solid.GetBoundingBox());
+                    source.Box = BoundarySourceGeometry.Union(source.Box, BoundarySourceGeometry.WorldBounds(solid.GetBoundingBox()));
                     foreach (Face face in solid.Faces)
                         source.Faces.Add(face);
                 }
@@ -275,57 +290,47 @@ internal sealed class BoundarySourceIndex
         }
     }
 
-    private void ReadEnvelope(SessionLog log)
+    private void ReadEnvelope(Document document, SessionLog log)
     {
         try
         {
             var options = new BuildingEnvelopeAnalyzerOptions { AnalyzeEnclosedSpaceVolumes = true, OptimizeGridCellSize = true };
-            using (var analyzer = BuildingEnvelopeAnalyzer.Create(_hostDoc, options))
+            using (var analyzer = BuildingEnvelopeAnalyzer.Create(document, options))
             {
                 foreach (var item in (IEnumerable)analyzer.GetBoundingElements())
-                    AddEnvelopeId(item);
+                    AddEnvelopeId(document, item);
             }
         }
         catch (Exception ex)
         {
-            log.Warn("HeatLoss 3D: наружная оболочка не подтверждена BuildingEnvelopeAnalyzer: " + ex.Message);
+            log.Warn("HeatLoss 3D: наружная оболочка не подтверждена для " + document.Title + ": " + ex.Message);
         }
     }
 
-    private void AddEnvelopeId(object item)
+    private void AddEnvelopeId(Document document, object item)
     {
-        if (item is ElementId id)
+        if (item is ElementId directId)
         {
-            var element = _hostDoc.GetElement(id);
-            if (element != null)
-            {
-                var source = Sources.FirstOrDefault(candidate => candidate.Document == _hostDoc && candidate.Element.Id == id);
-                if (source != null)
-                    _envelope.Add(source.SourceKey);
-            }
+            foreach (var source in Sources.Where(candidate => candidate.Document == document && candidate.Element.Id == directId))
+                _envelope.Add(source.SourceKey);
             return;
         }
         if (item == null)
             return;
         var type = item.GetType();
-        var linkInstanceId = type.GetProperty("LinkInstanceId")?.GetValue(item, null) as ElementId;
+        var linkId = type.GetProperty("LinkInstanceId")?.GetValue(item, null) as ElementId;
         var hostId = type.GetProperty("HostElementId")?.GetValue(item, null) as ElementId;
         var linkedId = type.GetProperty("LinkedElementId")?.GetValue(item, null) as ElementId;
-        if (linkInstanceId == null || linkInstanceId == ElementId.InvalidElementId)
+        if (linkId == null || linkId == ElementId.InvalidElementId)
         {
             if (hostId != null)
-                AddEnvelopeId(hostId);
+                AddEnvelopeId(document, hostId);
             return;
         }
-        var link = _hostDoc.GetElement(linkInstanceId) as RevitLinkInstance;
-        var document = link?.GetLinkDocument();
-        var linked = document != null && linkedId != null ? document.GetElement(linkedId) : null;
-        if (link != null && linked != null)
-        {
-            var source = Sources.FirstOrDefault(candidate => candidate.Link == link && candidate.Element.Id == linked.Id);
-            if (source != null)
-                _envelope.Add(source.SourceKey);
-        }
+        if (document != _hostDoc || linkedId == null)
+            return; // вложенные экземпляры не входят в индекс источников первого уровня
+        foreach (var source in Sources.Where(candidate => candidate.Link?.Id == linkId && candidate.Element.Id == linkedId))
+            _envelope.Add(source.SourceKey);
     }
 
     private static BoundarySourceGeometry NearestFace(IEnumerable<BoundarySourceGeometry> candidates, Face boundingFace)
@@ -463,6 +468,20 @@ internal static class BoundaryGeometrySolids
                 result.Add(polygon);
         }
         return result;
+    }
+
+    public static List<PlanarPolygon> ContactPolygons(Solid intersection, BoundarySurfaceFrame frame)
+    {
+        var candidates = intersection.Faces.Cast<Face>().OfType<PlanarFace>()
+            .Where(face => Math.Abs(face.FaceNormal.DotProduct(frame.Normal)) >= 0.999)
+            .Select(face => new { Face = face, Depth = (face.Origin - frame.Origin).DotProduct(frame.Normal) })
+            .Where(item => item.Depth >= -0.0001).ToList();
+        if (candidates.Count == 0)
+            return new List<PlanarPolygon>();
+        var nearestDepth = candidates.Min(item => item.Depth);
+        return candidates.Where(item => Math.Abs(item.Depth - nearestDepth) <= 0.0001)
+            .Select(item => ToPolygon(item.Face, frame))
+            .Where(polygon => PlanarPolygonGeometry.Area(polygon) > 1e-8).ToList();
     }
 
     public static PlanarPolygon ToPolygon(Face face, BoundarySurfaceFrame frame)

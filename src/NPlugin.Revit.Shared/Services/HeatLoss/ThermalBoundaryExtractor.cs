@@ -26,6 +26,10 @@ internal sealed class ThermalBoundaryExtractor
     private ConstructionCollector.CollectionResult _result;
     private List<SpaceGeometry> _spaces;
     private int _faceIndex;
+    private int _nextSpace;
+    public int TotalSpaces => _spaces?.Count ?? 0;
+    public int ProcessedSpaces => _nextSpace;
+    private double? _confirmedGroundPlaneFeet;
 
     public ThermalBoundaryExtractor(HeatLossProfile profile, SessionLog log)
     {
@@ -37,11 +41,19 @@ internal sealed class ThermalBoundaryExtractor
 
     public ConstructionCollector.CollectionResult Collect(Document hostDoc, ArSource ar)
     {
+        BeginCollect(hostDoc, ar);
+        while (ProcessNextSpace()) { }
+        return FinishCollect();
+    }
+
+    public void BeginCollect(Document hostDoc, ArSource ar)
+    {
         _hostDoc = hostDoc;
         _result = new ConstructionCollector.CollectionResult();
         _boundaries.Clear();
         _roomBySpace.Clear();
         _faceIndex = 0;
+        _nextSpace = 0;
         _spaces = ReadSpaces();
         if (ar?.Doc != null)
         {
@@ -50,9 +62,17 @@ internal sealed class ThermalBoundaryExtractor
             foreach (var pair in pairs)
                 _roomBySpace[pair.Space.UniqueId] = pair.Room.UniqueId;
         }
-        _sources = new BoundarySourceIndex(hostDoc, _log);
+        _sources = new BoundarySourceIndex(hostDoc, ar?.Doc, _log);
+        _confirmedGroundPlaneFeet = _profile.GroundLevelOffset.HasValue
+            ? (ar?.ToHost ?? Transform.Identity).OfPoint(new XYZ(0, 0, BoundarySurfaceFrame.ToFeet(_profile.GroundLevelOffset.Value))).Z : (double?)null;
 
-        foreach (var space in _spaces)
+    }
+
+    public bool ProcessNextSpace()
+    {
+        if (_nextSpace >= _spaces.Count)
+            return false;
+        var space = _spaces[_nextSpace++];
         {
             foreach (Face face in space.Solid.Faces)
             {
@@ -89,6 +109,11 @@ internal sealed class ThermalBoundaryExtractor
             }
         }
 
+        return _nextSpace < _spaces.Count;
+    }
+
+    public ConstructionCollector.CollectionResult FinishCollect()
+    {
         _result.PhysicalBoundaries = _boundaries.GroupBy(item => item.PhysicalBoundaryId, StringComparer.Ordinal)
             .Select(MergePhysicalBoundary).ToList();
         return _result;
@@ -129,7 +154,7 @@ internal sealed class ThermalBoundaryExtractor
                         Space = space,
                         Results = geometry,
                         Solid = solid,
-                        Box = solid.GetBoundingBox(),
+                        Box = BoundarySourceGeometry.WorldBounds(solid.GetBoundingBox()),
                     });
                 }
                 catch (Exception ex)
@@ -327,14 +352,15 @@ internal sealed class ThermalBoundaryExtractor
         var probe = BoundaryGeometrySolids.Probe(face, frame, depth);
         if (probe == null)
             return result;
+        var probeBox = BoundarySourceGeometry.WorldBounds(probe.GetBoundingBox());
         foreach (var candidate in _spaces)
         {
-            if (candidate == zone || !BoundarySourceGeometry.BoxesOverlap(probe.GetBoundingBox(), candidate.Box))
+            if (candidate == zone || !SamePhase(zone.Space, candidate.Space) || !BoundarySourceGeometry.BoxesOverlap(probeBox, candidate.Box))
                 continue;
             var intersection = BoundaryGeometrySolids.Boolean(probe, candidate.Solid, BooleanOperationsType.Intersect);
             if (intersection == null)
                 continue;
-            foreach (var polygon in BoundaryGeometrySolids.BasePolygons(intersection, frame))
+            foreach (var polygon in BoundaryGeometrySolids.ContactPolygons(intersection, frame))
             {
                 var area = PlanarPolygonGeometry.Area(polygon);
                 if (area <= AreaEpsilon)
@@ -375,7 +401,7 @@ internal sealed class ThermalBoundaryExtractor
         SpaceGeometry result = null;
         foreach (var candidate in _spaces)
         {
-            if (candidate == zone)
+            if (candidate == zone || !SamePhase(zone.Space, candidate.Space))
                 continue;
             try
             {
@@ -396,7 +422,7 @@ internal sealed class ThermalBoundaryExtractor
 
     private ContactCoverage GroundContact(Face face, XYZ normal, double depth)
     {
-        if (_sources.Topography.Count == 0)
+        if (_sources.Topography.Count == 0 && !_confirmedGroundPlaneFeet.HasValue)
             return ContactCoverage.None;
         var mesh = face.Triangulate(0.5);
         if (mesh == null || mesh.NumTriangles == 0)
@@ -408,7 +434,8 @@ internal sealed class ThermalBoundaryExtractor
             var triangle = mesh.get_Triangle(i);
             var point = (triangle.get_Vertex(0) + triangle.get_Vertex(1) + triangle.get_Vertex(2)) / 3.0;
             total++;
-            if (TopographyHit(point, normal, depth))
+            if (TopographyHit(point, normal, depth) || _confirmedGroundPlaneFeet.HasValue
+                && (point + normal * Math.Max(0.0, depth - BoundarySurfaceFrame.ToFeet(0.15))).Z <= _confirmedGroundPlaneFeet.Value + BoundarySurfaceFrame.ToFeet(0.01))
                 hits++;
         }
         if (hits == 0)
@@ -695,6 +722,13 @@ internal sealed class ThermalBoundaryExtractor
         return result;
     }
 
+    private static bool SamePhase(Space first, Space second)
+    {
+        var phase = first.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
+        var otherPhase = second.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
+        return phase != null && phase != ElementId.InvalidElementId && phase == otherPhase;
+    }
+
     private bool IsSameZone(SpaceGeometry first, SpaceGeometry second)
     {
         return _roomBySpace.TryGetValue(first.Space.UniqueId, out var firstRoom)
@@ -705,7 +739,7 @@ internal sealed class ThermalBoundaryExtractor
     private double? ReadTemperature(Space space)
     {
         var parameter = space.LookupParameter(_profile.Mapping.TemperatureParam);
-        return parameter != null && ParamValue.TryReadDouble(parameter, out var value) ? value : (double?)null;
+        return parameter != null && ParamValue.TryReadDouble(parameter, SpecTypeId.HvacTemperature, out var value) ? value : (double?)null;
     }
 
     private void AddUnapproved(Element element)
@@ -725,6 +759,7 @@ internal sealed class ThermalBoundaryExtractor
             Kind = ProblemKind.Unclassified,
             Message = message,
             ElementId = elementId ?? space.UniqueId,
+            ZoneId = space.UniqueId,
             RoomNumber = space.Number ?? "",
         });
     }
@@ -772,7 +807,8 @@ internal sealed class ThermalBoundaryExtractor
             try
             {
                 var curve = location.Curve.CreateTransformed(source.ToHost);
-                point = curve.Project(point)?.XYZPoint ?? point;
+                var projected = curve.Project(point)?.XYZPoint;
+                if (projected != null) point = new XYZ(projected.X, projected.Y, point.Z);
             }
             catch { }
         }
