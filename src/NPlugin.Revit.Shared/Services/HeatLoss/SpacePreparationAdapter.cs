@@ -189,6 +189,13 @@ internal static class SpacePreparationAdapter
         }
     }
 
+    public static string DecisionKey(Document document, SpatialElement element, string linkInstanceId = "")
+    {
+        var phaseId = element.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
+        var phase = phaseId == null || phaseId == ElementId.InvalidElementId ? null : document.GetElement(phaseId) as Phase;
+        return SpatialElementKey.Create(DocumentKey(document), linkInstanceId, element.UniqueId, phase?.UniqueId ?? "");
+    }
+
     private static string DocumentKey(Document document) => string.IsNullOrEmpty(document.PathName) ? document.Title : document.PathName;
 
     private static double Distance(PlanarPoint first, PlanarPoint second)

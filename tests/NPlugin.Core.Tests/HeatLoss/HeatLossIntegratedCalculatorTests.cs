@@ -269,6 +269,44 @@ public class HeatLossIntegratedCalculatorTests
         Assert.Equal(HeatLossReportStatus.Preliminary, analysisError.Status);
     }
 
+    [Fact]
+    public void ЯвноеРешениеОЗоне_ОбязательноПриОтсутствииСвязиСАР()
+    {
+        var room = Room();
+        room.RequiresBindingReview = true;
+        room.SpaceArea = 100;
+        var rooms = new List<RoomExplication> { room };
+        var legacy = LegacyInput(rooms, Row("wall", "НС1", 10, BoundaryEnvironment.OutdoorAir));
+        HeatLossIntegratedResult Calculate() => new HeatLossIntegratedCalculator().Calculate(
+            HeatLossIntegratedInputFactory.Create(legacy, Properties(), "Проект", "profile-v1", -20,
+                "geometry-v1", AirInput(rooms)));
+        Assert.False(room.IsComplete);
+        Assert.False(Calculate().IsVerified);
+        room.Decision.Kind = HeatLossZoneDecisionKind.Standalone;
+        Assert.False(Calculate().IsVerified);
+        room.Decision.Reason = "Самостоятельная техническая зона";
+        Assert.True(room.IsComplete);
+        Assert.True(Calculate().IsVerified);
+    }
+
+    [Fact]
+    public void ИсключённаяЗона_НеДаётЛожныйНулевойРасчёт()
+    {
+        var room = Room();
+        room.Decision.Kind = HeatLossZoneDecisionKind.Excluded;
+        room.Decision.Reason = "Неотапливаемая зона вне задания";
+        var rooms = new List<RoomExplication> { room };
+        var legacy = LegacyInput(rooms, Row("ground-floor", "ПЛ", 100, BoundaryEnvironment.Ground));
+        var input = HeatLossIntegratedInputFactory.Create(legacy, Properties(), "Проект", "profile-v1", -20,
+            "geometry-v1", AirInput(rooms));
+        var result = new HeatLossIntegratedCalculator().Calculate(input);
+        Assert.False(result.IsVerified);
+        Assert.Contains(result.Problems, problem => problem.Code == "MissingCalculationZones");
+        Assert.DoesNotContain(result.Problems, problem => problem.Code == "MissingGroundInput");
+        input.Air.Zones[0].Status = AirZoneStatus.Ready;
+        Assert.Contains(new HeatLossIntegratedCalculator().Calculate(input).Problems, problem => problem.Code == "AirZoneStatusMismatch");
+    }
+
     private static HeatingDesignInput VersionedInput() => new HeatingDesignInput
     {
         GeometryRevision = "geometry-v1",

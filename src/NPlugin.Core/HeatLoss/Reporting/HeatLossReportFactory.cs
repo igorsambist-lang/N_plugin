@@ -242,6 +242,16 @@ public static class HeatLossReportFactory
             IsConfirmed = snapshot.Scope != null,
         });
 
+        foreach (var room in orderedRooms.Where(room => room.Decision?.IsConfirmed == true))
+            report.Inputs.Add(new HeatLossInputReport
+            {
+                Key = "ZoneDecision." + room.SpaceId,
+                Value = room.Decision.Kind + ": " + room.Decision.Reason,
+                Source = "Engineer.ZoneDecision",
+                Revision = metadata.ProfileRevision,
+                IsConfirmed = true,
+            });
+
         report.Building = new HeatLossBuildingReport
         {
             ZonesTotal = report.Zones.Count,

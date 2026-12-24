@@ -32,10 +32,13 @@ public sealed class HeatLossIntegratedCalculator
         result.Transmission = new HeatingDesignCalculator().Calculate(transmissionInput);
         result.Problems.AddRange(result.Transmission.Problems);
 
+        if (!transmissionInput.Zones.Any(zone => zone != null && zone.Status != ThermalZoneStatus.Excluded))
+            AddProblem(result, "MissingCalculationZones", null, null, "Не осталось ни одной зоны для расчёта.");
+        var excludedZoneIds = new HashSet<string>(transmissionInput.Zones.Where(zone => zone != null && zone.Status == ThermalZoneStatus.Excluded).Select(zone => zone.ZoneId), StringComparer.Ordinal);
         var expectedGroundIds = new HashSet<string>(transmissionInput.Boundaries
-            .Where(boundary => boundary != null && boundary.Environment == BoundaryEnvironment.Ground)
+            .Where(boundary => boundary != null && boundary.Environment == BoundaryEnvironment.Ground && !excludedZoneIds.Contains(boundary.ZoneId))
             .Select(boundary => boundary.BoundaryId ?? string.Empty), StringComparer.Ordinal);
-        var groundInputs = input.Ground ?? new List<GroundConstructionInput>();
+        var groundInputs = (input.Ground ?? new List<GroundConstructionInput>()).Where(item => item == null || !excludedZoneIds.Contains(item.ZoneId)).ToList();
         var suppliedGroundIds = new HashSet<string>(groundInputs.Where(item => item != null)
             .Select(item => item.BoundaryId ?? string.Empty), StringComparer.Ordinal);
         foreach (var boundaryId in expectedGroundIds.Where(id => !suppliedGroundIds.Contains(id)))
@@ -132,6 +135,8 @@ public sealed class HeatLossIntegratedCalculator
                     continue;
                 }
                 var thermalZone = thermalZones[airZone.ZoneId ?? string.Empty];
+                if ((thermalZone.Status == ThermalZoneStatus.Excluded) != (airZone.Status == AirZoneStatus.Excluded))
+                    AddProblem(result, "AirZoneStatusMismatch", airZone.ZoneId, null, "Режим исключения зоны отличается в тепловом и воздушном входах.");
                 if (airZone.TemperatureC.HasValue && thermalZone.TemperatureC.HasValue
                     && Math.Abs(airZone.TemperatureC.Value - thermalZone.TemperatureC.Value) > 0.000001)
                     AddProblem(result, "AirTemperatureMismatch", airZone.ZoneId, null,

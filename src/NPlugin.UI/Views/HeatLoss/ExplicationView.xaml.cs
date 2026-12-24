@@ -19,6 +19,28 @@ public partial class ExplicationView : NPluginUserControl
         InitializeComponent();
     }
 
+    private void ApplyDecisionToSelection(object sender, RoutedEventArgs e)
+    {
+        if (!(DataContext is ExplicationViewModel vm)) return;
+        var rows = ExplicationGrid.SelectedCells.Select(cell => cell.Item).OfType<RoomExplicationRow>().Distinct().ToList();
+        if (!(BatchDecision.SelectedValue is NPlugin.Core.HeatLoss.Domain.HeatLossZoneDecisionKind decision) || rows.Count == 0)
+        {
+            vm.SetStatusNote("Выделите строки и выберите режим зоны.");
+            return;
+        }
+        if (decision != NPlugin.Core.HeatLoss.Domain.HeatLossZoneDecisionKind.Automatic && string.IsNullOrWhiteSpace(BatchReason.Text))
+        {
+            vm.SetStatusNote("Укажите основание решения.");
+            return;
+        }
+        foreach (var row in rows)
+        {
+            row.ZoneDecision = decision;
+            row.DecisionReason = BatchReason.Text;
+        }
+        vm.SetStatusNote("Обновлено строк: " + rows.Count);
+    }
+
     /// <summary>Ctrl+V — вставка из буфера (TSV) начиная с текущей ячейки; редактируемые колонки — температуры, вентиляция, угловое.</summary>
     private void GridPreviewKeyDown(object sender, KeyEventArgs e)
     {

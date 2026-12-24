@@ -56,7 +56,7 @@ public static class HeatLossIntegratedInputFactory
                 VolumeM3 = room.Volume,
                 VentilationM3PerHour = room.Ventilation,
                 Regime = ThermalRegime.Heated,
-                Status = room.BindingStatus == "RequiresReview" ? ThermalZoneStatus.RequiresReview : ThermalZoneStatus.Ready,
+                Status = room.IsExcluded ? ThermalZoneStatus.Excluded : (room.HasUnconfirmedDecision || (room.RequiresBindingReview || room.BindingStatus == "RequiresReview") && !room.IsStandalone) ? ThermalZoneStatus.RequiresReview : ThermalZoneStatus.Ready,
             });
         }
 
@@ -77,6 +77,7 @@ public static class HeatLossIntegratedInputFactory
                 continue;
             }
 
+            if (matches[0].IsExcluded) continue;
             var area = row.F > 0 ? row.F : row.A * row.B;
             area *= row.Count > 0 ? row.Count : 1;
             transmission.Boundaries.Add(new ThermalBoundary
@@ -136,7 +137,7 @@ public static class HeatLossIntegratedInputFactory
             Zones = (rooms ?? new List<RoomExplication>()).Select(room => new AirZoneInput
             {
                 ZoneId = room.SpaceId,
-                Status = AirZoneStatus.Ready,
+                Status = room.IsExcluded ? AirZoneStatus.Excluded : AirZoneStatus.Ready,
                 TemperatureC = room.Temperature,
                 TemperatureSource = "Space." + temperatureParameter,
                 TemperatureRevision = profileRevision,
@@ -168,14 +169,14 @@ public static class HeatLossIntegratedInputFactory
         var problems = new List<HeatingDesignProblem>();
         var boundaries = snapshot.PhysicalBoundaries ?? new List<PhysicalBoundarySnapshot>();
         var rows = snapshot.PhysicalRows ?? new List<ConstructionRow>();
-        foreach (var room in rooms)
+        foreach (var room in rooms.Where(item => !item.IsExcluded))
         {
             var relevant = boundaries.Where(boundary => boundary.ZoneAId == room.SpaceId || boundary.ZoneBId == room.SpaceId).ToList();
             if (relevant.Count == 0)
                 problems.Add(Problem("MissingPhysicalShell", room.SpaceId, null, "Для пространства отсутствует физическая 3D-оболочка."));
             foreach (var boundary in relevant)
             {
-                if (boundary.Environment == BoundaryEnvironment.SameZone)
+                if (boundary.Environment == BoundaryEnvironment.SameZone && boundary.IsComplete && boundary.UnfilledOpeningAreaM2 <= 0.0001)
                     continue;
                 if (!boundary.IsComplete || boundary.UnfilledOpeningAreaM2 > 0.0001)
                 {

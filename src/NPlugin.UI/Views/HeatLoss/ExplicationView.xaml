@@ -39,8 +39,12 @@
         </StackPanel>
 
         <StackPanel Grid.Row="3" Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
-            <Button Content="{infra:Tr Common_SearchFilters}" Command="{Binding ToggleFiltersCommand}"
-                    HorizontalAlignment="Left" Margin="0,0,0,6" />
+            <WrapPanel Margin="0,0,0,6">
+                <Button Content="{infra:Tr Common_SearchFilters}" Command="{Binding ToggleFiltersCommand}" Margin="0,0,8,0" />
+                <ComboBox x:Name="BatchDecision" ItemsSource="{Binding ZoneDecisionOptions}" DisplayMemberPath="Value" SelectedValuePath="Key" Width="175" />
+                <TextBox x:Name="BatchReason" Width="240" Margin="6,0" ToolTip="Основание решения для выделенных строк" />
+                <Button Content="Применить к выделенным" Click="ApplyDecisionToSelection" ToolTip="Выберите строки, режим и укажите основание решения" />
+            </WrapPanel>
             <Border Style="{StaticResource NPluginCard}" Background="{StaticResource NPluginWindowBgBrush}" Padding="10,8"
                     Visibility="{Binding ShowFilters, Converter={StaticResource BoolToVis}}">
                 <WrapPanel>
@@ -63,7 +67,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <DataGrid ItemsSource="{Binding RoomsView}" Grid.Row="0"
+            <DataGrid x:Name="ExplicationGrid" ItemsSource="{Binding RoomsView}" Grid.Row="0"
                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="True"
                       ClipboardCopyMode="ExcludeHeader" PreviewKeyDown="GridPreviewKeyDown"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -96,6 +100,15 @@
                     <DataGridTextColumn Header="{infra:Tr Explication_SpaceArea}" Binding="{Binding SpaceArea, StringFormat={}{0:0.###}}" IsReadOnly="True" Width="Auto" />
                     <DataGridTextColumn Header="{infra:Tr Explication_Volume}" Binding="{Binding Volume, StringFormat={}{0:0.###}}" IsReadOnly="True" Width="Auto" />
                     <DataGridTextColumn Header="{infra:Tr SpacePrepare_Status}" Binding="{Binding BindingStatus}" IsReadOnly="True" Width="Auto" MinWidth="130" />
+                    <DataGridTemplateColumn Header="Режим зоны" Width="170">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <ComboBox ItemsSource="{Binding DataContext.ZoneDecisionOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                          SelectedValue="{Binding ZoneDecision, Mode=TwoWay}" SelectedValuePath="Key" DisplayMemberPath="Value" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Основание" Binding="{Binding DecisionReason, UpdateSourceTrigger=LostFocus}" Width="180" />
                     <DataGridTextColumn Header="{infra:Tr Explication_Temperature}" Binding="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Temperature" Width="Auto" MinWidth="120" />
                     <DataGridTextColumn Header="{infra:Tr Unit_VentilationM3}" Binding="{Binding Ventilation, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Ventilation" Width="Auto" MinWidth="100" />
                     <DataGridCheckBoxColumn Header="{infra:Tr Explication_Corner}" Binding="{Binding IsCorner, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="IsCorner" Width="Auto" MinWidth="70" />

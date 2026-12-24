@@ -98,6 +98,9 @@ public class SpaceService
                     RoomArea = room?.Area ?? 0.0,
                     SpaceArea = snapshot.Area,
                     Volume = snapshot.Volume,
+                    DecisionKey = snapshot.Key,
+                    Decision = _profile.DecisionFor(snapshot.Key),
+                    RequiresBindingReview = match == null,
                     BindingStatus = match == null
                         ? DiagnosticStatus(plan, null, snapshot.Key, "SpacePrepare_Diagnostic_SpaceWithoutRoom")
                         : matches.Count > 1 ? Loc.Get("SpacePrepare_MultipleMatch") : Loc.Get("SpacePrepare_Matched"),
@@ -114,6 +117,9 @@ public class SpaceService
                     LevelName = roomSnapshot.LevelName,
                     RoomArea = roomSnapshot.Area,
                     Volume = roomSnapshot.Volume,
+                    DecisionKey = roomSnapshot.Key,
+                    Decision = _profile.DecisionFor(roomSnapshot.Key),
+                    RequiresBindingReview = true,
                     BindingStatus = DiagnosticStatus(plan, roomSnapshot.Key, null, "SpacePrepare_Diagnostic_MissingSpace"),
                 });
             }
@@ -274,7 +280,7 @@ public class SpaceService
     }
 
     /// <summary>Запись отредактированных тепловых параметров выполняется отдельным действием пользователя в таблице.</summary>
-    public void WriteBack(UIApplication ui, RoomExplicationRow row)
+    public void WriteBack(UIApplication ui, RoomExplicationRow row, string field)
     {
         var hostDoc = ui.ActiveUIDocument?.Document;
         if (hostDoc == null || string.IsNullOrEmpty(row.SpaceId))
@@ -290,9 +296,20 @@ public class SpaceService
         using (var tx = new Transaction(hostDoc, Loc.Get("Tx_Explication")))
         {
             tx.Start();
-            WriteDoubleParam(space, _profile.Mapping.TemperatureParam, row.Temperature);
-            WriteDoubleParam(space, _profile.Mapping.VentilationParam, row.Ventilation);
-            WriteBoolParam(space, _profile.Mapping.CornerParam, row.IsCorner);
+            if (!string.IsNullOrEmpty(row.DecisionKey) && row.DecisionKey != SpacePreparationAdapter.DecisionKey(hostDoc, space))
+                throw new InvalidOperationException("Документ или фаза пространства изменились.");
+            switch (field)
+            {
+                case nameof(RoomExplicationRow.Temperature):
+                    WriteDoubleParam(space, _profile.Mapping.TemperatureParam, row.Temperature);
+                    break;
+                case nameof(RoomExplicationRow.Ventilation):
+                    WriteDoubleParam(space, _profile.Mapping.VentilationParam, row.Ventilation);
+                    break;
+                case nameof(RoomExplicationRow.IsCorner):
+                    WriteBoolParam(space, _profile.Mapping.CornerParam, row.IsCorner);
+                    break;
+            }
             tx.Commit();
         }
     }

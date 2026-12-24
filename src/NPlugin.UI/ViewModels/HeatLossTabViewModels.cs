@@ -41,15 +41,47 @@ public class RoomExplicationRow : ViewModelBase
     public string BindingStatus => _room.BindingStatus;
     public bool HasSpace => _room.HasSpace;
 
+    public string DecisionKey => _room.DecisionKey;
+    public HeatLossZoneDecisionKind ZoneDecision
+    {
+        get => _room.Decision.Kind;
+        set
+        {
+            if (value == _room.Decision.Kind) return;
+            _room.Decision.Kind = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsComplete));
+            OnPropertyChanged(nameof(IsExcluded));
+            _parent?.NotifyDecision(this);
+        }
+    }
+
+    public string DecisionReason
+    {
+        get => _room.Decision.Reason;
+        set
+        {
+            if (value == _room.Decision.Reason) return;
+            _room.Decision.Reason = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsComplete));
+            OnPropertyChanged(nameof(IsExcluded));
+            _parent?.NotifyDecision(this);
+        }
+    }
+
+    public bool IsExcluded => _room.IsExcluded;
+
     public double? Temperature
     {
         get => _room.Temperature;
         set
         {
+            if (value.HasValue && (double.IsNaN(value.Value) || double.IsInfinity(value.Value) || value.Value <= -273.15 || value.Value > 100.0)) return;
             _room.Temperature = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsComplete));
-            _parent?.NotifyEdit(this);
+            _parent?.NotifyEdit(this, nameof(Temperature));
         }
     }
 
@@ -58,12 +90,13 @@ public class RoomExplicationRow : ViewModelBase
         get => _room.Ventilation;
         set
         {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0.0) return;
             _room.Ventilation = value;
             _room.IsVentilationConfirmed = true;
             _room.VentilationSource = "User.Explication.Ventilation";
             _room.VentilationRevision = "manual:" + _room.SpaceId;
             OnPropertyChanged();
-            _parent?.NotifyEdit(this);
+            _parent?.NotifyEdit(this, nameof(Ventilation));
         }
     }
 
@@ -74,7 +107,7 @@ public class RoomExplicationRow : ViewModelBase
         {
             _room.IsCorner = value;
             OnPropertyChanged();
-            _parent?.NotifyEdit(this);
+            _parent?.NotifyEdit(this, nameof(IsCorner));
         }
     }
 
@@ -200,10 +233,32 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
         private set => SetProperty(ref _status, value);
     }
 
-    public bool ShowGrid => HasSpaces && !Busy;
-    public bool ShowSetupPanel => !Busy && (!HasSpaces || RoomsWithoutSpaces > 0);
+    public bool ShowGrid => Rooms.Count > 0 && !Busy;
+    public bool ShowSetupPanel => !Busy && (!HasSpaces || Rooms.Any(row => !row.HasSpace && !row.IsExcluded));
 
-    public bool IsComplete => Rooms.Count > 0 && Rooms.All(r => r.IsComplete);
+    public bool IsComplete => Rooms.Any(r => r.HasSpace && !r.IsExcluded) && Rooms.All(r => r.IsComplete);
+
+    public IReadOnlyDictionary<HeatLossZoneDecisionKind, string> ZoneDecisionOptions { get; } =
+        new Dictionary<HeatLossZoneDecisionKind, string>
+        {
+            [HeatLossZoneDecisionKind.Automatic] = "По модели",
+            [HeatLossZoneDecisionKind.Standalone] = "Самостоятельная зона",
+            [HeatLossZoneDecisionKind.Excluded] = "Исключить",
+        };
+
+    internal void NotifyDecision(RoomExplicationRow row)
+    {
+        if (string.IsNullOrWhiteSpace(row.DecisionKey)) return;
+        _profile.ZoneDecisions = _profile.ZoneDecisions ?? new Dictionary<string, HeatLossZoneDecision>();
+        if (row.ZoneDecision == HeatLossZoneDecisionKind.Automatic)
+            _profile.ZoneDecisions.Remove(row.DecisionKey);
+        else
+            _profile.ZoneDecisions[row.DecisionKey] = new HeatLossZoneDecision { Kind = row.ZoneDecision, Reason = row.DecisionReason };
+        OnPropertyChanged(nameof(IsComplete));
+        OnPropertyChanged(nameof(ShowSetupPanel));
+        Owner?.Results.MarkCurrentResultStale();
+        Owner?.RefreshState();
+    }
 
     public RelayCommand SelectModelCommand { get; }
     public RelayCommand PlaceSpacesCommand { get; }
@@ -224,7 +279,7 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
     public event Action ReloadRequested;
 
     /// <summary>Пользовательская правка — запись значений в параметры пространства (ТЗ п. 3.4.3).</summary>
-    public event Action<RoomExplicationRow> EditCommitted;
+    public event Action<RoomExplicationRow, string> EditCommitted;
 
     public ExplicationViewModel(HeatLossProfile profile)
     {
@@ -290,6 +345,8 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
             LevelFilterOptions.Add(level);
 
         HasSpaces = result.HasSpaces;
+        OnPropertyChanged(nameof(ShowGrid));
+        OnPropertyChanged(nameof(ShowSetupPanel));
         RoomsWithoutSpaces = result.RoomsWithoutSpaces;
         ModelSelected = result.ModelFound;
         ModelLabel = result.ModelLabel;
@@ -326,10 +383,14 @@ public class ExplicationViewModel : ViewModelBase, IHeatLossTab
                || (value ?? "").IndexOf(filter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    internal void NotifyEdit(RoomExplicationRow row)
+    internal void NotifyEdit(RoomExplicationRow row, string field)
     {
         if (row.HasSpace)
-            EditCommitted?.Invoke(row);
+            EditCommitted?.Invoke(row, field);
+        OnPropertyChanged(nameof(IsComplete));
+        OnPropertyChanged(nameof(ShowSetupPanel));
+        Owner?.Results.MarkCurrentResultStale();
+        Owner?.RefreshState();
     }
 
     /// <summary>Статусная строка из представления (например, результат вставки).</summary>

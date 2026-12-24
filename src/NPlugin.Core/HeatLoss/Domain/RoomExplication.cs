@@ -1,5 +1,19 @@
 namespace NPlugin.Core.HeatLoss.Domain;
 
+public enum HeatLossZoneDecisionKind
+{
+    Automatic,
+    Standalone,
+    Excluded,
+}
+
+public sealed class HeatLossZoneDecision
+{
+    public HeatLossZoneDecisionKind Kind { get; set; }
+    public string Reason { get; set; }
+    public bool IsConfirmed => Kind != HeatLossZoneDecisionKind.Automatic && !string.IsNullOrWhiteSpace(Reason);
+}
+
 /// <summary>Строка экспликации помещения (на основе пространства, ТЗ п. 3.4).</summary>
 public class RoomExplication
 {
@@ -15,6 +29,12 @@ public class RoomExplication
     public double SpaceArea { get; set; }
     public double Volume { get; set; }
     public string BindingStatus { get; set; }
+    public string DecisionKey { get; set; }
+    public bool RequiresBindingReview { get; set; }
+    public HeatLossZoneDecision Decision { get; set; } = new HeatLossZoneDecision();
+    public bool IsExcluded => Decision?.Kind == HeatLossZoneDecisionKind.Excluded && Decision.IsConfirmed;
+    public bool IsStandalone => HasSpace && Decision?.Kind == HeatLossZoneDecisionKind.Standalone && Decision.IsConfirmed;
+    public bool HasUnconfirmedDecision => Decision != null && Decision.Kind != HeatLossZoneDecisionKind.Automatic && !Decision.IsConfirmed;
     public bool HasSpace => !string.IsNullOrEmpty(SpaceId);
 
     /// <summary>Номер помещения (привязан однократно от помещения, далее проверяется).</summary>
@@ -37,5 +57,6 @@ public class RoomExplication
     public bool IsCorner { get; set; }
 
     /// <summary>Заполнена температура — условие разблокировки «Далее» с вкладки 1.</summary>
-    public bool IsComplete => Temperature.HasValue;
+    public bool IsComplete => IsExcluded || HasSpace && Temperature.HasValue && SpaceArea > 0 && Volume > 0
+        && (!RequiresBindingReview || IsStandalone) && (Decision?.Kind == HeatLossZoneDecisionKind.Automatic || IsStandalone);
 }

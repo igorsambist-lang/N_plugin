@@ -93,6 +93,7 @@ public class HeatLossProfile
     public double? DesignTOut { get; set; }
     public string InfiltrationNotApplicableReason { get; set; }
     public string ClimateSource { get; set; }
+    public Dictionary<string, HeatLossZoneDecision> ZoneDecisions { get; set; } = new Dictionary<string, HeatLossZoneDecision>();
     public string SupplementalGeometryRevision { get; set; }
     public List<GroundConstructionInput> GroundInputs { get; set; } = new List<GroundConstructionInput>();
     public AirBalanceInput AirInput { get; set; }
@@ -120,6 +121,10 @@ public class HeatLossProfile
     /// <summary>Однократная привязка номеров/имён пространств выполнена (ТЗ п. 3.2.4).</summary>
     public bool SpacesBound { get; set; }
 
+    public HeatLossZoneDecision DecisionFor(string key)
+        => !string.IsNullOrWhiteSpace(key) && ZoneDecisions != null && ZoneDecisions.TryGetValue(key, out var decision)
+            ? new HeatLossZoneDecision { Kind = decision.Kind, Reason = decision.Reason } : new HeatLossZoneDecision();
+
     public string GetRevision()
     {
         var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(this, new System.Text.Json.JsonSerializerOptions
@@ -145,6 +150,7 @@ public class HeatLossProfile
         InfiltrationNotApplicableReason = null;
         SupplementalGeometryRevision = null;
         GroundInputs = new List<GroundConstructionInput>();
+        ZoneDecisions = new Dictionary<string, HeatLossZoneDecision>();
         AirInput = null;
         TypeThermal = new Dictionary<string, TypeThermalProps>();
         Journal = new JournalSettings();

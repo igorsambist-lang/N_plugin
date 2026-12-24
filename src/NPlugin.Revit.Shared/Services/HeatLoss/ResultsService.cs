@@ -100,7 +100,7 @@ public class ResultsService
         }
 
         _noSpaceProblems = _ctx.Rooms
-            .Where(r => !ctxHasSpace(r))
+            .Where(r => !ctxHasSpace(r) && !ExcludedRoom(_ctx, r))
             .Select(r => new ProblemItem
             {
                 Kind = ProblemKind.NoSpace,
@@ -524,6 +524,7 @@ public class ResultsService
         foreach (var space in SpacesInScope(_ctx, _scope))
         {
             _ctx.SpaceToRoom.TryGetValue(space.UniqueId, out var room);
+            var decisionKey = SpacePreparationAdapter.DecisionKey(_ctx.HostDoc, space);
             var temp = _ctx.Temperatures.TryGetValue(space.UniqueId, out var value) ? value : null;
             double? ventilation = null;
             var ventilationParameter = space.LookupParameter(_profile.Mapping.VentilationParam);
@@ -537,6 +538,10 @@ public class ResultsService
                 LevelName = _ctx.HostDoc.GetElement(space.LevelId) is Level lvl ? lvl.Name : string.Empty,
                 Temperature = temp,
                 BindingStatus = room == null ? "RequiresReview" : null,
+                DecisionKey = decisionKey,
+                Decision = _profile.DecisionFor(decisionKey),
+                RequiresBindingReview = room == null,
+                SpaceArea = space.Area * 0.09290304,
                 RoomArea = space.Area * 0.09290304,
                 Volume = space.Volume * 0.028316846592,
                 Ventilation = ventilation ?? 0.0,
@@ -728,7 +733,8 @@ public class ResultsService
         var pairedSpaceIds = new HashSet<string>(_ctx.SpaceToRoom.Keys, StringComparer.OrdinalIgnoreCase);
         foreach (var space in SpatialCollector.Spaces(_ctx.HostDoc))
         {
-            if (pairedSpaceIds.Contains(space.UniqueId))
+            var decision = _profile.DecisionFor(SpacePreparationAdapter.DecisionKey(_ctx.HostDoc, space));
+            if (decision.IsConfirmed || pairedSpaceIds.Contains(space.UniqueId))
                 continue;
             if (!SpaceInScope(_ctx, _scope, space))
                 continue;
@@ -742,8 +748,26 @@ public class ResultsService
             });
         }
 
+        foreach (var space in SpacesInScope(_ctx, _scope))
+        {
+            var decision = _profile.DecisionFor(SpacePreparationAdapter.DecisionKey(_ctx.HostDoc, space));
+            if (decision.Kind != HeatLossZoneDecisionKind.Excluded || !decision.IsConfirmed) continue;
+            foreach (var problem in snapshot.Problems.Where(problem => problem.ZoneId == space.UniqueId))
+                problem.Resolved = true;
+        }
+        foreach (var room in _ctx.Rooms.Where(room => scopeRoomIds.Contains(room.UniqueId) && ExcludedRoom(_ctx, room)))
+        {
+            var decision = _profile.DecisionFor(SpacePreparationAdapter.DecisionKey(_ctx.Ar.Doc, room, _ctx.Ar.Link?.UniqueId ?? ""));
+            ((List<ProblemItem>)snapshot.Problems).Add(new ProblemItem
+            {
+                Kind = ProblemKind.Other, ElementId = room.UniqueId, RoomNumber = room.Number,
+                Message = "Помещение АР исключено: " + decision.Reason, Resolved = true,
+            });
+        }
         snapshot.Summary.ProblemsCount = snapshot.Problems.Count(p => !p.Resolved);
-        snapshot.Summary.HasErrors |= snapshot.Problems.Any(problem => !problem.Resolved && (problem.Kind == ProblemKind.NoSpace || problem.Kind == ProblemKind.NoArRoom));
+        snapshot.Summary.HasErrors = snapshot.Problems.Any(problem => !problem.Resolved &&
+            (problem.Kind == ProblemKind.NoSpace || problem.Kind == ProblemKind.NoArRoom ||
+             problem.Kind == ProblemKind.NorthMissing || problem.Kind == ProblemKind.Unclassified || problem.Kind == ProblemKind.NoBoundary));
         return snapshot;
     }
 
@@ -758,6 +782,12 @@ public class ResultsService
             default:
                 return true;
         }
+    }
+
+    private bool ExcludedRoom(HeatLossAnalyzer.AnalysisContext ctx, Room room)
+    {
+        var decision = _profile.DecisionFor(SpacePreparationAdapter.DecisionKey(ctx.Ar.Doc, room, ctx.Ar.Link?.UniqueId ?? ""));
+        return decision.Kind == HeatLossZoneDecisionKind.Excluded && decision.IsConfirmed;
     }
 
     private bool ctxHasSpace(Room room) => _ctx.RoomToSpace.ContainsKey(room.UniqueId);
