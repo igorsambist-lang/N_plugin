@@ -268,6 +268,17 @@ public static class SpatialPreparationPlanner
         return plan;
     }
 
+    public static List<SpacePreparationOperation> SelectOperations(
+        SpacePreparationPlan plan,
+        IEnumerable<string> selectedOperationIds)
+    {
+        if (plan == null)
+            return new List<SpacePreparationOperation>();
+
+        var selectedIds = new HashSet<string>(selectedOperationIds ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        return plan.Operations.Where(operation => selectedIds.Contains(operation.OperationId)).ToList();
+    }
+
     public static SpacePreparationDiagnosticCode? ValidateManualBinding(SpatialElementSnapshot room, SpatialElementSnapshot space)
     {
         if (room == null || space == null)

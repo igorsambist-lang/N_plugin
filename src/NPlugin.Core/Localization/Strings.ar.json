@@ -1024,7 +1024,7 @@
   "SpacePrepare_ApplyFailed": "أُلغيت العمليات وتُراجع عن المعاملة. ",
   "SpacePrepare_StaleOperation": "الخطة قديمة أو العنصر مفقود. أعد فحص النموذج. غرفة رقم",
   "SpacePrepare_CreateFailed": "لم ينشئ Revit حيزًا للغرفة رقم",
-  "SpacePrepare_VerificationFailed": "لم يجتز الحيز المنشأ فحص الموضع والمستوى والمساحة. غرفة رقم",
+  "SpacePrepare_VerificationFailed": "لم يجتز الحيز المنشأ فحص الموضع والمستوى والمرحلة والمساحة. غرفة رقم",
   "SpacePrepare_Diagnostic_UnplacedRoom": "غرفة غير موضوعة",
   "SpacePrepare_Diagnostic_RoomWithoutBoundary": "الغرفة بلا حدود",
   "SpacePrepare_Diagnostic_RoomWithoutVolume": "حجم الغرفة غير متاح",

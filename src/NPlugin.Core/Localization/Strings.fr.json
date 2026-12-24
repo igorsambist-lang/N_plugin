@@ -1024,7 +1024,7 @@
   "SpacePrepare_ApplyFailed": "Opérations annulées, transaction restaurée. ",
   "SpacePrepare_StaleOperation": "Le plan est obsolète ou l'élément est absent. Vérifiez à nouveau le modèle. Pièce n°",
   "SpacePrepare_CreateFailed": "Revit n'a pas créé d'espace pour la pièce n°",
-  "SpacePrepare_VerificationFailed": "L'espace créé n'a pas passé la vérification de position, niveau et surface. Pièce n°",
+  "SpacePrepare_VerificationFailed": "L'espace créé n'a pas passé la vérification de position, niveau, phase et surface. Pièce n°",
   "SpacePrepare_Diagnostic_UnplacedRoom": "Pièce non placée",
   "SpacePrepare_Diagnostic_RoomWithoutBoundary": "Pièce sans limites",
   "SpacePrepare_Diagnostic_RoomWithoutVolume": "Volume de la pièce indisponible",

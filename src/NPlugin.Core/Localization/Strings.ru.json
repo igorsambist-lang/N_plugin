@@ -1026,7 +1026,7 @@
     "SpacePrepare_ApplyFailed":  "Операции отменены, транзакция откачена. ",
     "SpacePrepare_StaleOperation":  "План устарел или элемент отсутствует. Повторите проверку модели. Помещение №",
     "SpacePrepare_CreateFailed":  "Revit не создал пространство для помещения №",
-    "SpacePrepare_VerificationFailed":  "Созданное пространство не прошло проверку положения, уровня и площади. Помещение №",
+    "SpacePrepare_VerificationFailed":  "Созданное пространство не прошло проверку положения, уровня, фазы и площади. Помещение №",
     "SpacePrepare_Diagnostic_UnplacedRoom":  "Неразмещённое помещение",
     "SpacePrepare_Diagnostic_RoomWithoutBoundary":  "Нет границ помещения",
     "SpacePrepare_Diagnostic_RoomWithoutVolume":  "Нет объёма помещения",

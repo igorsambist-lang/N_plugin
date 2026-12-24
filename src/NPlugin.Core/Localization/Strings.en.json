@@ -1024,7 +1024,7 @@
   "SpacePrepare_ApplyFailed": "Operations cancelled; transaction rolled back. ",
   "SpacePrepare_StaleOperation": "The plan is stale or the element is missing. Validate the model again. Room No.",
   "SpacePrepare_CreateFailed": "Revit did not create a Space for Room No.",
-  "SpacePrepare_VerificationFailed": "The created Space failed location, level or area verification. Room No.",
+  "SpacePrepare_VerificationFailed": "The created Space failed location, level, phase or area verification. Room No.",
   "SpacePrepare_Diagnostic_UnplacedRoom": "Unplaced Room",
   "SpacePrepare_Diagnostic_RoomWithoutBoundary": "Room has no boundaries",
   "SpacePrepare_Diagnostic_RoomWithoutVolume": "Room volume is unavailable",

@@ -178,11 +178,8 @@ public class SpaceService
         }
 
         var plan = BuildPlan(ar, hostDoc, rooms, SpatialCollector.Spaces(hostDoc), includeCreate);
-        var selectedIds = new HashSet<string>(dialogVm.SelectedOperations().Select(operation => operation.OperationId));
-        var manualPairs = new HashSet<string>(newManualBindings.Select(binding => binding.RoomKey + "|" + binding.SpaceKey));
-        var selected = plan.Operations.Where(operation => selectedIds.Contains(operation.OperationId)
-            || (operation.Kind == SpacePreparationOperationKind.UpdateIdentity && manualPairs.Contains(operation.RoomKey + "|" + operation.SpaceKey)))
-            .ToList();
+        var selectedIds = dialogVm.SelectedOperations().Select(operation => operation.OperationId);
+        var selected = SpatialPreparationPlanner.SelectOperations(plan, selectedIds);
         StoreBindings(plan.Bindings);
 
         if (selected.Count == 0)
@@ -237,7 +234,8 @@ public class SpaceService
                         space.Number = operation.RoomNumber ?? "";
                         space.Name = operation.RoomName ?? "";
                         hostDoc.Regenerate();
-                        if (!(space.Location is LocationPoint) || space.LevelId != level.Id || space.Area <= 0.0)
+                        var actualPhaseId = space.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
+                        if (!(space.Location is LocationPoint) || space.LevelId != level.Id || actualPhaseId != phase.Id || space.Area <= 0.0)
                             throw new InvalidOperationException(Loc.Get("SpacePrepare_VerificationFailed") + " " + operation.RoomNumber);
                     }
                     else
