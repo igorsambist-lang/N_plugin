@@ -9,6 +9,16 @@ namespace NPlugin.Core.Tests.HeatLoss;
 public class BoundaryAreaCalculatorTests
 {
     [Fact]
+    public void AdjacentContactCoverage_RejectsOverlapAndOutsideFace()
+    {
+        var face = Rectangle(5, 3);
+        Assert.True(BoundaryAreaCalculator.HasDisjointCoverage(face, new[] { Polygon(0, 0, 2, 3), Polygon(2, 0, 5, 3) }));
+        Assert.False(BoundaryAreaCalculator.HasDisjointCoverage(face, new[] { Polygon(0, 0, 3, 3), Polygon(2, 0, 5, 3) }));
+        Assert.False(BoundaryAreaCalculator.HasDisjointCoverage(face, new[] { Polygon(-1, 0, 2, 3) }));
+        Assert.True(BoundaryAreaCalculator.HasDisjointCoverage(face, new[] { Polygon(0, 0, 2, 3) }));
+    }
+
+    [Fact]
     public void SingleOpening_GrossEqualsNetPlusOpeningUnion()
     {
         var result = BoundaryAreaCalculator.Calculate(Rectangle(5, 3), new[]

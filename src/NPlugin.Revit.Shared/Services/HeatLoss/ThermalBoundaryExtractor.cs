@@ -264,6 +264,14 @@ internal sealed class ThermalBoundaryExtractor : IDisposable
             return;
         }
 
+        if (!BoundaryAreaCalculator.HasDisjointCoverage(surface, contacts.Select(contact => contact.Surface).ToList()))
+        {
+            Emit(zone, source, surface, face, kind, BoundaryEnvironment.Unknown, null, normal, openingData.Openings,
+                evidence + "; перекрытие участков смежности или выход за границу грани", BoundaryDiagnosticCode.AreaMismatch,
+                "Смежные пространства перекрывают один и тот же участок ограждения. Требуется проверить их границы.",
+                FragmentKey(zone, source, face, kind, gross, fragmentIndex, normal));
+            return;
+        }
         var totals = BoundaryAreaCalculator.Calculate(surface, openingData.Openings);
         var assignedGross = 0.0;
         var assignedOpening = 0.0;

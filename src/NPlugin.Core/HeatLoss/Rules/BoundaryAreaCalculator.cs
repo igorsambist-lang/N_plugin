@@ -10,6 +10,17 @@ public static class BoundaryAreaCalculator
 {
     private const double Epsilon = 1e-9;
 
+    /// <summary>Проверяет, что участки смежности не выходят за исходную грань и не учитываются повторно.</summary>
+    public static bool HasDisjointCoverage(PlanarPolygon face, IReadOnlyList<PlanarPolygon> contacts)
+    {
+        if (contacts == null || contacts.Count == 0) return true;
+        var faceArea = PlanarPolygonGeometry.Area(face);
+        var sum = contacts.Sum(PlanarPolygonGeometry.Area);
+        var common = PlanarPolygonSetGeometry.CommonArea(new[] { face }, contacts.ToList());
+        var tolerance = Math.Max(0.0001, faceArea * 0.000001);
+        return Math.Abs(sum - common) <= tolerance && sum <= faceArea + tolerance;
+    }
+
     public static BoundaryAreaSnapshot Calculate(PlanarPolygon gross, IEnumerable<BoundaryOpeningSnapshot> openings)
     {
         var grossArea = PlanarPolygonGeometry.Area(gross);
