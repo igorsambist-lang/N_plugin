@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NPlugin.Core.HeatLoss.Domain;
 
 namespace NPlugin.Core.HeatLoss.Reporting;
 
@@ -33,6 +34,7 @@ public sealed class HeatLossReportSnapshot
     public double? DeltaThresholdK { get; set; }
     public HeatLossBuildingReport Building { get; set; } = new HeatLossBuildingReport();
     public List<HeatLossZoneReport> Zones { get; set; } = new List<HeatLossZoneReport>();
+    public List<PhysicalBoundarySnapshot> PhysicalBoundaries { get; set; } = new List<PhysicalBoundarySnapshot>();
     public List<HeatLossBoundaryReport> Boundaries { get; set; } = new List<HeatLossBoundaryReport>();
     public List<HeatLossAirReport> AirFlows { get; set; } = new List<HeatLossAirReport>();
     public List<HeatLossThermalTypeReport> ThermalTypes { get; set; } = new List<HeatLossThermalTypeReport>();

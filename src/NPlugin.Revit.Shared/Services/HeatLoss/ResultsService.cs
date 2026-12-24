@@ -618,7 +618,7 @@ public class ResultsService
         _exportCancellation = new CancellationTokenSource();
         var cancellationToken = _exportCancellation.Token;
         vm.SetBusy(true);
-        vm.StartExportProgress(7);
+        vm.StartExportProgress(report.PhysicalBoundaries?.Count > 0 ? 8 : 7);
         try
         {
             IProgress<string> progress = new Progress<string>(vm.ReportExportProgress);

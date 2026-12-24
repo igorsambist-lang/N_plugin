@@ -61,6 +61,7 @@ public static class HeatLossReportFactory
 
         var report = new HeatLossReportSnapshot
         {
+            PhysicalBoundaries = (snapshot.PhysicalBoundaries ?? new List<PhysicalBoundarySnapshot>()).OrderBy(boundary => boundary.PhysicalBoundaryId, StringComparer.Ordinal).ToList(),
             ReportId = "HL-" + inputRevision.Substring(0, 16).ToUpperInvariant(),
             CreatedUtc = snapshot.CreatedUtc == default(DateTime) ? DateTime.UtcNow : snapshot.CreatedUtc,
             InputRevision = inputRevision,
@@ -119,9 +120,18 @@ public static class HeatLossReportFactory
         foreach (var zoneId in losses.LossesBySpace.Keys.Where(id => !string.IsNullOrEmpty(id)))
             zoneIds.Add(zoneId);
 
-        var verified = (integrated?.IsVerified ?? losses.IsVerified) && !snapshot.Summary.HasErrors && !snapshot.Summary.Cancelled;
+        var incompletePhysicalBoundaries = report.PhysicalBoundaries.Where(boundary => !boundary.IsComplete || boundary.UnfilledOpeningAreaM2 > 0.0001)
+            .Where(boundary => roomsById.Count == 0 || new[] { boundary.ZoneAId, boundary.ZoneBId }.Any(id =>
+                !string.IsNullOrEmpty(id) && roomsById.TryGetValue(id, out var room) && !room.IsExcluded)).ToList();
+        foreach (var boundary in incompletePhysicalBoundaries)
+            report.Issues.Add(new HeatLossIssueReport { IssueId = "physical:" + boundary.PhysicalBoundaryId,
+                Code = boundary.DiagnosticCode.ToString(), BoundaryId = boundary.PhysicalBoundaryId, ZoneId = boundary.ZoneAId,
+                ElementId = boundary.SourceElementId, Message = boundary.DiagnosticMessage ?? "Физическая граница требует проверки.", IsBlocking = true });
+        var verified = (integrated?.IsVerified ?? losses.IsVerified) && !snapshot.Summary.HasErrors && !snapshot.Summary.Cancelled
+            && incompletePhysicalBoundaries.Count == 0;
         report.Status = verified ? HeatLossReportStatus.Verified : HeatLossReportStatus.Preliminary;
-        report.PreliminaryReason = verified ? null : BuildPreliminaryReason(snapshot, losses);
+        report.PreliminaryReason = verified ? null : incompletePhysicalBoundaries.Count > 0
+            ? "Не подтверждены физические границы: " + incompletePhysicalBoundaries.Count : BuildPreliminaryReason(snapshot, losses);
 
         foreach (var zoneId in zoneIds.OrderBy(id => ZoneOrderKey(id, roomsById, physicalRows), StringComparer.OrdinalIgnoreCase).ThenBy(id => id, StringComparer.Ordinal))
         {

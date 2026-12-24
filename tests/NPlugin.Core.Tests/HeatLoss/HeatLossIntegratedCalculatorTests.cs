@@ -234,6 +234,7 @@ public class HeatLossIntegratedCalculatorTests
         {
             Scope = new AnalysisScope { Kind = AnalysisScopeKind.WholeModel, SpaceCount = 1 },
             PhysicalRows = legacy.GeometryRows,
+            PhysicalBoundaries = new List<PhysicalBoundarySnapshot> { new PhysicalBoundarySnapshot { PhysicalBoundaryId = "audit-unknown", ZoneAId = "space-a", GrossAreaM2 = 3, OpaqueNetAreaM2 = 3, Environment = BoundaryEnvironment.OutdoorAir } },
             Summary = new AnalysisSummary { SpacesDone = 1, SpacesTotal = 1, ConstructionsDone = 2 },
         };
         var metadata = new HeatLossReportMetadata
@@ -263,7 +264,12 @@ public class HeatLossIntegratedCalculatorTests
         Assert.Equal("ventilation:space-a", report.AirFlows.Single().FlowId);
         Assert.Equal(report.Building.TotalDesignLoadW, restored.Building.TotalDesignLoadW);
         Assert.Equal(report.InputRevision, restored.InputRevision);
+        Assert.Equal("audit-unknown", Assert.Single(restored.PhysicalBoundaries).PhysicalBoundaryId);
 
+        snapshot.PhysicalBoundaries[0].Environment = BoundaryEnvironment.Unknown;
+        var physicalError = HeatLossReportFactory.Create(snapshot, null, rooms, metadata, integrated);
+        Assert.Equal(HeatLossReportStatus.Preliminary, physicalError.Status);
+        Assert.Contains(physicalError.Issues, issue => issue.BoundaryId == "audit-unknown" && issue.IsBlocking);
         snapshot.Summary.HasErrors = true;
         var analysisError = HeatLossReportFactory.Create(snapshot, null, rooms, metadata, integrated);
         Assert.Equal(HeatLossReportStatus.Preliminary, analysisError.Status);

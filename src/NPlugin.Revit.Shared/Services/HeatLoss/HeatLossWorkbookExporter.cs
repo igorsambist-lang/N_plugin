@@ -23,7 +23,7 @@ public static class HeatLossWorkbookExporter
             workbook.Properties.Subject = report.Status == HeatLossReportStatus.Verified ? "Подтверждённый расчёт" : "Предварительный расчёт";
             cancellationToken.ThrowIfCancellationRequested();
             AddTable(workbook, "Сводка здания", report,
-                new[] { "Показатель", "Значение", "Единица", "Источник" }, SummaryRows(report));
+                new[] { "Показатель", "Значение", "Единица", "Источник" }, SummaryRows(report), cancellationToken);
             progress?.Report("Сводка здания");
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -34,7 +34,7 @@ public static class HeatLossWorkbookExporter
                     zone.ZoneId, zone.LevelName, zone.Number, zone.Name, zone.Status, zone.FloorAreaM2, zone.VolumeM3,
                     zone.TemperatureC, zone.VentilationM3PerHour, zone.TransmissionW, zone.VentilationW, zone.InfiltrationW,
                     zone.MaterialsW, zone.GainsW, zone.LocalHeatingW, zone.VentilationSystemW, zone.TotalDesignLoadW,
-                }));
+                }), cancellationToken);
             progress?.Report("Помещения");
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -46,31 +46,45 @@ public static class HeatLossWorkbookExporter
                     boundary.TypeCode, boundary.FamilyType, boundary.Environment, boundary.AdjacentRegime, boundary.GrossAreaM2,
                     boundary.NetAreaM2, boundary.ResistanceM2KW, boundary.TemperatureDifferenceK, boundary.HeatFlowW,
                     boundary.Formula, boundary.ThermalSource, boundary.ThermalRevision, boundary.Status,
-                }));
+                }), cancellationToken);
             progress?.Report("Ограждения");
+            if (report.PhysicalBoundaries?.Count > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                AddTable(workbook, "Физические границы", report,
+                    new[] { "BoundaryId", "ZoneAId", "ZoneBId", "Источник", "Экземпляр связи", "Тип", "Среда", "Грань", "Gross, м²", "Проёмы, м²", "Net, м²", "Заполнения, м²", "Незаполнено, м²", "Диагностика", "Сообщение", "Основание классификации", "Ревизия геометрии" },
+                    report.PhysicalBoundaries.Select(boundary => new object[]
+                    {
+                        boundary.PhysicalBoundaryId, boundary.ZoneAId, boundary.ZoneBId, boundary.SourceElementId, boundary.LinkInstanceId,
+                        boundary.ConstructionTypeCode, boundary.Environment.ToString(), boundary.FaceKind.ToString(), boundary.GrossAreaM2,
+                        boundary.OpeningUnionAreaM2, boundary.OpaqueNetAreaM2, boundary.FillingAreaM2, boundary.UnfilledOpeningAreaM2,
+                        boundary.DiagnosticCode.ToString(), boundary.DiagnosticMessage, boundary.ClassificationEvidence, boundary.GeometryRevision,
+                    }), cancellationToken);
+                progress?.Report("Физические границы");
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             AddTable(workbook, "Вентиляция и инфильтрация", report,
                 new[] { "FlowId", "SpaceId", "Вид", "Расход, м³/ч", "Q, Вт", "Источник" },
-                report.AirFlows.Select(flow => new object[] { flow.FlowId, flow.ZoneId, flow.Kind, flow.FlowM3PerHour, flow.HeatFlowW, flow.Source }));
+                report.AirFlows.Select(flow => new object[] { flow.FlowId, flow.ZoneId, flow.Kind, flow.FlowM3PerHour, flow.HeatFlowW, flow.Source }), cancellationToken);
             progress?.Report("Вентиляция и инфильтрация");
 
             cancellationToken.ThrowIfCancellationRequested();
             AddTable(workbook, "Теплотехнические типы", report,
                 new[] { "Код", "Rпр, м²·К/Вт", "n", "Добавка двери", "Источник", "Ревизия", "Подтверждено" },
-                report.ThermalTypes.Select(type => new object[] { type.TypeCode, type.ResistanceM2KW, type.PositionCoefficient, type.DoorAllowanceKey, type.Source, type.Revision, type.IsConfirmed }));
+                report.ThermalTypes.Select(type => new object[] { type.TypeCode, type.ResistanceM2KW, type.PositionCoefficient, type.DoorAllowanceKey, type.Source, type.Revision, type.IsConfirmed }), cancellationToken);
             progress?.Report("Теплотехнические типы");
 
             cancellationToken.ThrowIfCancellationRequested();
             AddTable(workbook, "Ошибки и исключения", report,
                 new[] { "IssueId", "Код", "SpaceId", "BoundaryId", "ElementId", "Описание", "Решено", "Блокирует" },
-                report.Issues.Select(issue => new object[] { issue.IssueId, issue.Code, issue.ZoneId, issue.BoundaryId, issue.ElementId, issue.Message, issue.IsResolved, issue.IsBlocking }));
+                report.Issues.Select(issue => new object[] { issue.IssueId, issue.Code, issue.ZoneId, issue.BoundaryId, issue.ElementId, issue.Message, issue.IsResolved, issue.IsBlocking }), cancellationToken);
             progress?.Report("Ошибки и исключения");
 
             cancellationToken.ThrowIfCancellationRequested();
             AddTable(workbook, "Исходные данные", report,
                 new[] { "Ключ", "Значение", "Единица", "Источник", "Ревизия", "Подтверждено" },
-                report.Inputs.Select(input => new object[] { input.Key, input.Value, input.Unit, input.Source, input.Revision, input.IsConfirmed }));
+                report.Inputs.Select(input => new object[] { input.Key, input.Value, input.Unit, input.Source, input.Revision, input.IsConfirmed }), cancellationToken);
             progress?.Report("Исходные данные");
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -109,7 +123,7 @@ public static class HeatLossWorkbookExporter
 
     private static object[] Row(string key, object value, string unit, string source) => new[] { key, value, unit, source };
 
-    private static void AddTable(XLWorkbook workbook, string name, HeatLossReportSnapshot report, IReadOnlyList<string> headers, IEnumerable<object[]> rows)
+    private static void AddTable(XLWorkbook workbook, string name, HeatLossReportSnapshot report, IReadOnlyList<string> headers, IEnumerable<object[]> rows, CancellationToken cancellationToken)
     {
         var sheet = workbook.Worksheets.Add(name);
         sheet.Cell(1, 1).Value = "Статус";
@@ -126,13 +140,16 @@ public static class HeatLossWorkbookExporter
         var rowIndex = 6;
         foreach (var row in rows ?? Enumerable.Empty<object[]>())
         {
+            if ((rowIndex & 127) == 0) cancellationToken.ThrowIfCancellationRequested();
             WriteRow(sheet, rowIndex, row);
             rowIndex++;
         }
         sheet.Row(5).Style.Font.Bold = true;
         sheet.Range(5, 1, Math.Max(5, rowIndex - 1), headers.Count).SetAutoFilter();
         sheet.SheetView.FreezeRows(5);
-        sheet.Columns().AdjustToContents();
+        cancellationToken.ThrowIfCancellationRequested();
+        sheet.Columns(1, headers.Count).AdjustToContents(5, Math.Min(205, Math.Max(5, rowIndex - 1)));
+        foreach (var column in sheet.Columns(1, headers.Count)) column.Width = Math.Min(60.0, Math.Max(12.0, column.Width));
     }
 
     private static void WriteRow(IXLWorksheet sheet, int rowIndex, IReadOnlyList<object> values)
