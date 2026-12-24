@@ -12,7 +12,7 @@ using NPlugin.Infrastructure;
 
 namespace NPlugin.Services;
 
-internal sealed class ThermalBoundaryExtractor
+internal sealed class ThermalBoundaryExtractor : IDisposable
 {
     private const double AreaEpsilon = 0.000001;
     private readonly HeatLossProfile _profile;
@@ -25,6 +25,12 @@ internal sealed class ThermalBoundaryExtractor
     private BoundarySourceIndex _sources;
     private ConstructionCollector.CollectionResult _result;
     private List<SpaceGeometry> _spaces;
+    private List<Space> _pendingSpaces;
+    private SpatialElementGeometryCalculator _calculator;
+    private ArSource _ar;
+    private int _preparedSpaces;
+    public int PreparationTotal => _pendingSpaces?.Count ?? 0;
+    public int PreparedSpaces => _preparedSpaces;
     private int _faceIndex;
     private int _nextSpace;
     public int TotalSpaces => _spaces?.Count ?? 0;
@@ -41,9 +47,15 @@ internal sealed class ThermalBoundaryExtractor
 
     public ConstructionCollector.CollectionResult Collect(Document hostDoc, ArSource ar)
     {
-        BeginCollect(hostDoc, ar);
-        while (ProcessNextSpace()) { }
-        return FinishCollect();
+        try
+        {
+            BeginCollect(hostDoc, ar);
+            while (PrepareNextSpace()) { }
+            FinishPreparation();
+            while (ProcessNextSpace()) { }
+            return FinishCollect();
+        }
+        finally { Dispose(); }
     }
 
     public void BeginCollect(Document hostDoc, ArSource ar)
@@ -54,7 +66,21 @@ internal sealed class ThermalBoundaryExtractor
         _roomBySpace.Clear();
         _faceIndex = 0;
         _nextSpace = 0;
-        _spaces = ReadSpaces();
+        _ar = ar;
+        _spaces = new List<SpaceGeometry>();
+        _pendingSpaces = SpatialCollector.Spaces(_hostDoc).ToList();
+        _preparedSpaces = 0;
+        _calculator = new SpatialElementGeometryCalculator(_hostDoc, new SpatialElementBoundaryOptions
+        {
+            SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish,
+        });
+    }
+
+    public void FinishPreparation()
+    {
+        Dispose();
+        var ar = _ar;
+        var hostDoc = _hostDoc;
         if (ar?.Doc != null)
         {
             var rooms = SpaceService.CollectRooms(ar.Doc);
@@ -119,51 +145,42 @@ internal sealed class ThermalBoundaryExtractor
         return _result;
     }
 
-    private List<SpaceGeometry> ReadSpaces()
+    public bool PrepareNextSpace()
     {
-        var result = new List<SpaceGeometry>();
-        var options = new SpatialElementBoundaryOptions
+        if (_preparedSpaces >= PreparationTotal) return false;
+        var space = _pendingSpaces[_preparedSpaces++];
+        if (space.Area <= 0.0 || space.Volume <= 0.0)
         {
-            SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish,
-        };
-        using (var calculator = new SpatialElementGeometryCalculator(_hostDoc, options))
+            AddProblem(space, "Пространство без положительной площади/объёма исключено из 3D-оболочки.");
+            return _preparedSpaces < PreparationTotal;
+        }
+        try
         {
-            foreach (var space in SpatialCollector.Spaces(_hostDoc))
+            if (!SpatialElementGeometryCalculator.CanCalculateGeometry(space))
+                AddProblem(space, "Revit не может построить 3D-геометрию пространства.");
+            else
             {
-                if (space.Area <= 0.0 || space.Volume <= 0.0)
-                {
-                    AddProblem(space, "Пространство без положительной площади/объёма исключено из 3D-оболочки.");
-                    continue;
-                }
-                try
-                {
-                    if (!SpatialElementGeometryCalculator.CanCalculateGeometry(space))
-                    {
-                        AddProblem(space, "Revit не может построить 3D-геометрию пространства.");
-                        continue;
-                    }
-                    var geometry = calculator.CalculateSpatialElementGeometry(space);
-                    var solid = geometry.GetGeometry();
-                    if (solid == null || solid.Faces.Size == 0)
-                    {
-                        AddProblem(space, "3D-оболочка пространства пуста.");
-                        continue;
-                    }
-                    result.Add(new SpaceGeometry
-                    {
-                        Space = space,
-                        Results = geometry,
-                        Solid = solid,
+                var geometry = _calculator.CalculateSpatialElementGeometry(space);
+                var solid = geometry.GetGeometry();
+                if (solid == null || solid.Faces.Size == 0)
+                    AddProblem(space, "3D-оболочка пространства пуста.");
+                else
+                    _spaces.Add(new SpaceGeometry { Space = space, Results = geometry, Solid = solid,
                         Box = BoundarySourceGeometry.WorldBounds(solid.GetBoundingBox()),
-                    });
-                }
-                catch (Exception ex)
-                {
-                    AddProblem(space, "Ошибка SpatialElementGeometryCalculator: " + ex.Message);
-                }
+                        PhaseId = space.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId() });
             }
         }
-        return result;
+        catch (Exception ex)
+        {
+            AddProblem(space, "Ошибка SpatialElementGeometryCalculator: " + ex.Message);
+        }
+        return _preparedSpaces < PreparationTotal;
+    }
+
+    public void Dispose()
+    {
+        _calculator?.Dispose();
+        _calculator = null;
     }
 
     private void ProcessFace(SpaceGeometry zone, Face face, SpatialElementBoundarySubface info, int fragmentIndex)
@@ -355,7 +372,7 @@ internal sealed class ThermalBoundaryExtractor
         var probeBox = BoundarySourceGeometry.WorldBounds(probe.GetBoundingBox());
         foreach (var candidate in _spaces)
         {
-            if (candidate == zone || !SamePhase(zone.Space, candidate.Space) || !BoundarySourceGeometry.BoxesOverlap(probeBox, candidate.Box))
+            if (candidate == zone || !BoundarySourceGeometry.BoxesOverlap(probeBox, candidate.Box) || !SamePhase(zone, candidate))
                 continue;
             var intersection = BoundaryGeometrySolids.Boolean(probe, candidate.Solid, BooleanOperationsType.Intersect);
             if (intersection == null)
@@ -397,11 +414,18 @@ internal sealed class ThermalBoundaryExtractor
     private SpaceGeometry NearestSpaceAtPoint(SpaceGeometry zone, XYZ point, XYZ normal, double depth)
     {
         var line = Line.CreateBound(point + normal * 0.001, point + normal * depth);
+        var firstPoint = line.GetEndPoint(0);
+        var lastPoint = line.GetEndPoint(1);
+        var lineBox = new BoundingBoxXYZ
+        {
+            Min = new XYZ(Math.Min(firstPoint.X, lastPoint.X), Math.Min(firstPoint.Y, lastPoint.Y), Math.Min(firstPoint.Z, lastPoint.Z)),
+            Max = new XYZ(Math.Max(firstPoint.X, lastPoint.X), Math.Max(firstPoint.Y, lastPoint.Y), Math.Max(firstPoint.Z, lastPoint.Z)),
+        };
         var best = double.MaxValue;
         SpaceGeometry result = null;
         foreach (var candidate in _spaces)
         {
-            if (candidate == zone || !SamePhase(zone.Space, candidate.Space))
+            if (candidate == zone || !SamePhase(zone, candidate) || (candidate.Box != null && !BoundarySourceGeometry.BoxesOverlap(lineBox, candidate.Box)))
                 continue;
             try
             {
@@ -722,12 +746,8 @@ internal sealed class ThermalBoundaryExtractor
         return result;
     }
 
-    private static bool SamePhase(Space first, Space second)
-    {
-        var phase = first.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
-        var otherPhase = second.get_Parameter(BuiltInParameter.ROOM_PHASE)?.AsElementId();
-        return phase != null && phase != ElementId.InvalidElementId && phase == otherPhase;
-    }
+    private static bool SamePhase(SpaceGeometry first, SpaceGeometry second)
+        => first.PhaseId != null && first.PhaseId != ElementId.InvalidElementId && first.PhaseId == second.PhaseId;
 
     private bool IsSameZone(SpaceGeometry first, SpaceGeometry second)
     {
@@ -854,6 +874,7 @@ internal sealed class ThermalBoundaryExtractor
     private sealed class SpaceGeometry
     {
         public Space Space;
+        public ElementId PhaseId;
         public SpatialElementGeometryResults Results;
         public Solid Solid;
         public BoundingBoxXYZ Box;

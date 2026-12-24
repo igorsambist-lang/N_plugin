@@ -181,10 +181,22 @@ public class ResultsService
         {
             _geometryExtractor = new ThermalBoundaryExtractor(_profile, _log);
             _geometryExtractor.BeginCollect(_ctx.HostDoc, _ctx.Ar);
-            _vm.StartProgress(Math.Max(1, _geometryExtractor.TotalSpaces), "Извлечение 3D-границ");
-            Schedule(ProcessGeometryChunk);
+            _vm.StartProgress(Math.Max(1, _geometryExtractor.PreparationTotal), "Построение 3D-оболочек");
+            Schedule(PrepareGeometryChunk);
         }
         catch (Exception ex) { AbortGeometry(ex.Message); }
+    }
+
+    private void PrepareGeometryChunk(UIApplication ui)
+    {
+        if (_cancelled || _vm.CancelRequested) { AbortGeometry(null); return; }
+        var more = _geometryExtractor.PrepareNextSpace();
+        _vm.ReportProgress(_geometryExtractor.PreparedSpaces, Math.Max(1, _geometryExtractor.PreparationTotal),
+            "", "", 0, 0, "Построение 3D-оболочек");
+        if (more) { Schedule(PrepareGeometryChunk); return; }
+        _geometryExtractor.FinishPreparation();
+        _vm.StartProgress(Math.Max(1, _geometryExtractor.TotalSpaces), "Извлечение 3D-границ");
+        Schedule(ProcessGeometryChunk);
     }
 
     private void ProcessGeometryChunk(UIApplication ui)
@@ -205,6 +217,7 @@ public class ResultsService
 
     private void AbortGeometry(string error)
     {
+        _geometryExtractor?.Dispose();
         _geometryExtractor = null;
         StopObserving();
         foreach (var key in _runCacheKeys) _cache.Remove(key);
