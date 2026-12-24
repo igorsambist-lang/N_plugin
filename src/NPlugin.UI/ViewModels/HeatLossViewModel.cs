@@ -5,6 +5,8 @@ using System.Windows.Input;
 using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.UI.Infrastructure;
 
+using Loc = NPlugin.Core.Localization.Loc;
+
 namespace NPlugin.UI.ViewModels;
 
 /// <summary>Вкладка мастера теплопотерь: условие завершения определяет доступность «Далее» (ТЗ п. 3.3.4).</summary>
@@ -39,6 +41,27 @@ public class HeatLossTabHeader : ViewModelBase
         set => SetProperty(ref _isCurrent, value);
     }
 
+    private string _statusText = "";
+    public string StatusText
+    {
+        get => _statusText;
+        set => SetProperty(ref _statusText, value);
+    }
+
+    private string _nextActionText = "";
+    public string NextActionText
+    {
+        get => _nextActionText;
+        set => SetProperty(ref _nextActionText, value);
+    }
+
+    private int _severity;
+    public int Severity
+    {
+        get => _severity;
+        set => SetProperty(ref _severity, value);
+    }
+
     public HeatLossTabHeader(int index, string title)
     {
         Index = index;
@@ -68,6 +91,11 @@ public class HeatLossViewModel : ViewModelBase
         get => _currentTabIndex;
         private set
         {
+            if (_currentTabIndex == 2 && value != 2)
+            {
+                NeedsRecalculation = true;
+                Results?.MarkCurrentResultStale();
+            }
             if (SetProperty(ref _currentTabIndex, value))
             {
                 OnPropertyChanged(nameof(CurrentTab));
@@ -111,6 +139,7 @@ public class HeatLossViewModel : ViewModelBase
         Results = new ResultsViewModel(Profile);
         Explication.Owner = this;
         Constructions.Owner = this;
+        Results.Owner = this;
 
         _tabs = new IHeatLossTab[] { Explication, Constructions, Results };
         TabHeaders = new[]
@@ -200,6 +229,24 @@ public class HeatLossViewModel : ViewModelBase
         {
             header.IsEnabled = IsTabEnabled(header.Index);
             header.IsCurrent = header.Index == CurrentTabIndex;
+            switch (header.Index)
+            {
+                case 0:
+                    header.StatusText = Explication.IsComplete ? Loc.Get("Heat_StepReady") : Loc.Get("Heat_StepReview");
+                    header.NextActionText = Explication.IsComplete ? Loc.Get("Heat_NextConstructions") : Loc.Get("Heat_NextCheckRooms");
+                    header.Severity = Explication.IsComplete ? 0 : 1;
+                    break;
+                case 1:
+                    header.StatusText = Constructions.IsApproved ? Loc.Get("Heat_StepReady") : Loc.Get("Heat_StepReview");
+                    header.NextActionText = Constructions.IsApproved ? Loc.Get("Heat_NextResults") : Loc.Get("Heat_NextConfirmThermal");
+                    header.Severity = Constructions.IsApproved ? 0 : 1;
+                    break;
+                default:
+                    header.StatusText = Results.CurrentReport == null ? Loc.Get("Heat_StepWaiting") : Results.CurrentReport.Status == global::NPlugin.Core.HeatLoss.Reporting.HeatLossReportStatus.Verified ? Loc.Get("Heat_StepReady") : Loc.Get("Heat_StepPreliminary");
+                    header.NextActionText = Results.CurrentReport == null ? Loc.Get("Heat_NextCalculate") : Results.CurrentReport.Status == global::NPlugin.Core.HeatLoss.Reporting.HeatLossReportStatus.Verified ? Loc.Get("Heat_NextExport") : Loc.Get("Heat_NextResolveProblems");
+                    header.Severity = Results.CurrentReport == null ? 1 : Results.CurrentReport.Status == global::NPlugin.Core.HeatLoss.Reporting.HeatLossReportStatus.Verified ? 0 : 2;
+                    break;
+            }
         }
     }
 }

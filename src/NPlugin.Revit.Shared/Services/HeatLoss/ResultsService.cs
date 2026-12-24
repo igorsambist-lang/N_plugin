@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.DB.Mechanical;
@@ -11,6 +13,7 @@ using Autodesk.Revit.UI;
 using NPlugin.Core.HeatLoss.Calc;
 using NPlugin.Core.HeatLoss.Domain;
 using NPlugin.Core.HeatLoss.Journal;
+using NPlugin.Core.HeatLoss.Reporting;
 using NPlugin.Core.HeatLoss.Settings;
 using NPlugin.Infrastructure;
 using NPlugin.UI.ViewModels;
@@ -45,6 +48,7 @@ public class ResultsService
     private HeatLossAnalyzer.AnalysisContext _ctx;
     private Queue<Room> _queue;
     private readonly List<HeatLossAnalyzer.RoomResult> _runResults = new List<HeatLossAnalyzer.RoomResult>();
+    private readonly HashSet<string> _runCacheKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private AnalysisScope _scope;
     private ResultsViewModel _vm;
     private int _total;
@@ -53,7 +57,10 @@ public class ResultsService
     private bool _cancelled;
     private readonly Sp50HeatLossCalculator _calculator = new Sp50HeatLossCalculator();
     private HeatLossResult _lastLosses;
+    private HeatLossReportSnapshot _lastReport;
     private bool _lossesUsedDefaults;
+    private readonly HeatLossWriteService _writeService;
+    private CancellationTokenSource _exportCancellation;
 
     public ResultsService(HeatLossProfile profile, SessionLog log, RevitActionRunner runner)
     {
@@ -61,6 +68,7 @@ public class ResultsService
         _log = log;
         _runner = runner;
         _analyzer = new HeatLossAnalyzer(profile, log);
+        _writeService = new HeatLossWriteService(profile, log);
     }
 
     /// <summary>Помещения без пространств — в проблемные (пометка, не блокировка, ТЗ п. 3.2.7).</summary>
@@ -69,8 +77,17 @@ public class ResultsService
     /// <summary>Единственная кнопка расчёта (ТЗ п. 3.10.3). Область: вся модель / этаж / выделенные в модели пространства.</summary>
     public void Calculate(UIApplication ui, ResultsViewModel vm)
     {
+        InvalidateCurrentResult(vm);
         vm.SetBusy(true);
+        vm.StartProgress(1, Loc.Get("Heat_ModelRead"));
+        _cancelled = false;
         _ctx = _analyzer.Prepare(ui);
+        if (_cancelled || vm.CancelRequested)
+        {
+            vm.ApplyCancelled();
+            vm.SetBusy(false);
+            return;
+        }
         if (_ctx.Blocked)
         {
             vm.ApplyBlocked(_ctx.BlockReason);
@@ -124,7 +141,7 @@ public class ResultsService
             var snapshot = FinishSnapshot();
             AttachLosses(snapshot);
             _lastSnapshot = snapshot;
-            vm.ApplySnapshot(snapshot);
+            vm.ApplySnapshot(snapshot, _lastReport);
             vm.SetJournalNote(Loc.Get("Heat_NoChangesTableActual"));
             vm.SetBusy(false);
             return;
@@ -133,6 +150,7 @@ public class ResultsService
         _vm = vm;
         _queue = new Queue<Room>(pending);
         _runResults.Clear();
+        _runCacheKeys.Clear();
         _total = pending.Count;
         _processed = 0;
         _roomMsSum = 0.0;
@@ -144,8 +162,14 @@ public class ResultsService
     /// <summary>Отмена (ТЗ п. 3.10.6): частичные результаты отбрасываются, журнал — частично + факт отмены.</summary>
     public void Cancel(ResultsViewModel vm)
     {
+        if (_exportCancellation != null)
+        {
+            _exportCancellation.Cancel();
+            return;
+        }
         _cancelled = true;
         _queue = new Queue<Room>();
+        InvalidateCurrentResult(vm);
     }
 
     /// <summary>Обновить статусы проблемных элементов (ТЗ п. 3.10.8).</summary>
@@ -183,14 +207,37 @@ public class ResultsService
             return;
 
         var element = ui.ActiveUIDocument?.Document.GetElement(uniqueId);
-        if (element == null)
+        if (element != null)
         {
-            _log.Warn(Loc.Get("Clash_ElementNotInActiveDoc"));
+            ui.ActiveUIDocument.Selection.SetElementIds(new List<ElementId> { element.Id });
+            ui.ActiveUIDocument.ShowElements(element);
             return;
         }
 
-        ui.ActiveUIDocument.Selection.SetElementIds(new List<ElementId> { element.Id });
-        ui.ActiveUIDocument.ShowElements(element);
+        var document = ui.ActiveUIDocument?.Document;
+        if (document == null)
+            return;
+        var links = new FilteredElementCollector(document).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>();
+        var hasUnavailableLink = false;
+        foreach (var link in links)
+        {
+            var linkedDocument = link.GetLinkDocument();
+            if (linkedDocument == null)
+            {
+                hasUnavailableLink = true;
+                continue;
+            }
+            if (linkedDocument.GetElement(uniqueId) == null)
+                continue;
+            ui.ActiveUIDocument.Selection.SetElementIds(new List<ElementId> { link.Id });
+            ui.ActiveUIDocument.ShowElements(link);
+            _log.Warn(Loc.Get("Heat_LinkElementSelected") + linkedDocument.Title + " / " + link.Name + " / " + uniqueId);
+            return;
+        }
+        if (hasUnavailableLink)
+            _log.Warn(Loc.Get("Dimension_UnloadedLink") + ": " + uniqueId);
+        else
+            _log.Warn(Loc.Get("Clash_ElementNotInActiveDoc") + " " + uniqueId);
     }
 
     private void ProcessChunk(UIApplication ui)
@@ -206,6 +253,7 @@ public class ResultsService
 
             var key = RoomKey(room);
             _cache[key] = new CachedRoom { Hash = CurrentHash(room, GlobalVersionCached()), Result = result };
+            _runCacheKeys.Add(key);
             _runResults.Add(result);
 
             _processed++;
@@ -218,6 +266,10 @@ public class ResultsService
 
         if (_cancelled)
         {
+            foreach (var key in _runCacheKeys)
+                _cache.Remove(key);
+            _runCacheKeys.Clear();
+            _runResults.Clear();
             _log.Warn(Loc.Get("Heat_CalcCancelledAt") + _processed + Loc.Get("Common_Of") + _total + Loc.Get("Heat_RoomsSuffix"));
             WriteJournal(null, cancelled: true);
             vm.ApplyCancelled();
@@ -233,7 +285,7 @@ public class ResultsService
 
         var snapshot = FinishSnapshot();
         AttachLosses(snapshot);
-        vm.ApplySnapshot(snapshot);
+        vm.ApplySnapshot(snapshot, _lastReport);
         vm.SetBusy(false);
         _lastSnapshot = snapshot;
         SnapshotStore.Save(snapshot);
@@ -243,13 +295,15 @@ public class ResultsService
     /// <summary>Расчёт по физическим границам и подтверждённым Rпр; недостающие данные блокируют итог.</summary>
     private void AttachLosses(AnalysisSnapshot snapshot)
     {
+        _lastLosses = null;
+        var roomInputs = RoomsExplication(snapshot);
         try
         {
             ConfigureCalculator();
             var input = new HeatLossInput
             {
                 GeometryRows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows,
-                Rooms = RoomsExplication(snapshot)
+                Rooms = roomInputs
             };
             _lastLosses = _calculator.Calculate(input);
             if (_lastLosses.Errors.Count > 0)
@@ -284,6 +338,44 @@ public class ResultsService
             });
             snapshot.Summary.ProblemsCount = snapshot.Problems.Count(problem => !problem.Resolved);
         }
+        finally
+        {
+            _lastReport = CreateReport(snapshot, _lastLosses, roomInputs);
+        }
+    }
+
+    private HeatLossReportSnapshot CreateReport(AnalysisSnapshot snapshot, HeatLossResult losses, IReadOnlyList<RoomExplication> rooms)
+    {
+        var profileRevision = "HeatLossProfile-v" + _profile.Version;
+        var metadata = new HeatLossReportMetadata
+        {
+            OutdoorTemperatureC = _profile.DesignTOut,
+            ClimateSource = _profile.DesignTOut.HasValue ? "HeatLossProfile.DesignTOut" : null,
+            ClimateRevision = _profile.DesignTOut.HasValue ? profileRevision : null,
+            DeltaThresholdK = _profile.DeltaThreshold,
+            DocumentUniqueId = _ctx?.HostDoc?.ProjectInformation?.UniqueId,
+            ModelRevision = _globalVersion,
+            ProfileRevision = profileRevision,
+            ThermalTypes = (_profile.TypeThermal ?? new Dictionary<string, TypeThermalProps>()).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new HeatLossThermalTypeReport
+            {
+                TypeCode = pair.Key,
+                ResistanceM2KW = pair.Value.R,
+                PositionCoefficient = pair.Value.N,
+                DoorAllowanceKey = pair.Value.Door,
+                Source = "HeatLossProfile.TypeThermal",
+                Revision = profileRevision,
+                IsConfirmed = true,
+            }).ToList(),
+        };
+        return HeatLossReportFactory.Create(snapshot, losses, rooms, metadata);
+    }
+
+    private void InvalidateCurrentResult(ResultsViewModel vm)
+    {
+        _lastSnapshot = null;
+        _lastLosses = null;
+        _lastReport = null;
+        vm.InvalidateResults();
     }
 
     private void ConfigureCalculator()
@@ -376,7 +468,11 @@ public class ResultsService
             return;
 
         _lastSnapshot = snapshot;
-        vm.ApplySnapshot(snapshot);
+        _lastReport = CreateReport(snapshot, new HeatLossResult(), new List<RoomExplication>());
+        _lastReport.PreliminaryReason = Loc.Get("Heat_PersistedSnapshotPreliminary");
+        if (snapshot.Summary.LossesTotalKw.HasValue)
+            _lastReport.Building.TotalDesignLoadW = snapshot.Summary.LossesTotalKw.Value * 1000.0;
+        vm.ApplySnapshot(snapshot, _lastReport);
         vm.SetJournalNote(Loc.Get("Heat_SnapshotLoaded") + snapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
                           + Loc.Get("Heat_SaveCloseHint"));
     }
@@ -394,10 +490,9 @@ public class ResultsService
         vm.SetJournalNote(Loc.Get("Heat_ResultSavedOpenParen") + _lastSnapshot.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + ").");
     }
 
-    /// <summary>Экспорт таблицы результатов и проблем в Excel (ClosedXML).</summary>
-    public void ExportExcel(UIApplication ui, ResultsViewModel vm)
+    public async void ExportExcel(UIApplication ui, ResultsViewModel vm)
     {
-        if (vm.Rows.Count == 0)
+        if (_lastReport == null)
         {
             vm.SetJournalNote(Loc.Get("Heat_ExportEmptyTable"));
             return;
@@ -411,62 +506,22 @@ public class ResultsService
         if (dialog.ShowDialog() != true)
             return;
 
+        var report = _lastReport;
+        _exportCancellation = new CancellationTokenSource();
+        var cancellationToken = _exportCancellation.Token;
+        vm.SetBusy(true);
+        vm.StartExportProgress(7);
         try
         {
-            using (var workbook = new ClosedXML.Excel.XLWorkbook())
+            IProgress<string> progress = new Progress<string>(vm.ReportExportProgress);
+            var files = await Task.Run(() =>
             {
-                var sheet = workbook.Worksheets.Add(Loc.Get("Common_Results"));
-                // Структура по эталону (П7): Этаж | № помещ. | Наименование | Конструкция | Тип АР | Класс | Ориент. | A | B | n | F | Примечание (id)
-                var headers = new[] { Loc.Get("Common_Level"), Loc.Get("Excel_RoomNumShort"), Loc.Get("Results_RoomName"), Loc.Get("Results_Construction"), Loc.Get("Common_Type"), Loc.Get("Results_FamilyTypeAr"), Loc.Get("Common_Class"), Loc.Get("Results_Orientation"), Loc.Get("Unit_A_M"), Loc.Get("Unit_B_M"), "n", Loc.Get("Unit_F_M2"), Loc.Get("Common_ElementId") };
-                for (var c = 0; c < headers.Length; c++)
-                    sheet.Cell(1, c + 1).Value = ClosedXML.Excel.XLCellValue.FromObject(headers[c]);
-
-                var rowIndex = 2;
-                foreach (var row in vm.Rows)
-                {
-                    sheet.Cell(rowIndex, 1).Value = row.LevelName ?? "";
-                    sheet.Cell(rowIndex, 2).Value = row.RoomNumber ?? "";
-                    sheet.Cell(rowIndex, 3).Value = row.RoomName ?? "";
-                    sheet.Cell(rowIndex, 4).Value = row.ConstructionName ?? "";
-                    sheet.Cell(rowIndex, 5).Value = row.TypeCode ?? "";
-                    sheet.Cell(rowIndex, 6).Value = row.FamilyType ?? "";
-                    sheet.Cell(rowIndex, 7).Value = row.ClassName ?? "";
-                    sheet.Cell(rowIndex, 8).Value = row.Orientation?.ToRussian() ?? "";
-                    sheet.Cell(rowIndex, 9).Value = Math.Round(row.A, 3);
-                    sheet.Cell(rowIndex, 10).Value = Math.Round(row.B, 3);
-                    sheet.Cell(rowIndex, 11).Value = row.Count;
-                    sheet.Cell(rowIndex, 12).Value = Math.Round(row.F, 3);
-                    sheet.Cell(rowIndex, 13).Value = row.SourceElementId ?? "";
-                    rowIndex++;
-                }
-
-                var headerRow = sheet.Row(1);
-                headerRow.Style.Font.Bold = true;
-                sheet.Columns().AdjustToContents();
-
-                if (vm.Problems.Count > 0)
-                {
-                    var problems = workbook.Worksheets.Add(Loc.Get("Common_Problematic"));
-                    problems.Cell(1, 1).Value = Loc.Get("Common_Type");
-                    problems.Cell(1, 2).Value = Loc.Get("Common_Description");
-                    problems.Cell(1, 3).Value = Loc.Get("Common_Room");
-                    problems.Cell(1, 4).Value = Loc.Get("Results_Resolved");
-                    for (var i = 0; i < vm.Problems.Count; i++)
-                    {
-                        problems.Cell(i + 2, 1).Value = vm.Problems[i].Kind.ToString();
-                        problems.Cell(i + 2, 2).Value = vm.Problems[i].Message ?? "";
-                        problems.Cell(i + 2, 3).Value = vm.Problems[i].RoomNumber ?? "";
-                        problems.Cell(i + 2, 4).Value = vm.Problems[i].Resolved;
-                    }
-
-                    problems.Row(1).Style.Font.Bold = true;
-                    problems.Columns().AdjustToContents();
-                }
-
-                workbook.SaveAs(dialog.FileName);
-            }
-
-            vm.SetJournalNote(Loc.Get("Export_ExportedToExcel") + dialog.FileName);
+                HeatLossWorkbookExporter.Export(report, dialog.FileName, cancellationToken, progress);
+                cancellationToken.ThrowIfCancellationRequested();
+                return HeatLossReportSerializer.WriteMachineSnapshot(report, dialog.FileName);
+            }, cancellationToken);
+            vm.ApplyExportCompleted();
+            vm.SetJournalNote(Loc.Get("Heat_ExportCompleted") + dialog.FileName + "; " + string.Join("; ", files));
             if (System.Windows.MessageBox.Show(Loc.Get("Export_SuccessOpenQuestion"), Loc.Get("Title_HeatLoss"),
                     System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Information)
                 == System.Windows.MessageBoxResult.Yes)
@@ -474,10 +529,67 @@ public class ResultsService
                 System.Diagnostics.Process.Start(dialog.FileName);
             }
         }
+        catch (OperationCanceledException)
+        {
+            vm.ApplyExportCancelled();
+            vm.SetJournalNote(Loc.Get("Heat_ExportCancelled"));
+        }
         catch (Exception ex)
         {
             _log.Warn(Loc.Get("Error_ExcelExportFailed") + ex.Message);
+            vm.ApplyExportCancelled();
             vm.SetJournalNote(Loc.Get("Error_ExportFailed") + ex.Message);
+        }
+        finally
+        {
+            _exportCancellation.Dispose();
+            _exportCancellation = null;
+            vm.SetBusy(false);
+        }
+    }
+
+    public void PreviewWrite(UIApplication ui, ResultsViewModel vm)
+    {
+        if (_lastReport == null)
+        {
+            vm.SetJournalNote(Loc.Get("Heat_WriteNoReport"));
+            return;
+        }
+        var preview = _writeService.Preview(ui, _lastReport);
+        vm.SetJournalNote(Loc.Get("Heat_WritePreviewReady"));
+        System.Windows.MessageBox.Show(_writeService.FormatPreview(preview), Loc.Get("Heat_WritePreviewTitle"),
+            System.Windows.MessageBoxButton.OK, preview.CanApply ? System.Windows.MessageBoxImage.Information : System.Windows.MessageBoxImage.Warning);
+    }
+
+    public void WriteHeatingLoads(UIApplication ui, ResultsViewModel vm)
+    {
+        if (_lastReport == null)
+        {
+            vm.SetJournalNote(Loc.Get("Heat_WriteNoReport"));
+            return;
+        }
+        var preview = _writeService.Preview(ui, _lastReport);
+        if (!preview.CanApply)
+        {
+            vm.SetJournalNote(Loc.Get("Heat_WriteBlocked"));
+            System.Windows.MessageBox.Show(_writeService.FormatPreview(preview), Loc.Get("Heat_WritePreviewTitle"),
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+            return;
+        }
+        var confirmation = _writeService.FormatPreview(preview) + Environment.NewLine + Loc.Get("Heat_WriteConfirm");
+        if (System.Windows.MessageBox.Show(confirmation, Loc.Get("Heat_WritePreviewTitle"), System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Warning) != System.Windows.MessageBoxResult.Yes)
+            return;
+
+        vm.SetBusy(true);
+        try
+        {
+            var result = _writeService.Apply(ui, _lastReport);
+            vm.SetJournalNote((result.Applied ? Loc.Get("Heat_WriteSuccess") : Loc.Get("Heat_WriteBlocked")) + result.Message);
+        }
+        finally
+        {
+            vm.SetBusy(false);
         }
     }
 
