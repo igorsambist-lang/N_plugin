@@ -173,8 +173,10 @@ public sealed class HeatLossWriteService
             if (temperatureParameter != null && ParamValue.TryReadDouble(temperatureParameter, out var readTemperature))
                 temperature = readTemperature;
             var ventilation = 0.0;
+            double readVentilation = 0.0;
             var ventilationParameter = space.LookupParameter(_profile.Mapping.VentilationParam);
-            if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out var readVentilation))
+            var ventilationConfirmed = ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out readVentilation);
+            if (ventilationConfirmed)
                 ventilation = readVentilation;
             return HeatLossZoneFingerprint.Compute(new RoomExplication
             {
@@ -183,6 +185,9 @@ public sealed class HeatLossWriteService
                 Volume = space.Volume * 0.028316846592,
                 Temperature = temperature,
                 Ventilation = ventilation,
+                IsVentilationConfirmed = ventilationConfirmed,
+                VentilationSource = ventilationConfirmed ? "Space." + _profile.Mapping.VentilationParam : null,
+                VentilationRevision = ventilationConfirmed ? "model:" + space.UniqueId : null,
             });
         }
         catch

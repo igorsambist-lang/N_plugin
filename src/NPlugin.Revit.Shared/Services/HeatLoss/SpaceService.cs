@@ -80,6 +80,7 @@ public class SpaceService
                 var pair = match == null ? null : pairs.FirstOrDefault(item => item.Space.UniqueId == space.UniqueId && item.Room.UniqueId == room.UniqueId);
                 if (match == null)
                     unpairedSpaces++;
+                var ventilation = ReadDouble(space, _profile.Mapping.VentilationParam);
 
                 result.Add(new RoomExplication
                 {
@@ -89,7 +90,10 @@ public class SpaceService
                     Name = NameNormalizer.StripDuplicateNumber(space.Name, space.Number),
                     LevelName = LevelName(hostDoc, space.LevelId),
                     Temperature = ReadDouble(space, _profile.Mapping.TemperatureParam),
-                    Ventilation = ReadDouble(space, _profile.Mapping.VentilationParam) ?? 0.0,
+                    Ventilation = ventilation ?? 0.0,
+                    IsVentilationConfirmed = ventilation.HasValue,
+                    VentilationSource = ventilation.HasValue ? "Space." + _profile.Mapping.VentilationParam : null,
+                    VentilationRevision = ventilation.HasValue ? "model:" + space.UniqueId : null,
                     IsCorner = pair != null && DetectCorner(ar.Doc, pair.Room, rooms),
                     RoomArea = room?.Area ?? 0.0,
                     SpaceArea = snapshot.Area,

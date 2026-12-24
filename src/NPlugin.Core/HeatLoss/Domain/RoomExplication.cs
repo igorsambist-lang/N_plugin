@@ -29,6 +29,10 @@ public class RoomExplication
     /// <summary>Вентиляция, м³/ч. По умолчанию 0 — валидное значение.</summary>
     public double Ventilation { get; set; }
 
+    public bool IsVentilationConfirmed { get; set; }
+    public string VentilationSource { get; set; }
+    public string VentilationRevision { get; set; }
+
     /// <summary>Угловое помещение (автоопределение, пользователь может подправить).</summary>
     public bool IsCorner { get; set; }
 

@@ -111,6 +111,9 @@ public sealed class HeatLossAirReport
     public double? FlowM3PerHour { get; set; }
     public double? HeatFlowW { get; set; }
     public string Source { get; set; }
+    public string Revision { get; set; }
+    public string Formula { get; set; }
+    public string Reason { get; set; }
 }
 
 public sealed class HeatLossThermalTypeReport

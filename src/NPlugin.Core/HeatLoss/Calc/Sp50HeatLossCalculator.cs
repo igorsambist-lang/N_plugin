@@ -128,6 +128,11 @@ public sealed class Sp50HeatLossCalculator : IHeatLossCalculator
             }
             if (boundary.Environment == BoundaryEnvironment.Ground)
             {
+                if (input.ExternalGroundCalculation)
+                {
+                    flow.Formula = "Отдельный расчёт по СП 50, приложение Г.7";
+                    continue;
+                }
                 AddError(result, zone.ZoneId, boundary.BoundaryId, "GroundModuleRequired",
                     "Грунтовая граница требует отдельного подтверждённого расчёта по СП 50, приложение Г.7.");
                 continue;

@@ -22,21 +22,27 @@ public sealed class HeatingDesignCalculator
 
     public HeatingDesignResult Calculate(HeatingDesignInput input)
     {
-        var result = new HeatingDesignResult();
+        var result = new HeatingDesignResult
+        {
+            NormativeProfile = CurrentNormativeProfile,
+            Sp60Revision = CurrentSp60Revision,
+            Sp50Revision = CurrentSp50Revision,
+        };
         if (input == null)
         {
-            result.Errors.Add(FormatError("MissingInput", null, null, "Не задан вход расчёта."));
+            AddResultError(result, "MissingInput", null, null, "Не задан вход расчёта.");
             return result;
         }
 
         result.InputContractVersion = input.ContractVersion;
+        result.GeometryRevision = input.GeometryRevision;
         try
         {
             result.InputRevision = CreateInputRevision(input);
         }
         catch (Exception ex)
         {
-            result.Errors.Add(FormatError("InputRevisionFailed", null, null, ex.Message));
+            AddResultError(result, "InputRevisionFailed", null, null, ex.Message);
             return result;
         }
 
@@ -74,14 +80,14 @@ public sealed class HeatingDesignCalculator
         }
         if (errors.Count > 0)
         {
-            CopyErrors(errors, result);
+            CopyErrors(errors, result, zones);
             return result;
         }
 
-        var resolvedBoundaries = ResolveProperties(input.Properties, zones, boundaries, errors);
+        var resolvedBoundaries = ResolveProperties(input.Properties, zones, boundaries, errors, input.ExternalGroundCalculation);
         if (errors.Count > 0)
         {
-            CopyErrors(errors, result);
+            CopyErrors(errors, result, zones);
             return result;
         }
 
@@ -93,13 +99,75 @@ public sealed class HeatingDesignCalculator
         {
             Zones = zones,
             Boundaries = resolvedBoundaries,
+            ExternalGroundCalculation = input.ExternalGroundCalculation,
         });
 
         result.IsVerified = calculated.IsVerified;
         result.TransmissionByZoneW = calculated.TransmissionBySpace.ToDictionary(
             pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        CopyErrors(calculated.Errors, result);
+        CopyErrors(calculated.Errors, result, zones);
+        PopulateBoundaries(result, resolvedBoundaries, calculated, input.Properties);
         return result;
+    }
+
+    private static void PopulateZones(HeatingDesignResult result, IEnumerable<ThermalZone> zones)
+    {
+        result.ZoneResults.Clear();
+        foreach (var zone in zones ?? Enumerable.Empty<ThermalZone>())
+        {
+            if (zone == null)
+                continue;
+            double transmission;
+            var hasTransmission = result.TransmissionByZoneW.TryGetValue(zone.ZoneId ?? string.Empty, out transmission);
+            var hasProblem = result.Problems.Any(problem => problem.IsBlocking
+                && string.Equals(problem.ZoneId, zone.ZoneId, StringComparison.Ordinal));
+            result.ZoneResults.Add(new HeatingDesignZoneResult
+            {
+                ZoneId = zone.ZoneId,
+                Number = zone.Number,
+                Status = zone.Status == ThermalZoneStatus.Excluded ? HeatingDesignZoneStatus.Excluded
+                    : zone.Status == ThermalZoneStatus.RequiresReview ? HeatingDesignZoneStatus.RequiresReview
+                    : hasProblem || !hasTransmission ? HeatingDesignZoneStatus.Blocked
+                    : HeatingDesignZoneStatus.Verified,
+                TransmissionW = hasTransmission ? transmission : (double?)null,
+            });
+        }
+    }
+
+    private static void PopulateBoundaries(
+        HeatingDesignResult result,
+        IEnumerable<ThermalBoundary> boundaries,
+        HeatLossResult calculated,
+        IEnumerable<ThermalPropertySet> properties)
+    {
+        var propertyById = (properties ?? Enumerable.Empty<ThermalPropertySet>())
+            .Where(property => property != null && !string.IsNullOrWhiteSpace(property.PropertySetId))
+            .GroupBy(property => property.PropertySetId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        foreach (var boundary in boundaries ?? Enumerable.Empty<ThermalBoundary>())
+        {
+            var flow = calculated.BoundaryFlows.FirstOrDefault(item => item.BoundaryId == boundary.BoundaryId
+                && item.ZoneId == boundary.ZoneId);
+            propertyById.TryGetValue(boundary.ThermalPropertySetId ?? string.Empty, out var property);
+            result.Boundaries.Add(new HeatingDesignBoundaryResult
+            {
+                BoundaryId = boundary.BoundaryId,
+                ZoneId = boundary.ZoneId,
+                AdjacentZoneId = boundary.AdjacentZoneId,
+                Environment = boundary.Environment,
+                AreaM2 = boundary.AreaM2,
+                ResistanceM2KW = boundary.ResistanceM2KW,
+                TemperatureDifferenceK = flow?.TemperatureDifferenceK,
+                HeatFlowW = flow?.HeatFlowW,
+                Formula = flow?.Formula,
+                SourceElementId = boundary.SourceElementId,
+                ThermalSource = property?.Source ?? (boundary.IsManuallyConfirmed ? boundary.ConfirmationReason : null),
+                ThermalRevision = property?.Revision,
+                IsVerified = flow?.HeatFlowW.HasValue == true && !result.Problems.Any(problem => problem.IsBlocking
+                    && string.Equals(problem.ZoneId, boundary.ZoneId, StringComparison.Ordinal)
+                    && string.Equals(problem.BoundaryId, boundary.BoundaryId, StringComparison.Ordinal)),
+            });
+        }
     }
 
     public static string CreateInputRevision(HeatingDesignInput input)
@@ -117,7 +185,8 @@ public sealed class HeatingDesignCalculator
         IEnumerable<ThermalPropertySet> propertySets,
         List<ThermalZone> zones,
         List<ThermalBoundary> boundaries,
-        List<HeatLossValidationError> errors)
+        List<HeatLossValidationError> errors,
+        bool externalGroundCalculation)
     {
         var properties = new Dictionary<string, ThermalPropertySet>(StringComparer.Ordinal);
         foreach (var property in propertySets ?? Enumerable.Empty<ThermalPropertySet>())
@@ -144,7 +213,8 @@ public sealed class HeatingDesignCalculator
         {
             var boundary = Copy(source);
             resolved.Add(boundary);
-            if (boundary.Environment == BoundaryEnvironment.SameZone || excludedZones.Contains(boundary.ZoneId ?? ""))
+            if (boundary.Environment == BoundaryEnvironment.SameZone || excludedZones.Contains(boundary.ZoneId ?? "")
+                || externalGroundCalculation && boundary.Environment == BoundaryEnvironment.Ground)
                 continue;
 
             if (string.IsNullOrWhiteSpace(boundary.ThermalPropertySetId))
@@ -218,10 +288,25 @@ public sealed class HeatingDesignCalculator
         };
     }
 
-    private static void CopyErrors(IEnumerable<HeatLossValidationError> errors, HeatingDesignResult result)
+    private static void CopyErrors(
+        IEnumerable<HeatLossValidationError> errors,
+        HeatingDesignResult result,
+        IEnumerable<ThermalZone> zones)
     {
         foreach (var error in errors)
+        {
             result.Errors.Add(FormatError(error.Code, error.ZoneId, error.BoundaryId, error.Message));
+            result.Problems.Add(new HeatingDesignProblem
+            {
+                Code = error.Code,
+                ZoneId = error.ZoneId,
+                BoundaryId = error.BoundaryId,
+                Message = error.Message,
+                Source = "Sp50HeatLossCalculator",
+                Revision = CurrentSp50Revision,
+            });
+        }
+        PopulateZones(result, zones);
     }
 
     private static void AddError(List<HeatLossValidationError> errors, string zoneId, string boundaryId,
@@ -233,6 +318,20 @@ public sealed class HeatingDesignCalculator
             BoundaryId = boundaryId,
             Code = code,
             Message = message,
+        });
+    }
+
+    private static void AddResultError(HeatingDesignResult result, string code, string zoneId, string boundaryId, string message)
+    {
+        result.Errors.Add(FormatError(code, zoneId, boundaryId, message));
+        result.Problems.Add(new HeatingDesignProblem
+        {
+            Code = code,
+            ZoneId = zoneId,
+            BoundaryId = boundaryId,
+            Message = message,
+            Source = nameof(HeatingDesignCalculator),
+            Revision = CurrentSp50Revision,
         });
     }
 

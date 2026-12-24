@@ -16,22 +16,23 @@ public static class HeatLossReportFactory
         AnalysisSnapshot snapshot,
         HeatLossResult losses,
         IReadOnlyList<RoomExplication> rooms,
-        HeatLossReportMetadata metadata = null)
+        HeatLossReportMetadata metadata = null,
+        HeatLossIntegratedResult integrated = null)
     {
         if (snapshot == null)
             throw new ArgumentNullException(nameof(snapshot));
 
         metadata = metadata ?? new HeatLossReportMetadata();
         rooms = rooms ?? new List<RoomExplication>();
-        losses = losses ?? new HeatLossResult();
+        losses = integrated == null ? losses ?? new HeatLossResult() : HeatLossIntegratedCalculator.ToLegacyResult(integrated);
         var physicalRows = (snapshot.PhysicalRows != null && snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows ?? new List<ConstructionRow>()).ToList();
-        var geometryRevision = Hash(physicalRows
+        var geometryRevision = integrated?.GeometryRevision ?? Hash(physicalRows
             .OrderBy(row => row.BoundaryId, StringComparer.Ordinal)
             .ThenBy(row => row.RoomInstanceId, StringComparer.Ordinal)
             .ThenBy(row => row.SourceElementId, StringComparer.Ordinal)
             .ToList());
         var orderedRooms = rooms.OrderBy(room => room.SpaceId, StringComparer.Ordinal).ToList();
-        var inputRevision = Hash(new
+        var inputRevision = integrated?.InputRevision ?? Hash(new
         {
             GeometryRevision = geometryRevision,
             Rooms = orderedRooms.Select(room => new
@@ -116,7 +117,7 @@ public static class HeatLossReportFactory
         foreach (var zoneId in losses.LossesBySpace.Keys.Where(id => !string.IsNullOrEmpty(id)))
             zoneIds.Add(zoneId);
 
-        var verified = losses.IsVerified && !snapshot.Summary.HasErrors && !snapshot.Summary.Cancelled;
+        var verified = (integrated?.IsVerified ?? losses.IsVerified) && !snapshot.Summary.HasErrors && !snapshot.Summary.Cancelled;
         report.Status = verified ? HeatLossReportStatus.Verified : HeatLossReportStatus.Preliminary;
         report.PreliminaryReason = verified ? null : BuildPreliminaryReason(snapshot, losses);
 
@@ -126,6 +127,7 @@ public static class HeatLossReportFactory
             var firstRow = physicalRows.FirstOrDefault(row => row.RoomInstanceId == zoneId);
             var hasBlockingIssue = report.Issues.Any(issue => issue.IsBlocking && !issue.IsResolved && issue.ZoneId == zoneId);
             var total = Value(losses.LossesBySpace, zoneId);
+            var integratedZone = integrated?.Zones.FirstOrDefault(zone => zone.ZoneId == zoneId);
             report.Zones.Add(new HeatLossZoneReport
             {
                 ZoneId = zoneId,
@@ -133,16 +135,19 @@ public static class HeatLossReportFactory
                 Number = room?.Number ?? firstRow?.RoomNumber,
                 Name = room?.Name ?? firstRow?.RoomName,
                 LevelName = room?.LevelName ?? firstRow?.LevelName,
-                Status = total.HasValue && !hasBlockingIssue ? "Ready" : "RequiresReview",
+                Status = integratedZone?.Status.ToString() ?? (total.HasValue && !hasBlockingIssue ? "Ready" : "RequiresReview"),
                 FloorAreaM2 = room == null ? (double?)null : room.RoomArea,
                 VolumeM3 = room == null ? (double?)null : room.Volume,
                 TemperatureC = room?.Temperature,
                 VentilationM3PerHour = room?.Ventilation ?? 0.0,
-                TransmissionW = Value(losses.TransmissionBySpace, zoneId),
-                VentilationW = Value(losses.VentilationBySpace, zoneId),
-                InfiltrationW = Value(losses.InfiltrationBySpace, zoneId),
-                LocalHeatingW = total,
-                TotalDesignLoadW = total,
+                TransmissionW = integratedZone?.TransmissionW ?? Value(losses.TransmissionBySpace, zoneId),
+                VentilationW = integratedZone?.VentilationW ?? Value(losses.VentilationBySpace, zoneId),
+                InfiltrationW = integratedZone?.InfiltrationW ?? Value(losses.InfiltrationBySpace, zoneId),
+                MaterialsW = integratedZone?.MaterialsW,
+                GainsW = integratedZone?.GainsW,
+                LocalHeatingW = integratedZone?.LocalHeatingW ?? total,
+                VentilationSystemW = integratedZone?.VentilationSystemW,
+                TotalDesignLoadW = integratedZone?.TotalDesignLoadW ?? total,
                 SourceFingerprint = room == null ? null : HeatLossZoneFingerprint.Compute(room),
             });
         }
@@ -152,6 +157,8 @@ public static class HeatLossReportFactory
             var flow = losses.BoundaryFlows.FirstOrDefault(item => item.BoundaryId == row.BoundaryId && item.ZoneId == row.RoomInstanceId)
                 ?? losses.BoundaryFlows.FirstOrDefault(item => item.BoundaryId == row.BoundaryId);
             var thermalType = report.ThermalTypes.FirstOrDefault(type => type.TypeCode == row.TypeCode);
+            var integratedBoundary = integrated?.Boundaries.FirstOrDefault(item => item.BoundaryId == row.BoundaryId && item.ZoneId == row.RoomInstanceId)
+                ?? integrated?.Boundaries.FirstOrDefault(item => item.BoundaryId == row.BoundaryId);
             report.Boundaries.Add(new HeatLossBoundaryReport
             {
                 BoundaryId = row.BoundaryId,
@@ -163,40 +170,47 @@ public static class HeatLossReportFactory
                 Environment = row.BoundaryEnvironment?.ToString(),
                 AdjacentRegime = row.AdjacentRegime.ToString(),
                 NetAreaM2 = row.F,
-                ResistanceM2KW = thermalType?.ResistanceM2KW,
-                TemperatureDifferenceK = flow?.TemperatureDifferenceK,
-                HeatFlowW = flow?.HeatFlowW,
-                Formula = flow?.Formula,
-                ThermalSource = thermalType?.Source,
-                ThermalRevision = thermalType?.Revision,
-                Status = flow?.HeatFlowW.HasValue == true ? "Calculated" : "Blocked",
+                ResistanceM2KW = integratedBoundary?.ResistanceM2KW ?? thermalType?.ResistanceM2KW,
+                TemperatureDifferenceK = integratedBoundary?.TemperatureDifferenceK ?? flow?.TemperatureDifferenceK,
+                HeatFlowW = integratedBoundary?.HeatFlowW ?? flow?.HeatFlowW,
+                Formula = integratedBoundary?.Formula ?? flow?.Formula,
+                ThermalSource = integratedBoundary?.ThermalSource ?? thermalType?.Source,
+                ThermalRevision = integratedBoundary?.ThermalRevision ?? thermalType?.Revision,
+                Status = integratedBoundary?.IsVerified == true || flow?.HeatFlowW.HasValue == true ? "Calculated" : "Blocked",
             });
         }
 
-        foreach (var zone in report.Zones)
+        if (integrated?.Air != null)
         {
-            if (zone.VentilationW.HasValue || zone.VentilationM3PerHour != 0.0)
+            AddIntegratedAirFlows(report, integrated);
+        }
+        else
+        {
+            foreach (var zone in report.Zones)
             {
-                report.AirFlows.Add(new HeatLossAirReport
+                if (zone.VentilationW.HasValue || zone.VentilationM3PerHour != 0.0)
                 {
-                    FlowId = "ventilation:" + zone.ZoneId,
-                    ZoneId = zone.ZoneId,
-                    Kind = "Ventilation",
-                    FlowM3PerHour = zone.VentilationM3PerHour,
-                    HeatFlowW = zone.VentilationW,
-                    Source = "RoomExplication.Ventilation",
-                });
-            }
-            if (zone.InfiltrationW.HasValue)
-            {
-                report.AirFlows.Add(new HeatLossAirReport
+                    report.AirFlows.Add(new HeatLossAirReport
+                    {
+                        FlowId = "ventilation:" + zone.ZoneId,
+                        ZoneId = zone.ZoneId,
+                        Kind = "Ventilation",
+                        FlowM3PerHour = zone.VentilationM3PerHour,
+                        HeatFlowW = zone.VentilationW,
+                        Source = "RoomExplication.Ventilation",
+                    });
+                }
+                if (zone.InfiltrationW.HasValue)
                 {
-                    FlowId = "infiltration:" + zone.ZoneId,
-                    ZoneId = zone.ZoneId,
-                    Kind = "Infiltration",
-                    HeatFlowW = zone.InfiltrationW,
-                    Source = "Sp50HeatLossCalculator",
-                });
+                    report.AirFlows.Add(new HeatLossAirReport
+                    {
+                        FlowId = "infiltration:" + zone.ZoneId,
+                        ZoneId = zone.ZoneId,
+                        Kind = "Infiltration",
+                        HeatFlowW = zone.InfiltrationW,
+                        Source = "Sp50HeatLossCalculator",
+                    });
+                }
             }
         }
 
@@ -229,7 +243,7 @@ public static class HeatLossReportFactory
         report.Building = new HeatLossBuildingReport
         {
             ZonesTotal = report.Zones.Count,
-            ZonesVerified = report.Zones.Count(zone => zone.Status == "Ready"),
+            ZonesVerified = report.Zones.Count(zone => zone.Status == "Ready" || zone.Status == "Verified"),
             ZonesExcluded = report.Zones.Count(zone => zone.Status == "Excluded"),
             BoundariesTotal = report.Boundaries.Count,
             BoundariesVerified = report.Boundaries.Count(boundary => boundary.Status == "Calculated"),
@@ -244,6 +258,43 @@ public static class HeatLossReportFactory
             TotalDesignLoadW = HeatLossReportTotals.Sum(report.Zones.Select(zone => zone.TotalDesignLoadW)),
         };
         return report;
+    }
+
+    private static void AddIntegratedAirFlows(HeatLossReportSnapshot report, HeatLossIntegratedResult integrated)
+    {
+        foreach (var zone in integrated.Air.Zones)
+        {
+            foreach (var flow in zone.Flows)
+            {
+                report.AirFlows.Add(new HeatLossAirReport
+                {
+                    FlowId = flow.FlowId,
+                    ZoneId = zone.ZoneId,
+                    Kind = flow.Kind.ToString(),
+                    FlowM3PerHour = flow.VolumeFlowM3PerHour,
+                    HeatFlowW = flow.VentilationHeatW,
+                    Source = nameof(Sp60AirBalanceCalculator),
+                    Revision = integrated.Air.Sp60Revision,
+                    Formula = flow.Formula,
+                    Reason = flow.Reason,
+                });
+            }
+            foreach (var path in zone.InfiltrationPaths)
+            {
+                report.AirFlows.Add(new HeatLossAirReport
+                {
+                    FlowId = path.PathId,
+                    ZoneId = zone.ZoneId,
+                    Kind = "Infiltration",
+                    FlowM3PerHour = path.VolumeFlowM3PerHour,
+                    HeatFlowW = path.HeatFlowW,
+                    Source = nameof(Sp60AirBalanceCalculator),
+                    Revision = integrated.Air.Sp60Revision,
+                    Formula = path.Formula,
+                    Reason = path.Reason,
+                });
+            }
+        }
     }
 
     private static string BuildPreliminaryReason(AnalysisSnapshot snapshot, HeatLossResult losses)
@@ -286,7 +337,8 @@ public static class HeatLossZoneFingerprint
     {
         if (room == null)
             return null;
-        var value = string.Join("|", room.SpaceId, Number(room.RoomArea), Number(room.Volume), Number(room.Temperature), Number(room.Ventilation));
+        var value = string.Join("|", room.SpaceId, Number(room.RoomArea), Number(room.Volume), Number(room.Temperature), Number(room.Ventilation),
+            room.IsVentilationConfirmed, room.VentilationSource, room.VentilationRevision);
         using (var sha = SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", string.Empty).ToLowerInvariant();
     }

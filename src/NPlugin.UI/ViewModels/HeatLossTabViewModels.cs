@@ -59,6 +59,9 @@ public class RoomExplicationRow : ViewModelBase
         set
         {
             _room.Ventilation = value;
+            _room.IsVentilationConfirmed = true;
+            _room.VentilationSource = "User.Explication.Ventilation";
+            _room.VentilationRevision = "manual:" + _room.SpaceId;
             OnPropertyChanged();
             _parent?.NotifyEdit(this);
         }

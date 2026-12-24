@@ -10,6 +10,7 @@ public class HeatLossInput
     public IReadOnlyList<RoomExplication> Rooms { get; set; } = new List<RoomExplication>();
     public IReadOnlyList<ThermalZone> Zones { get; set; } = new List<ThermalZone>();
     public IReadOnlyList<ThermalBoundary> Boundaries { get; set; } = new List<ThermalBoundary>();
+    public bool ExternalGroundCalculation { get; set; }
 }
 
 public sealed class BoundaryHeatFlow

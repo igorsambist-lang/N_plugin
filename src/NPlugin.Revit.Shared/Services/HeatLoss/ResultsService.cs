@@ -55,10 +55,10 @@ public class ResultsService
     private int _processed;
     private double _roomMsSum;
     private bool _cancelled;
-    private readonly Sp50HeatLossCalculator _calculator = new Sp50HeatLossCalculator();
+    private readonly HeatLossIntegratedCalculator _calculator = new HeatLossIntegratedCalculator();
     private HeatLossResult _lastLosses;
+    private HeatLossIntegratedResult _lastIntegrated;
     private HeatLossReportSnapshot _lastReport;
-    private bool _lossesUsedDefaults;
     private readonly HeatLossWriteService _writeService;
     private CancellationTokenSource _exportCancellation;
 
@@ -292,20 +292,28 @@ public class ResultsService
         WriteJournal(snapshot, cancelled: false);
     }
 
-    /// <summary>Расчёт по физическим границам и подтверждённым Rпр; недостающие данные блокируют итог.</summary>
+    /// <summary>Сквозной расчёт по физическим границам, Г.7 и подтверждённым воздушным входам.</summary>
     private void AttachLosses(AnalysisSnapshot snapshot)
     {
         _lastLosses = null;
+        _lastIntegrated = null;
         var roomInputs = RoomsExplication(snapshot);
         try
         {
-            ConfigureCalculator();
-            var input = new HeatLossInput
+            var profileRevision = "HeatLossProfile-v" + _profile.Version;
+            var geometryRevision = HeatLossIntegratedInputFactory.CreateGeometryRevision(snapshot);
+            var air = HeatLossIntegratedInputFactory.CreateAirInput(roomInputs, geometryRevision,
+                _ctx?.HostDoc?.ProjectInformation?.UniqueId, _ctx?.HostDoc?.Title, _profile.DesignTOut,
+                profileRevision, _profile.Mapping.TemperatureParam, _profile.Mapping.VentilationParam);
+            var input = HeatLossIntegratedInputFactory.Create(new HeatLossInput
             {
                 GeometryRows = snapshot.PhysicalRows.Count > 0 ? snapshot.PhysicalRows : snapshot.Rows,
-                Rooms = roomInputs
-            };
-            _lastLosses = _calculator.Calculate(input);
+                Rooms = roomInputs,
+            }, ThermalProperties(profileRevision),
+                _profile.DesignTOut.HasValue ? "HeatLossProfile.DesignTOut" : null,
+                _profile.DesignTOut.HasValue ? profileRevision : null, _profile.DesignTOut, geometryRevision, air);
+            _lastIntegrated = _calculator.Calculate(input);
+            _lastLosses = HeatLossIntegratedCalculator.ToLegacyResult(_lastIntegrated);
             if (_lastLosses.Errors.Count > 0)
             {
                 foreach (var error in _lastLosses.Errors)
@@ -325,7 +333,7 @@ public class ResultsService
                 return;
             var totalW = _lastLosses.LossesBySpace.Sum(kv => kv.Value);
             snapshot.Summary.LossesTotalKw = totalW / 1000.0;
-            snapshot.Summary.LossesUsedDefaults = _lossesUsedDefaults;
+            snapshot.Summary.LossesUsedDefaults = false;
         }
         catch (Exception ex)
         {
@@ -340,11 +348,15 @@ public class ResultsService
         }
         finally
         {
-            _lastReport = CreateReport(snapshot, _lastLosses, roomInputs);
+            _lastReport = CreateReport(snapshot, _lastLosses, roomInputs, _lastIntegrated);
         }
     }
 
-    private HeatLossReportSnapshot CreateReport(AnalysisSnapshot snapshot, HeatLossResult losses, IReadOnlyList<RoomExplication> rooms)
+    private HeatLossReportSnapshot CreateReport(
+        AnalysisSnapshot snapshot,
+        HeatLossResult losses,
+        IReadOnlyList<RoomExplication> rooms,
+        HeatLossIntegratedResult integrated = null)
     {
         var profileRevision = "HeatLossProfile-v" + _profile.Version;
         var metadata = new HeatLossReportMetadata
@@ -367,62 +379,33 @@ public class ResultsService
                 IsConfirmed = true,
             }).ToList(),
         };
-        return HeatLossReportFactory.Create(snapshot, losses, rooms, metadata);
+        return HeatLossReportFactory.Create(snapshot, losses, rooms, metadata, integrated);
     }
 
     private void InvalidateCurrentResult(ResultsViewModel vm)
     {
         _lastSnapshot = null;
         _lastLosses = null;
+        _lastIntegrated = null;
         _lastReport = null;
         vm.InvalidateResults();
     }
 
-    private void ConfigureCalculator()
+    private IReadOnlyList<ThermalPropertySet> ThermalProperties(string profileRevision)
     {
-        _calculator.TOut = _profile.DesignTOut;
-        _calculator.BuildingH = 10;
-        _calculator.InternalDeltaThresholdK = _profile.DeltaThreshold;
-        _calculator.CornerMethod = "template";
-        _calculator.Household = 0;
-        _lossesUsedDefaults = false;
-
-        _calculator.TypeParamsByCode.Clear();
-        foreach (var code in _profile.ConstructionTypes.Select(t => t.Code))
-        {
-            if (string.IsNullOrEmpty(code))
-                continue;
-            var prefix = code.Length >= 2 ? code.Substring(0, 2) : code;
-            Sp50HeatLossCalculator.TypeParams p;
-            if (_profile.TypeThermal != null && _profile.TypeThermal.TryGetValue(code, out var custom))
+        var approved = new HashSet<string>(_profile.ConstructionTypes.Where(type => type.Approved)
+            .Select(type => type.Code), StringComparer.Ordinal);
+        return (_profile.TypeThermal ?? new Dictionary<string, TypeThermalProps>())
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new ThermalPropertySet
             {
-                p = new Sp50HeatLossCalculator.TypeParams
-                {
-                    R = custom.R,
-                    N = custom.N,
-                    Door = custom.Door,
-                    Kind = KindForPrefix(prefix)
-                };
-            }
-            else
-            {
-                continue;
-            }
-            _calculator.TypeParamsByCode[code] = p;
-        }
-    }
-
-    private static string KindForPrefix(string prefix)
-    {
-        switch (prefix)
-        {
-            case "ОК":
-            case "ФО": return "window";
-            case "ПТ": return "roof";
-            case "ПР":
-            case "ПЛ": return "floor";
-            default: return "wall";
-        }
+                PropertySetId = pair.Key,
+                ConstructionTypeKey = pair.Key,
+                ResistanceM2KW = pair.Value.R,
+                Source = "HeatLossProfile.TypeThermal",
+                Revision = profileRevision,
+                IsConfirmed = approved.Contains(pair.Key),
+            }).ToList();
     }
 
     /// <summary>Экспликация по SpaceId; номер остаётся только отображаемым атрибутом.</summary>
@@ -453,6 +436,9 @@ public class ResultsService
                 RoomArea = space.Area * 0.09290304,
                 Volume = space.Volume * 0.028316846592,
                 Ventilation = ventilation ?? 0.0,
+                IsVentilationConfirmed = ventilation.HasValue,
+                VentilationSource = ventilation.HasValue ? "Space." + _profile.Mapping.VentilationParam : null,
+                VentilationRevision = ventilation.HasValue ? "model:" + space.UniqueId : null,
             });
         }
         return list;
@@ -722,6 +708,9 @@ public class ResultsService
 
         _globalVersion = string.Join(";",
             buildStamp,
+            _profile.Version,
+            _profile.Mapping.TemperatureParam,
+            _profile.Mapping.VentilationParam,
             _profile.DeltaThreshold,
             _profile.Dimensions,
             _profile.GroundEdition,
@@ -748,13 +737,18 @@ public class ResultsService
     {
         var space = _ctx.RoomToSpace.TryGetValue(room.UniqueId, out var s) ? s : null;
         var temp = space != null && _ctx.Temperatures.TryGetValue(space.UniqueId, out var t) ? t : null;
+        double? ventilation = null;
+        var ventilationParameter = space?.LookupParameter(_profile.Mapping.VentilationParam);
+        if (ventilationParameter != null && ParamValue.TryReadDouble(ventilationParameter, out var readVentilation))
+            ventilation = readVentilation;
         var geometry = space == null
             ? ""
             : string.Join(",", _ctx.PhysicalBoundaries
                 .Where(boundary => boundary.ZoneAId == space.UniqueId || boundary.ZoneBId == space.UniqueId)
                 .OrderBy(boundary => boundary.PhysicalBoundaryId, StringComparer.Ordinal)
                 .Select(boundary => boundary.PhysicalBoundaryId + ":" + boundary.GeometryRevision));
-        return version + "|" + room.Number + "|" + room.Name + "|" + temp + "|" + geometry;
+        return version + "|" + room.Number + "|" + room.Name + "|" + temp + "|"
+            + ventilation?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + geometry;
     }
 
     private void WriteJournal(AnalysisSnapshot snapshot, bool cancelled)
@@ -789,8 +783,7 @@ public class ResultsService
                 {
                     var sb = new StringBuilder();
                     sb.AppendLine();
-                    sb.AppendLine(Loc.Get("Excel_HeatLossTitle") + (_calculator.TOut?.ToString() ?? "—") + " °C"
-                                  + (_lossesUsedDefaults ? Loc.Get("Heat_DefaultRProfileHint") : "") + ")");
+                    sb.AppendLine(Loc.Get("Excel_HeatLossTitle") + (_profile.DesignTOut?.ToString() ?? "—") + " °C)");
                     foreach (var kv in _lastLosses.LossesByRoom.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
                         sb.AppendLine(Loc.Get("Heat_RoomWord") + (string.IsNullOrEmpty(kv.Key) ? "?" : kv.Key) + ": " + Math.Round(kv.Value) + Loc.Get("Unit_WattSpaced"));
                     sb.AppendLine(Loc.Get("Calc_Smoke_Total") + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 3) + Loc.Get("Unit_KilowattSpaced"));
@@ -808,7 +801,6 @@ public class ResultsService
             _vm?.SetJournalNote(Loc.Get("Heat_JournalPrefix") + path
                 + (_lastLosses != null && _lastLosses.HasCalculation
                     ? Loc.Get("Heat_SumLossesSuffix") + Math.Round(_lastLosses.LossesByRoom.Sum(k => k.Value) / 1000.0, 2) + Loc.Get("Unit_KilowattSpaced")
-                      + (_lossesUsedDefaults ? Loc.Get("Heat_DefaultRSuffix") : string.Empty)
                     : string.Empty));
         }
         catch (Exception ex)
