@@ -33,7 +33,7 @@ public class ResultsService
     private readonly RevitActionRunner _runner;
     private readonly HeatLossAnalyzer _analyzer;
 
-    /// <summary>Кэш результатов по помещениям: ключ «уровень|номер», пересчёт только при изменении хэша.</summary>
+    /// <summary>Кэш по Room.UniqueId; ревизия включает тепловые входы и 3D-геометрию обеих сторон границ.</summary>
     private readonly Dictionary<string, CachedRoom> _cache = new Dictionary<string, CachedRoom>(StringComparer.OrdinalIgnoreCase);
 
     private sealed class CachedRoom
@@ -636,7 +636,13 @@ public class ResultsService
     {
         var space = _ctx.RoomToSpace.TryGetValue(room.UniqueId, out var s) ? s : null;
         var temp = space != null && _ctx.Temperatures.TryGetValue(space.UniqueId, out var t) ? t : null;
-        return version + "|" + room.Number + "|" + room.Name + "|" + temp;
+        var geometry = space == null
+            ? ""
+            : string.Join(",", _ctx.PhysicalBoundaries
+                .Where(boundary => boundary.ZoneAId == space.UniqueId || boundary.ZoneBId == space.UniqueId)
+                .OrderBy(boundary => boundary.PhysicalBoundaryId, StringComparer.Ordinal)
+                .Select(boundary => boundary.PhysicalBoundaryId + ":" + boundary.GeometryRevision));
+        return version + "|" + room.Number + "|" + room.Name + "|" + temp + "|" + geometry;
     }
 
     private void WriteJournal(AnalysisSnapshot snapshot, bool cancelled)

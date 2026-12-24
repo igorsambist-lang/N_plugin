@@ -15,9 +15,8 @@ using Loc = NPlugin.Core.Localization.Loc;
 namespace NPlugin.Services;
 
 /// <summary>
-/// Сбор геометрии ограждающих конструкций, граничащих с пространствами (ТЗ п. 3.5.6, 3.6):
-/// замеряются только утверждённые типы; неутверждённые — отдельным списком (логика B).
-/// Результат — сегменты с A/B в метрах; ориентация и тепловая классификация — этапы 4–5.
+/// Сбор 3D-оболочки пространств: Finish-subfaces, физические источники, gross/net/opening union
+/// и среды с доказательствами. Расчётные строки содержат фактическую площадь в СИ.
 /// </summary>
 public class ConstructionCollector
 {
@@ -39,8 +38,24 @@ public class ConstructionCollector
         /// <summary>Вертикальный сегмент (стена) — кандидат на ориентацию.</summary>
         public bool IsVertical;
 
-        /// <summary>Врезка в стену (окно/дверь/витраж): учитывается только при наружной стене, ориентация — стены.</summary>
+        /// <summary>Врезка в стену (окно/дверь/витраж); среда определяется по 3D-смежности для внутренних и наружных проёмов.</summary>
         public bool IsHostedOpening;
+
+        public bool Has3DShell;
+        public string PhysicalBoundaryId;
+        public BoundaryEnvironment Environment;
+        public string AdjacentZoneId;
+        public double? AdjacentTemperatureC;
+        public ThermalRegime AdjacentRegime;
+        public string ClassificationEvidence;
+        public BoundaryFaceKind FaceKind;
+        public double GrossAreaM2;
+        public double OpeningUnionAreaM2;
+        public double OpaqueNetAreaM2;
+        public double FillingAreaM2;
+        public string GeometryRevision;
+        public string TransformRevision;
+        public BoundaryDiagnosticCode DiagnosticCode;
     }
 
     public class CollectionResult
@@ -59,6 +74,9 @@ public class ConstructionCollector
 
         /// <summary>Окна по помещениям (FromRoom/ToRoom) — запасной сбор для не-wall-hosted окон (П1).</summary>
         public Dictionary<string, List<FamilyInstance>> WindowsByRoom = new Dictionary<string, List<FamilyInstance>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Уникальные физические участки 3D-оболочки; две стороны ссылаются на один PhysicalBoundaryId.</summary>
+        public List<PhysicalBoundarySnapshot> PhysicalBoundaries = new List<PhysicalBoundarySnapshot>();
     }
 
     /// <summary>Накопитель по стене внутри помещения: длина по границе, высота, проёмы.</summary>
@@ -166,8 +184,13 @@ public class ConstructionCollector
         _log = log;
     }
 
-    /// <summary>Полный сбор по всем пространствам модели АР (конструкции из связей — через границы).</summary>
-    public CollectionResult Collect(Document arDoc)
+    /// <summary>Полный сбор 3D-оболочки пространств хоста с Finish-subfaces и физическими источниками.</summary>
+    public CollectionResult Collect(Document hostDoc, ArSource ar = null)
+    {
+        return new ThermalBoundaryExtractor(_profile, _log).Collect(hostDoc, ar);
+    }
+
+    private CollectionResult CollectLegacy(Document arDoc)
     {
         var result = new CollectionResult();
         var approved = _profile.ConstructionTypes.Where(t => t.Approved).ToList();

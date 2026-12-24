@@ -18,19 +18,11 @@ public static class PlanarPolygonGeometry
         if (loops == null || loops.Count == 0)
             return 0.0;
 
-        var areas = loops.Select(loop => PolygonArea.Shoelace(loop.Points.Select(p => (p.X, p.Y)).ToList())).ToList();
-        var outerIndex = areas
-            .Select((area, index) => new { area, index })
-            .OrderByDescending(item => item.area)
-            .First().index;
-        var result = areas[outerIndex];
-        for (var i = 0; i < areas.Count; i++)
-        {
-            if (i != outerIndex)
-                result -= areas[i];
-        }
-
-        return Math.Max(0.0, result);
+        var outerArea = loops.Where(loop => !loop.IsHole)
+            .Sum(loop => PolygonArea.Shoelace(loop.Points.Select(p => (p.X, p.Y)).ToList()));
+        var holeArea = loops.Where(loop => loop.IsHole)
+            .Sum(loop => PolygonArea.Shoelace(loop.Points.Select(p => (p.X, p.Y)).ToList()));
+        return Math.Max(0.0, outerArea - holeArea);
     }
 
     public static bool TryGetBounds(PlanarPolygon polygon, out double minX, out double minY, out double maxX, out double maxY)

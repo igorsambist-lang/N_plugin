@@ -47,6 +47,9 @@ public class AnalysisSnapshot
     /// <summary>Несгруппированные физические границы для теплового расчёта и повторной проверки.</summary>
     public IReadOnlyList<ConstructionRow> PhysicalRows { get; set; } = new List<ConstructionRow>();
 
+    /// <summary>Уникальные 3D-участки с gross/net/opening union, источниками и ревизиями геометрии.</summary>
+    public IReadOnlyList<PhysicalBoundarySnapshot> PhysicalBoundaries { get; set; } = new List<PhysicalBoundarySnapshot>();
+
     public IReadOnlyList<ProblemItem> Problems { get; set; } = new List<ProblemItem>();
 
     /// <summary>Неутверждённые типы: отображаемое имя → число конструкций (логика B, ТЗ п. 3.5.6).</summary>
