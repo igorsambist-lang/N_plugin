@@ -50,30 +50,29 @@ internal sealed class BoundarySourceGeometry
     public List<List<XYZ>> Triangles = new List<List<XYZ>>();
     public List<Face> Faces = new List<Face>();
     public BoundingBoxXYZ Box;
+    private readonly Dictionary<(double X, double Y, double Z), double> _depthProjections = new Dictionary<(double, double, double), double>();
 
     public double DepthFrom(BoundarySurfaceFrame frame)
     {
-        var maximum = 0.0;
-        var found = false;
-        foreach (var solid in Solids)
+        var direction = (frame.Normal.X, frame.Normal.Y, frame.Normal.Z);
+        if (!_depthProjections.TryGetValue(direction, out var projection))
         {
-            foreach (Face face in solid.Faces)
+            projection = double.NegativeInfinity;
+            foreach (var solid in Solids)
             {
-                var mesh = face.Triangulate(0.2);
-                if (mesh == null)
-                    continue;
-                foreach (var vertex in mesh.Vertices)
+                foreach (Face face in solid.Faces)
                 {
-                    maximum = Math.Max(maximum, (vertex - frame.Origin).DotProduct(frame.Normal));
-                    found = true;
+                    var mesh = face.Triangulate(0.2);
+                    if (mesh == null) continue;
+                    foreach (var vertex in mesh.Vertices)
+                        projection = Math.Max(projection, vertex.DotProduct(frame.Normal));
                 }
             }
+            if (double.IsNegativeInfinity(projection) && Box != null)
+                foreach (var corner in Corners(Box)) projection = Math.Max(projection, corner.DotProduct(frame.Normal));
+            _depthProjections[direction] = projection;
         }
-        if (!found && Box != null)
-        {
-            foreach (var corner in Corners(Box))
-                maximum = Math.Max(maximum, (corner - frame.Origin).DotProduct(frame.Normal));
-        }
+        var maximum = double.IsNegativeInfinity(projection) ? 0.0 : Math.Max(0.0, projection - frame.Origin.DotProduct(frame.Normal));
         return Math.Max(BoundarySurfaceFrame.ToFeet(0.15), maximum + BoundarySurfaceFrame.ToFeet(0.15));
     }
 
@@ -143,6 +142,7 @@ internal sealed class BoundarySourceIndex
 
     private readonly Document _hostDoc;
     private readonly HashSet<string> _envelope = new HashSet<string>(StringComparer.Ordinal);
+    private readonly Dictionary<(ElementId Link, ElementId Element), BoundarySourceGeometry> _byId = new Dictionary<(ElementId, ElementId), BoundarySourceGeometry>();
 
     public BoundarySourceIndex(Document hostDoc, Document architecture, SessionLog log)
     {
@@ -183,7 +183,7 @@ internal sealed class BoundarySourceIndex
         var link = _hostDoc.GetElement(hostElementId) as RevitLinkInstance;
         if (link != null && elementId.LinkedElementId != null && elementId.LinkedElementId != ElementId.InvalidElementId)
         {
-            var exact = Sources.FirstOrDefault(item => item.Link == link && item.Element.Id == elementId.LinkedElementId);
+            _byId.TryGetValue((link.Id, elementId.LinkedElementId), out var exact);
             if (exact != null)
                 return exact;
         }
@@ -197,7 +197,7 @@ internal sealed class BoundarySourceIndex
         var direct = _hostDoc.GetElement(elementId);
         if (direct != null && !(direct is RevitLinkInstance))
         {
-            var match = Sources.FirstOrDefault(item => item.Document == _hostDoc && item.Element.Id == elementId);
+            _byId.TryGetValue((ElementId.InvalidElementId, elementId), out var match);
             if (match != null)
                 return match;
         }
@@ -212,7 +212,7 @@ internal sealed class BoundarySourceIndex
 
     public BoundarySourceGeometry FindByElement(Document document, RevitLinkInstance link, ElementId elementId)
     {
-        return Sources.FirstOrDefault(item => item.Document == document && item.Link == link && item.Element.Id == elementId);
+        return _byId.TryGetValue((link?.Id ?? ElementId.InvalidElementId, elementId), out var source) && source.Document == document ? source : null;
     }
 
     public BoundarySourceGeometry FindByIntersection(Face face, BoundarySurfaceFrame frame, out bool ambiguous)
@@ -286,7 +286,10 @@ internal sealed class BoundarySourceIndex
             if (isTopography)
                 Topography.Add(source);
             else
+            {
                 Sources.Add(source);
+                _byId[(link?.Id ?? ElementId.InvalidElementId, element.Id)] = source;
+            }
         }
     }
 
