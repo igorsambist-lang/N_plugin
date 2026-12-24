@@ -272,6 +272,66 @@ public class SpatialPreparationPlannerTests
         Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.SpaceWithoutRoom);
     }
 
+    [Fact]
+    public void ПрименениеВыбранныхОпераций_СнятаяОперацияНеДобавляетсяДляРучнойСвязи()
+    {
+        var room = Room("r1");
+        var space = Space("s1");
+        space.Number = "old";
+        space.Name = "Старое имя";
+        var plan = SpatialPreparationPlanner.Build(new[] { room }, new[] { space }, new[] { Manual(room, space) });
+        var operation = Assert.Single(plan.Operations);
+
+        var noneSelected = SpatialPreparationPlanner.SelectOperations(plan, Array.Empty<string>());
+        var selected = SpatialPreparationPlanner.SelectOperations(plan, new[] { operation.OperationId });
+
+        Assert.Empty(noneSelected);
+        Assert.Equal(operation.OperationId, Assert.Single(selected).OperationId);
+    }
+
+    [Fact]
+    public void ПустыеRoomИSpace_ПолучаютРаздельныеДиагностикиБезУдаления()
+    {
+        var unplacedRoom = Room("r-unplaced");
+        unplacedRoom.IsPlaced = false;
+        unplacedRoom.Location = null;
+        unplacedRoom.HasVolume = false;
+        unplacedRoom.Boundary = new PlanarPolygon();
+        var unplacedSpace = Space("s-unplaced");
+        unplacedSpace.IsPlaced = false;
+        unplacedSpace.Location = null;
+        unplacedSpace.HasVolume = false;
+        unplacedSpace.Boundary = new PlanarPolygon();
+        var spaceWithoutBoundary = Space("s-open");
+        spaceWithoutBoundary.HasVolume = false;
+        spaceWithoutBoundary.Boundary = new PlanarPolygon();
+        var userSpace = Space("s-user");
+        userSpace.Boundary = Rectangle(20, 0, 30, 10);
+        userSpace.Location = new PlanarPoint(25, 5);
+
+        var plan = SpatialPreparationPlanner.Build(
+            new[] { unplacedRoom },
+            new[] { unplacedSpace, spaceWithoutBoundary, userSpace });
+
+        Assert.Empty(plan.Operations);
+        Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.UnplacedRoom);
+        Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.RoomWithoutVolume);
+        Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.UnplacedSpace);
+        Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.SpaceWithoutBoundary);
+        Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.SpaceWithoutVolume);
+        Assert.Contains(plan.Diagnostics, diagnostic => diagnostic.Code == SpacePreparationDiagnosticCode.SpaceWithoutRoom
+            && diagnostic.SpaceKey == userSpace.Key);
+    }
+
+    [Fact]
+    public void ЭкземплярыОднойСвязи_РазличаютсяВКлючеНезависимоОтUniqueId()
+    {
+        var first = SpatialElementKey.Create("document", "link-a", "same-room", "phase");
+        var second = SpatialElementKey.Create("document", "link-b", "same-room", "phase");
+
+        Assert.NotEqual(first, second);
+    }
+
     private static SpaceBindingRecord Manual(SpatialElementSnapshot room, SpatialElementSnapshot space)
     {
         SpatialElementFingerprint.Refresh(room);

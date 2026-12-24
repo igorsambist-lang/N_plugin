@@ -1024,7 +1024,7 @@
   "SpacePrepare_ApplyFailed": "Operaciones canceladas; transacción revertida. ",
   "SpacePrepare_StaleOperation": "El plan está obsoleto o falta el elemento. Compruebe el modelo de nuevo. Habitación n.º",
   "SpacePrepare_CreateFailed": "Revit no creó un espacio para la habitación n.º",
-  "SpacePrepare_VerificationFailed": "El espacio creado no superó la comprobación de posición, nivel y área. Habitación n.º",
+  "SpacePrepare_VerificationFailed": "El espacio creado no superó la comprobación de posición, nivel, fase y área. Habitación n.º",
   "SpacePrepare_Diagnostic_UnplacedRoom": "Habitación no colocada",
   "SpacePrepare_Diagnostic_RoomWithoutBoundary": "Habitación sin límites",
   "SpacePrepare_Diagnostic_RoomWithoutVolume": "Volumen de habitación no disponible",
