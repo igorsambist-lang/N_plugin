@@ -25,6 +25,18 @@ public static class PlanarPolygonGeometry
         return Math.Max(0.0, outerArea - holeArea);
     }
 
+    /// <summary>Раздельные внешние контуры и вложенные отверстия определяются по глубине вложенности.</summary>
+    public static void ClassifyLoops(PlanarPolygon polygon)
+    {
+        foreach (var loop in polygon.Loops)
+        {
+            if (loop.Points.Count < 3) continue;
+            var depth = polygon.Loops.Count(other => !ReferenceEquals(loop, other) && other.Points.Count >= 3
+                && loop.Points.All(point => Contains(new PlanarPolygon { Loops = new List<PlanarLoop> { other } }, point)));
+            loop.IsHole = depth % 2 != 0;
+        }
+    }
+
     public static bool TryGetBounds(PlanarPolygon polygon, out double minX, out double minY, out double maxX, out double maxY)
     {
         minX = minY = maxX = maxY = 0.0;

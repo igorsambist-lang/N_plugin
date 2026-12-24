@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using NPlugin.Core.HeatLoss.Domain;
 using NPlugin.Core.HeatLoss.Rules;
 using Xunit;
 
@@ -38,4 +40,17 @@ public class PolygonAreaTests
         Assert.Equal(0.0, PolygonArea.Shoelace(new[] { (0.0, 0.0), (1.0, 1.0) }));
         Assert.Equal(0.0, PolygonArea.Shoelace(new (double, double)[0]));
     }
+
+    [Fact]
+    public void DisconnectedWallContoursAreNotOpenings()
+    {
+        var polygon = Rect(0,0,4,4);
+        polygon.Loops.AddRange(Rect(6,0,8,2).Loops);
+        polygon.Loops.AddRange(Rect(1,1,2,2).Loops);
+        PlanarPolygonGeometry.ClassifyLoops(polygon);
+        Assert.Equal(new[] { false,false,true }, polygon.Loops.Select(loop=>loop.IsHole));
+        Assert.Equal(19, PlanarPolygonGeometry.Area(polygon), 8);
+    }
+
+    private static PlanarPolygon Rect(double x0,double y0,double x1,double y1) => new PlanarPolygon { Loops=new List<PlanarLoop> { new PlanarLoop { Points=new List<PlanarPoint>{new PlanarPoint(x0,y0),new PlanarPoint(x1,y0),new PlanarPoint(x1,y1),new PlanarPoint(x0,y1)} } } };
 }

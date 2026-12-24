@@ -533,10 +533,7 @@ internal static class BoundaryGeometrySolids
         }
         if (polygon.Loops.Count <= 1)
             return polygon;
-        var areas = polygon.Loops.Select(loop => PolygonArea.Shoelace(loop.Points.Select(point => (point.X, point.Y)).ToList())).ToList();
-        var outer = areas.Select((area, index) => new { area, index }).OrderByDescending(item => item.area).First().index;
-        for (var i = 0; i < polygon.Loops.Count; i++)
-            polygon.Loops[i].IsHole = i != outer;
+        PlanarPolygonGeometry.ClassifyLoops(polygon);
         return polygon;
     }
 
