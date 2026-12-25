@@ -20,7 +20,7 @@ public class AnalysisSummary
     /// <summary>Суммарные теплопотери по области расчёта, кВт (расчётный модуль СП 50; null — расчёт не выполнялся).</summary>
     public double? LossesTotalKw { get; set; }
 
-    /// <summary>Тепловой расчёт выполнен с R по умолчанию (профиль не задан) — результат ориентировочный.</summary>
+    /// <summary>Признак старых снимков с демонстрационными R; новый подтверждённый расчёт такие значения не подставляет.</summary>
     public bool LossesUsedDefaults { get; set; }
 
     /// <summary>Цветовая индикация сводки: 0 — 🟢 всё успешно, 1 — 🟡 предупреждения, 2 — 🔴 ошибки.</summary>
@@ -43,6 +43,12 @@ public class AnalysisSnapshot
     public AnalysisScope Scope { get; set; }
 
     public IReadOnlyList<ConstructionRow> Rows { get; set; } = new List<ConstructionRow>();
+
+    /// <summary>Несгруппированные физические границы для теплового расчёта и повторной проверки.</summary>
+    public IReadOnlyList<ConstructionRow> PhysicalRows { get; set; } = new List<ConstructionRow>();
+
+    /// <summary>Уникальные 3D-участки с gross/net/opening union, источниками и ревизиями геометрии.</summary>
+    public IReadOnlyList<PhysicalBoundarySnapshot> PhysicalBoundaries { get; set; } = new List<PhysicalBoundarySnapshot>();
 
     public IReadOnlyList<ProblemItem> Problems { get; set; } = new List<ProblemItem>();
 

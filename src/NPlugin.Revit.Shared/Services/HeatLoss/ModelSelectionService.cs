@@ -57,6 +57,7 @@ public class ModelSelectionService
             {
                 Name = link.Name,
                 Path = linkDoc.PathName,
+                InstanceId = link.UniqueId,
                 RoomBounding = null, // API Revit не отдаёт флаг Room Bounding у связей
                 IsSelected = _profile.LinkedModelPaths.Count == 0
                              || _profile.LinkedModelPaths.Contains(linkDoc.PathName, StringComparer.OrdinalIgnoreCase),
@@ -79,8 +80,11 @@ public class ModelSelectionService
             {
                 Title = link.Name + Loc.Get("Common_LinkSuffix"),
                 Path = link.Path,
+                LinkInstanceId = link.InstanceId,
                 IsActive = false,
-                IsSelected = string.Equals(_profile.ModelPath, link.Path, StringComparison.OrdinalIgnoreCase),
+                IsSelected = !string.IsNullOrEmpty(_profile.ModelLinkInstanceId)
+                    ? string.Equals(_profile.ModelLinkInstanceId, link.InstanceId, StringComparison.Ordinal)
+                    : string.Equals(_profile.ModelPath, link.Path, StringComparison.OrdinalIgnoreCase),
             });
         }
 
@@ -99,62 +103,14 @@ public class ModelSelectionService
             return;
 
         _profile.ModelPath = selected.Path;
+        _profile.ModelLinkInstanceId = selected.LinkInstanceId;
         _profile.LinkedModelPaths = selected.Links.Where(l => l.IsSelected).Select(l => l.Path).ToList();
 
-        var isActiveDoc = string.Equals(selected.Path, hostDoc.PathName, StringComparison.OrdinalIgnoreCase);
-        if (isActiveDoc)
-        {
-            EnsureRoomBounding(hostDoc, selected.Links.Count);
-        }
-        else
-        {
-            System.Windows.MessageBox.Show(
-                Loc.Get("Heat_ArLinkOpenQuote") + selected.Title + Loc.Get("Heat_ReadOnlySuffix")
-                + Loc.Get("Heat_EnsureRoomBoundingHint")
-                + Loc.Get("Heat_LinkRoomBoundingWarning"),
-                Loc.Get("Title_HeatLoss"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
-        }
+        System.Windows.MessageBox.Show(
+            Loc.Get("Heat_EnsureRoomBoundingHint") + Loc.Get("Heat_LinkRoomBoundingWarning"),
+            Loc.Get("Title_HeatLoss"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
 
         spaceService.Sync(ui, vm);
     }
 
-    /// <summary>
-    /// Проверка/включение «Границ помещения» (ТЗ п. 3.1.2): у типов стен модели АР — автоматически;
-    /// флаг Room Bounding у RVT-связей недоступен в публичном API Revit 2022–2026 — пользователь
-    /// информируется о ручной проверке («Управление связями»).
-    /// </summary>
-    private void EnsureRoomBounding(Document doc, int linkCount)
-    {
-        var enabled = 0;
-        using (var tx = new Transaction(doc, Loc.Get("Tx_RoomBounding")))
-        {
-            tx.Start();
-            foreach (var wallType in new FilteredElementCollector(doc).OfClass(typeof(WallType)).Cast<WallType>())
-            {
-                var parameter = wallType.get_Parameter(BuiltInParameter.WALL_ATTR_ROOM_BOUNDING);
-                if (parameter == null || parameter.AsInteger() != 0)
-                    continue;
-
-                try
-                {
-                    parameter.Set(1);
-                    enabled++;
-                }
-                catch (Exception ex)
-                {
-                    _log.Warn(Loc.Get("Heat_CannotEnableRoomBounding") + wallType.Name + "»: " + ex.Message);
-                }
-            }
-
-            tx.Commit();
-        }
-
-        if (linkCount > 0)
-        {
-            System.Windows.MessageBox.Show(
-                Loc.Get("Heat_LinkRoomBoundingApiNote")
-                + (enabled > 0 ? Loc.Get("Heat_WallTypesRoomBoundingEnabled") + enabled + "." : ""),
-                Loc.Get("Title_HeatLoss"), System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
-        }
-    }
 }

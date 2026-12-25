@@ -12,6 +12,7 @@ public class TypeThermalProps
     /// <summary>Ключ добавки на открывание наружных дверей (heatloss.DOORS).</summary>
     public string Door { get; set; }
 
-    /// <summary>Температура смежного помещения для внутренних конструкций, °C.</summary>
+    /// <summary>Устаревшее поле профиля; температура хранится у физической границы.</summary>
+    [System.Obsolete("Используйте ThermalBoundary.AdjacentTemperatureC.")]
     public double? TAdj { get; set; }
 }

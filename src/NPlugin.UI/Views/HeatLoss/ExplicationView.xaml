@@ -11,16 +11,14 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Панель инструментов -->
         <WrapPanel Grid.Row="0" Margin="0,0,0,6">
             <Button Content="{infra:Tr Explication_SelectModel}" Command="{Binding SelectModelCommand}" Margin="0,0,8,4" />
             <TextBlock VerticalAlignment="Center" Margin="0,0,14,4">
                 <Run Text="{infra:Tr Explication_ArModelLabel}" />
-                <Run Text="{Binding ModelLabel}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
+                <Run Text="{Binding ModelLabel, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" />
             </TextBlock>
             <Button Content="{infra:Tr Explication_PlaceSpaces}" Command="{Binding PlaceSpacesCommand}" Margin="0,0,8,4"
                     ToolTip="{infra:Tr Explication_PlaceSpacesTip}" />
@@ -30,40 +28,23 @@
             <Button Content="{infra:Tr Explication_Mapping}" Command="{Binding MappingSettingsCommand}" Margin="0,0,0,4" />
         </WrapPanel>
 
-        <TextBlock Grid.Row="1" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10"
+        <TextBlock Grid.Row="1" Style="{StaticResource NPluginMutedText}" Margin="0,0,0,10" TextWrapping="Wrap"
                    Text="{infra:Tr Explication_Description}" />
 
-        <!-- Прогресс размещения: 3 полоски по этапам -->
-        <Border Grid.Row="2" Style="{StaticResource NPluginCard}" Margin="0,0,0,10"
-                Visibility="{Binding ShowPlacementProgress, Converter={StaticResource BoolToVis}}">
-            <StackPanel>
-                <TextBlock Text="{infra:Tr HeatLoss_Stage1}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                <ProgressBar Value="{Binding Stage1Percent}" Maximum="100" Height="6"
-                             IsIndeterminate="{Binding Stage1Indeterminate}" />
-                <TextBlock Text="{Binding Stage1Text}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,3,0,8" />
-
-                <TextBlock Text="{infra:Tr HeatLoss_Stage2}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                <ProgressBar Value="{Binding Stage2Percent}" Maximum="100" Height="6" />
-                <TextBlock Text="{Binding Stage2Text}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,3,0,8" />
-
-                <TextBlock Text="{infra:Tr HeatLoss_Stage3}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                <ProgressBar Value="{Binding Stage3Percent}" Maximum="100" Height="6" />
-                <TextBlock Text="{Binding Stage3Text}" Style="{StaticResource NPluginMutedText}" FontSize="11" Margin="0,3,0,0" />
-            </StackPanel>
-        </Border>
-
-        <!-- Пустое состояние: модель выбрана, есть помещения без пространств -->
-        <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center"
+        <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center"
                     Visibility="{Binding ShowSetupPanel, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="{Binding SetupText}" HorizontalAlignment="Center" Margin="0,0,0,10" />
             <Button Content="{infra:Tr Explication_PlaceAuto}" Command="{Binding PlaceSpacesCommand}"
                     Padding="18,6" Style="{StaticResource NPluginPrimaryButton}" HorizontalAlignment="Center" />
         </StackPanel>
 
-        <!-- Блок поиска: скрыт, открывается кнопкой -->
-        <StackPanel Grid.Row="4" Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
-            <Button Content="{infra:Tr Common_SearchFilters}" Command="{Binding ToggleFiltersCommand}"
-                    HorizontalAlignment="Left" Margin="0,0,0,6" />
+        <StackPanel Grid.Row="3" Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
+            <WrapPanel Margin="0,0,0,6">
+                <Button Content="{infra:Tr Common_SearchFilters}" Command="{Binding ToggleFiltersCommand}" Margin="0,0,8,0" />
+                <ComboBox x:Name="BatchDecision" ItemsSource="{Binding ZoneDecisionOptions}" DisplayMemberPath="Value" SelectedValuePath="Key" Width="175" />
+                <TextBox x:Name="BatchReason" Width="240" Margin="6,0" ToolTip="Основание решения для выделенных строк" />
+                <Button Content="Применить к выделенным" Click="ApplyDecisionToSelection" ToolTip="Выберите строки, режим и укажите основание решения" />
+            </WrapPanel>
             <Border Style="{StaticResource NPluginCard}" Background="{StaticResource NPluginWindowBgBrush}" Padding="10,8"
                     Visibility="{Binding ShowFilters, Converter={StaticResource BoolToVis}}">
                 <WrapPanel>
@@ -80,17 +61,15 @@
             </Border>
         </StackPanel>
 
-        <!-- Таблица экспликации: группировка по уровням, сортировка по колонкам -->
-        <Grid Grid.Row="5" Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVis}}">
+        <Grid Grid.Row="4" Visibility="{Binding ShowGrid, Converter={StaticResource BoolToVis}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <DataGrid ItemsSource="{Binding RoomsView}" Grid.Row="0"
+            <DataGrid x:Name="ExplicationGrid" ItemsSource="{Binding RoomsView}" Grid.Row="0"
                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="True"
-                      ClipboardCopyMode="ExcludeHeader"
-                      PreviewKeyDown="GridPreviewKeyDown"
+                      ClipboardCopyMode="ExcludeHeader" PreviewKeyDown="GridPreviewKeyDown"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                       HeadersVisibility="Column" GridLinesVisibility="Horizontal">
@@ -99,7 +78,7 @@
                         <GroupStyle.HeaderTemplate>
                             <DataTemplate>
                                 <TextBlock FontWeight="SemiBold" Foreground="{StaticResource NPluginAccentBrush}" Margin="6,3">
-                                    <Run Text="{infra:Tr Group_Level}" /><Run Text=" " /><Run Text="{Binding Name}" />
+                                    <Run Text="{infra:Tr Group_Level}" /><Run Text=" " /><Run Text="{Binding Name, Mode=OneWay}" />
                                 </TextBlock>
                             </DataTemplate>
                         </GroupStyle.HeaderTemplate>
@@ -115,15 +94,28 @@
                     </Style>
                 </DataGrid.RowStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="{infra:Tr Results_RoomNumber}" Binding="{Binding Number}" SortMemberPath="Number" IsReadOnly="True" Width="Auto" MinWidth="90" />
-                    <DataGridTextColumn Header="{infra:Tr Results_RoomName}" Binding="{Binding Name}" SortMemberPath="Name" IsReadOnly="True" Width="*" MinWidth="160" />
-                    <DataGridTextColumn Header="{infra:Tr Explication_Temperature}" Binding="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Temperature" Width="Auto" MinWidth="130" />
+                    <DataGridTextColumn Header="{infra:Tr Results_RoomNumber}" Binding="{Binding Number}" SortMemberPath="Number" IsReadOnly="True" Width="Auto" MinWidth="80" />
+                    <DataGridTextColumn Header="{infra:Tr Results_RoomName}" Binding="{Binding Name}" SortMemberPath="Name" IsReadOnly="True" Width="*" MinWidth="140" />
+                    <DataGridTextColumn Header="{infra:Tr Explication_RoomArea}" Binding="{Binding RoomArea, StringFormat={}{0:0.###}}" IsReadOnly="True" Width="Auto" />
+                    <DataGridTextColumn Header="{infra:Tr Explication_SpaceArea}" Binding="{Binding SpaceArea, StringFormat={}{0:0.###}}" IsReadOnly="True" Width="Auto" />
+                    <DataGridTextColumn Header="{infra:Tr Explication_Volume}" Binding="{Binding Volume, StringFormat={}{0:0.###}}" IsReadOnly="True" Width="Auto" />
+                    <DataGridTextColumn Header="{infra:Tr SpacePrepare_Status}" Binding="{Binding BindingStatus}" IsReadOnly="True" Width="Auto" MinWidth="130" />
+                    <DataGridTemplateColumn Header="Режим зоны" Width="170">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <ComboBox ItemsSource="{Binding DataContext.ZoneDecisionOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                          SelectedValue="{Binding ZoneDecision, Mode=TwoWay}" SelectedValuePath="Key" DisplayMemberPath="Value" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Основание" Binding="{Binding DecisionReason, UpdateSourceTrigger=LostFocus}" Width="180" />
+                    <DataGridTextColumn Header="{infra:Tr Explication_Temperature}" Binding="{Binding Temperature, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Temperature" Width="Auto" MinWidth="120" />
                     <DataGridTextColumn Header="{infra:Tr Unit_VentilationM3}" Binding="{Binding Ventilation, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="Ventilation" Width="Auto" MinWidth="100" />
                     <DataGridCheckBoxColumn Header="{infra:Tr Explication_Corner}" Binding="{Binding IsCorner, UpdateSourceTrigger=PropertyChanged}" SortMemberPath="IsCorner" Width="Auto" MinWidth="70" />
                 </DataGrid.Columns>
             </DataGrid>
 
-            <TextBlock Grid.Row="1" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="0,6,0,0" />
+            <TextBlock Grid.Row="1" Text="{Binding Status}" Style="{StaticResource NPluginHintText}" Margin="0,6,0,0" TextWrapping="Wrap" />
         </Grid>
     </Grid>
 </infra:NPluginUserControl>

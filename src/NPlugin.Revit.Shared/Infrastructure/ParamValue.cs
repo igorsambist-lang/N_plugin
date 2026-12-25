@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using Autodesk.Revit.DB;
 
 using Loc = NPlugin.Core.Localization.Loc;
@@ -12,7 +13,7 @@ namespace NPlugin.Infrastructure;
 /// </summary>
 public static class ParamValue
 {
-    /// <summary>Читает число из параметра: Double — как есть, String — парсит (запятая или точка), Integer — как число.</summary>
+    /// <summary>Читает отображаемое значение в °C, м³/ч или Вт; безразмерные Double остаются без преобразования.</summary>
     public static bool TryReadDouble(Parameter parameter, out double value)
     {
         value = 0.0;
@@ -22,8 +23,7 @@ public static class ParamValue
         switch (parameter.StorageType)
         {
             case StorageType.Double:
-                value = parameter.AsDouble();
-                return true;
+                return TryFromInternal(parameter, parameter.AsDouble(), out value);
             case StorageType.Integer:
                 value = parameter.AsInteger();
                 return true;
@@ -32,6 +32,36 @@ public static class ParamValue
             default:
                 return false;
         }
+    }
+
+    /// <summary>Читает инженерную величину только из согласованного типа параметра.</summary>
+    public static bool TryReadDouble(Parameter parameter, ForgeTypeId expectedType, out double value)
+    {
+        value = 0;
+        if (!IsCompatibleQuantity(parameter, expectedType) || !parameter.HasValue)
+            return false;
+        if (parameter.StorageType == StorageType.String)
+        {
+            var text = parameter.AsString()?.Trim() ?? "";
+            var temperature = text.EndsWith("°C", StringComparison.OrdinalIgnoreCase) || text.EndsWith("°С", StringComparison.OrdinalIgnoreCase);
+            var flow = new[] { "м³/ч", "м3/ч", "m³/h", "m3/h" }.Any(suffix => text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+            var power = text.EndsWith("Вт", StringComparison.OrdinalIgnoreCase) || text.EndsWith("W", StringComparison.OrdinalIgnoreCase);
+            if (temperature && expectedType != SpecTypeId.HvacTemperature || flow && expectedType != SpecTypeId.AirFlow
+                || power && expectedType != SpecTypeId.HvacPower)
+                return false;
+        }
+        return TryReadDouble(parameter, out value) && !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    public static bool IsCompatibleQuantity(Parameter parameter, ForgeTypeId expectedType)
+    {
+        if (parameter == null)
+            return false;
+        if (parameter.StorageType == StorageType.String)
+            return true;
+        var dataType = parameter.Definition?.GetDataType();
+        return (parameter.StorageType == StorageType.Double || parameter.StorageType == StorageType.Integer)
+            && (dataType == expectedType || dataType == SpecTypeId.Number || dataType == SpecTypeId.Int.Integer);
     }
 
     /// <summary>Читает булево: YesNo/Integer — по integer (0/1), строка — «да/нет», «yes/no», «1/0», «истина/ложь».</summary>
@@ -59,7 +89,7 @@ public static class ParamValue
         switch (parameter.StorageType)
         {
             case StorageType.Double:
-                parameter.Set(value);
+                parameter.Set(ToInternal(parameter, value));
                 break;
             case StorageType.Integer:
                 parameter.Set((int)Math.Round(value));
@@ -88,6 +118,33 @@ public static class ParamValue
         }
     }
 
+    private static bool TryFromInternal(Parameter parameter, double internalValue, out double value)
+    {
+        value = internalValue;
+        var dataType = parameter.Definition?.GetDataType();
+        if (dataType == null)
+            return true;
+        if (dataType == SpecTypeId.HvacTemperature)
+            value = UnitUtils.ConvertFromInternalUnits(internalValue, UnitTypeId.Celsius);
+        else if (dataType == SpecTypeId.AirFlow)
+            value = UnitUtils.ConvertFromInternalUnits(internalValue, UnitTypeId.CubicMetersPerHour);
+        else if (dataType == SpecTypeId.HvacPower)
+            value = UnitUtils.ConvertFromInternalUnits(internalValue, UnitTypeId.Watts);
+        return true;
+    }
+
+    private static double ToInternal(Parameter parameter, double displayValue)
+    {
+        var dataType = parameter.Definition?.GetDataType();
+        if (dataType == SpecTypeId.HvacTemperature)
+            return UnitUtils.ConvertToInternalUnits(displayValue, UnitTypeId.Celsius);
+        if (dataType == SpecTypeId.AirFlow)
+            return UnitUtils.ConvertToInternalUnits(displayValue, UnitTypeId.CubicMetersPerHour);
+        if (dataType == SpecTypeId.HvacPower)
+            return UnitUtils.ConvertToInternalUnits(displayValue, UnitTypeId.Watts);
+        return displayValue;
+    }
+
     private static bool TryParse(string text, out double value)
     {
         value = 0.0;
@@ -97,8 +154,14 @@ public static class ParamValue
         var normalized = text.Trim().Replace(',', '.');
         if (normalized.StartsWith("+", StringComparison.Ordinal))
             normalized = normalized.Substring(1);
-        if (normalized.EndsWith("°C", StringComparison.OrdinalIgnoreCase))
-            normalized = normalized.Substring(0, normalized.Length - 2).Trim();
+        var suffixes = new[] { "м³/ч", "м3/ч", "m³/h", "m3/h", "°C", "°С", "Вт", "W" };
+        foreach (var suffix in suffixes)
+        {
+            if (!normalized.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            normalized = normalized.Substring(0, normalized.Length - suffix.Length).Trim();
+            break;
+        }
 
         return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
     }

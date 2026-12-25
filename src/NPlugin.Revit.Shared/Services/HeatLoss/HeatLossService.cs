@@ -28,7 +28,7 @@ public class HeatLossService
         vm.Explication.PlacementRequested += () => _runner.Run(ui => spaces.PlaceSpaces(ui, vm.Explication));
         vm.Explication.TransferRequested += () => _runner.Run(ui => spaces.TransferSpaces(ui, vm.Explication));
         vm.Explication.ReloadRequested += () => _runner.Run(ui => spaces.Sync(ui, vm.Explication));
-        vm.Explication.EditCommitted += row => _runner.Run(ui => spaces.WriteBack(ui, row));
+        vm.Explication.EditCommitted += (row, field) => _runner.Run(ui => spaces.WriteBack(ui, row, field));
 
         vm.Constructions.AutoAnalysisRequested += () => _runner.Run(ui => constructions.AutoAnalyze(ui, vm.Constructions));
         vm.Constructions.ApprovalRequested += () => _runner.Run(ui => constructions.Approve(ui, vm.Constructions));
@@ -41,6 +41,8 @@ public class HeatLossService
         vm.Results.ShowElementRequested += id => _runner.Run(ui => results.ShowElement(ui, id));
         vm.Results.RefreshProblemsRequested += () => _runner.Run(ui => results.RefreshProblems(ui, vm.Results));
         vm.Results.ExportRequested += () => _runner.Run(ui => results.ExportExcel(ui, vm.Results));
+        vm.Results.PreviewWriteRequested += () => _runner.Run(ui => results.PreviewWrite(ui, vm.Results));
+        vm.Results.WriteRequested += () => _runner.Run(ui => results.WriteHeatingLoads(ui, vm.Results));
         vm.Results.SaveAndCloseRequested += () => results.SaveCurrent(vm.Results);
 
         results.LoadPersisted(vm.Results);

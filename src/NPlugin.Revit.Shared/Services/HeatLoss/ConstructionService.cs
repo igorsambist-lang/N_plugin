@@ -62,7 +62,7 @@ public class ConstructionService
     public List<ConstructionTypeDef> RefreshTypes(UIApplication ui)
     {
         var hostDoc = ui.ActiveUIDocument?.Document;
-        var ar = hostDoc == null ? null : ArSource.Resolve(ui, _profile.ModelPath, hostDoc);
+        var ar = hostDoc == null ? null : ArSource.Resolve(ui, _profile.ModelPath, hostDoc, _profile.ModelLinkInstanceId);
         if (ar?.Doc == null)
             return null;
 

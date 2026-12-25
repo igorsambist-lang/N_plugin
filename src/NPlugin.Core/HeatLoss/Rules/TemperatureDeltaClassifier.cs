@@ -3,10 +3,10 @@ using NPlugin.Core.HeatLoss.Domain;
 
 namespace NPlugin.Core.HeatLoss.Rules;
 
-/// <summary>Классификация конструкции по правилу перепада температур (ТЗ п. 3.7). Порог настраиваемый, по умолчанию 5 °C.</summary>
+/// <summary>СП 60: внутренние потери допускается не учитывать при перепаде до 4 °C включительно.</summary>
 public static class TemperatureDeltaClassifier
 {
-    public const double DefaultThreshold = 5.0;
+    public const double DefaultThreshold = 4.0;
 
     /// <summary>
     /// roomTemp — температура внутреннего помещения; adjacentTemp — температура смежного (null — нет смежного/не задана);

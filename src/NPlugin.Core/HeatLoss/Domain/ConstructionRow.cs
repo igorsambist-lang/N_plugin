@@ -44,4 +44,17 @@ public class ConstructionRow
 
     /// <summary>Id элемента Revit — трассировка «призрачных» строк (П3/П7).</summary>
     public string SourceElementId { get; set; }
+
+    /// <summary>Устойчивый идентификатор Space; номер помещения используется только для отображения.</summary>
+    public string RoomInstanceId { get; set; }
+
+    /// <summary>Идентификаторы помещений отображаемой группы; физический расчёт использует отдельные строки.</summary>
+    public System.Collections.Generic.List<string> RoomInstanceIds { get; set; } = new System.Collections.Generic.List<string>();
+
+    public string BoundaryId { get; set; }
+    public BoundaryEnvironment? BoundaryEnvironment { get; set; }
+    public ThermalRegime AdjacentRegime { get; set; } = ThermalRegime.Unknown;
+    public string AdjacentZoneId { get; set; }
+    public double? AdjacentTemperature { get; set; }
+    public double? RoomTemperature { get; set; }
 }

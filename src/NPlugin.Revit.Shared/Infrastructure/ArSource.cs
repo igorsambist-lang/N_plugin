@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 
@@ -31,10 +32,25 @@ public class ArSource
     /// <summary>
     /// Разрешение модели АР: путь из профиля → открытые документы → связи активного документа (первый уровень вложенности).
     /// </summary>
-    public static ArSource Resolve(UIApplication ui, string modelPath, Document hostDoc)
+    public static ArSource Resolve(UIApplication ui, string modelPath, Document hostDoc, string linkInstanceId = null)
     {
         if (hostDoc == null)
             return null;
+
+        if (!string.IsNullOrEmpty(linkInstanceId))
+        {
+            var instance = LinksOf(hostDoc).FirstOrDefault(link => string.Equals(link.UniqueId, linkInstanceId, StringComparison.Ordinal));
+            if (instance == null)
+                return null;
+            try
+            {
+                return instance.GetLinkDocument() == null ? null : FromLink(instance);
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         if (!string.IsNullOrEmpty(modelPath))
         {
@@ -45,8 +61,7 @@ public class ArSource
             }
 
             var linked = FindLink(hostDoc, modelPath, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            if (linked != null)
-                return linked;
+            return linked;
         }
 
         // По умолчанию — активный документ.
@@ -96,6 +111,7 @@ public class ArSource
         if (!visited.Add(hostDoc.PathName ?? hostDoc.Title))
             return null;
 
+        ArSource found = null;
         foreach (var link in LinksOf(hostDoc))
         {
             Document linkDoc;
@@ -111,20 +127,30 @@ public class ArSource
             if (linkDoc == null)
                 continue;
 
+            ArSource candidate = null;
             if (string.Equals(linkDoc.PathName, modelPath, StringComparison.OrdinalIgnoreCase))
-                return FromLink(link);
-
-            // Один уровень вложенности.
-            var nested = FindLink(linkDoc, modelPath, visited);
-            if (nested != null)
             {
-                nested.ToHost = link.GetTotalTransform() * nested.ToHost;
-                nested.ToAr = nested.ToAr * link.GetTotalTransform().Inverse;
-                return nested;
+                candidate = FromLink(link);
             }
+            else
+            {
+                var nested = FindLink(linkDoc, modelPath, visited);
+                if (nested != null)
+                {
+                    nested.ToHost = link.GetTotalTransform() * nested.ToHost;
+                    nested.ToAr = nested.ToAr * link.GetTotalTransform().Inverse;
+                    candidate = nested;
+                }
+            }
+
+            if (candidate == null)
+                continue;
+            if (found != null)
+                return null; // Несколько экземпляров одного RVT требуют выбора по UniqueId.
+            found = candidate;
         }
 
-        return null;
+        return found;
     }
 
     private static ArSource FromLink(RevitLinkInstance link)

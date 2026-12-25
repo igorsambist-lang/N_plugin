@@ -51,6 +51,10 @@
                 <Button Content="{infra:Tr Common_Delete}" Command="{Binding RemoveTypeCommand}" Style="{StaticResource NPluginGhostButton}" Margin="0,0,8,0" />
                 <Button Content="{infra:Tr Common_ResetDefaults}" Command="{Binding ResetTypesCommand}" />
             </StackPanel>
+            <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
+                <TextBlock Text="Rпр выбранного типа, м²·К/Вт" VerticalAlignment="Center" Margin="8,0"/>
+                <TextBox Width="110" Text="{Binding SelectedResistanceText, UpdateSourceTrigger=LostFocus}" ToolTip="Подтверждённое фактическое сопротивление конструкции"/>
+            </StackPanel>
             <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold"
                        Foreground="{StaticResource NPluginAccentBrush}" Text="{Binding PreviewText}" />
         </Grid>

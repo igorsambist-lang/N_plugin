@@ -27,6 +27,9 @@ public class JournalEntry
     /// <summary>Тексты предупреждений (не только счётчик).</summary>
     public List<string> Warnings { get; } = new List<string>();
 
+    /// <summary>Применённые операции подготовки модели: время, пользователь, тип и устойчивые Id.</summary>
+    public List<string> AppliedOperations { get; } = new List<string>();
+
     /// <summary>Расчёт отменён пользователем — частичные результаты отброшены (ТЗ п. 3.10.6).</summary>
     public bool Cancelled { get; set; }
 
@@ -42,6 +45,10 @@ public class JournalEntry
         sb.AppendLine("Предупреждений: " + WarningsCount);
         foreach (var warning in Warnings)
             sb.AppendLine("- " + warning);
+
+        sb.AppendLine("Применённые операции подготовки: " + AppliedOperations.Count);
+        foreach (var operation in AppliedOperations)
+            sb.AppendLine("- " + operation);
 
         sb.AppendLine("Несоответствия (факт): " + Mismatches.Count);
         foreach (var mismatch in Mismatches)

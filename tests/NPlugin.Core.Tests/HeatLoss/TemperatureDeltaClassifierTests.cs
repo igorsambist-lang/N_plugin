@@ -31,7 +31,7 @@ public class TemperatureDeltaClassifierTests
     public void ПерепадРавенПорогу_Внутренняя()
     {
         Assert.Equal(ConstructionClass.Interior,
-            TemperatureDeltaClassifier.Classify(20.0, 15.0, adjacentIsExterior: false));
+            TemperatureDeltaClassifier.Classify(20.0, 16.0, adjacentIsExterior: false));
     }
 
     [Fact]
