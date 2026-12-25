@@ -133,6 +133,8 @@ public class SpaceService
                          + Loc.Get("Heat_ProblemsSuffix") + plan.Diagnostics.Count;
 
             var linkProblems = CheckBoundaryLinks(hostDoc, ar);
+            var spaceWarnings = CheckSpaceWarnings(hostDoc);
+            if (spaceWarnings.Count > 0) status += " · Пространства с пересечениями или дубликатами: " + spaceWarnings.Select(problem => problem.ZoneId).Distinct().Count();
             if (linkProblems.Count > 0) status += " · " + string.Join("; ", linkProblems.Select(problem => problem.Message));
             vm.ApplySync(new ExplicationSyncResult
             {
@@ -402,6 +404,34 @@ public class SpaceService
                 message = "Для выбранной связи АР выключены границы помещений: " + link.Name + ". Проверьте параметр типа связи.";
             if (message != null)
                 problems.Add(new ProblemItem { Kind = ProblemKind.Unclassified, ElementId = link.UniqueId, Message = message });
+        }
+        return problems;
+    }
+
+    internal static List<ProblemItem> CheckSpaceWarnings(Document hostDoc)
+    {
+        var problems = new List<ProblemItem>();
+        var seen = new HashSet<(string ZoneId, bool Duplicate)>();
+        foreach (var warning in hostDoc.GetWarnings())
+        {
+            var definition = warning.GetFailureDefinitionId();
+            var duplicate = definition == BuiltInFailures.RoomFailures.RoomsInSameRegionSpaces
+                || definition == BuiltInFailures.RoomFailures.RoomsInSameRegion;
+            var overlap = definition == BuiltInFailures.RoomFailures.RoomsOverlapInHeight;
+            if (!duplicate && !overlap) continue;
+            foreach (var id in warning.GetFailingElements().Concat(warning.GetAdditionalElements()).Distinct())
+            {
+                if (!(hostDoc.GetElement(id) is Space space) || !seen.Add((space.UniqueId, duplicate))) continue;
+                problems.Add(new ProblemItem
+                {
+                    Kind = ProblemKind.Unclassified,
+                    ZoneId = space.UniqueId,
+                    ElementId = space.UniqueId,
+                    RoomNumber = space.Number,
+                    Message = duplicate ? "Revit: несколько пространств в одной области. Проверьте границы и дублирование."
+                        : "Revit: перекрываются объёмы пространств. Проверьте верхний предел и смещение.",
+                });
+            }
         }
         return problems;
     }
